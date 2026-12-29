@@ -18,7 +18,7 @@ starting, claim what you take, and don't duplicate.
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
 | 1. Timeline test on the CPU | 🚧 to check | kc / main | Passes on the PC: slowest 1% of frames 3.3 to 4.4 ms of 16.7. Left: run it on a laptop, and judge the feel by hand. Then Iced is confirmed |
-| 2. One real terminal | 🔲 | — | Claude Code in `alacritty_terminal`: colours, scrolling, copy and paste, fast output |
+| 2. One real terminal | 🚧 | kc / main | Claude Code in `alacritty_terminal`: colours, scrolling, copy and paste, fast output |
 | 3. Engine and window split | 🔲 | — | First on one computer, then laptop to PC over SSH |
 | 4. Four agents | 🔲 | — | Fixed corners, each in its own Git worktree |
 | 5. Live timeline | 🔲 | — | Fed by agents, tests and Claude Code hooks |
