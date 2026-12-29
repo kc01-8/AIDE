@@ -1,0 +1,39 @@
+# CLAUDE.md — AIDE
+
+Guidance for Claude Code (and humans) working in this repo. Solo project, to be released under GPL 3.
+"AIDE" is a working name. Read this, then the docs below, before changing code.
+
+## Read first
+All real documentation lives in **`DOCS/`** — keep it current as you work.
+- **`DOCS/README.md`** — doc index + maintenance rules.
+- **`DOCS/ARCHITECTURE.md`** *(agent)* — structure, hard rules, conventions, known quirks, build/run/test.
+  **Start here.**
+- **`DOCS/MODULE_MAP.md`** *(agent)* — per-file public API.
+- **`DOCS/USER_MANUAL.md`** *(human)* — concepts and end-user behavior.
+- **`DOCS/CHANGELOG.md`** — what changed (newest first).
+- **`DOCS/ROADMAP.md`** — build order, open decisions, what is in progress.
+- **`DOCS/archive/AI-Workspace-Design.md`** — the original design brief. Never edit it.
+
+## Hard rules (see ARCHITECTURE.md for detail)
+1. **The CPU is the baseline.** Every feature works without a graphics card. Measure drawing changes with `bench.sh`.
+2. **Slow work never holds up drawing.** Git, agents and tests stay off the drawing thread.
+3. **Draw nothing when nothing changes.** Ask for frames only while something moves; idle CPU stays about 0%.
+4. **A widget with many moving parts repaints as one area.** See the first quirk in ARCHITECTURE section 7.
+5. **Red and green mean failing and passing only.**
+6. **Looking at history never changes the user's files,** and Claude Code itself runs unmodified.
+
+## Build / run / test
+```bash
+cd timeline-test
+cargo build --release
+cargo test && cargo clippy
+target/release/timeline-test REPO          # try it by hand
+./bench.sh REPO                            # measure on a hidden display (needs Xvfb)
+taskset -c 0-1 ./bench.sh REPO             # the same, limited to two cores
+```
+Gitignored / per-machine (each clone recreates): `timeline-test/target/`
+
+## Working together
+- **Remote:** <!-- TODO(human): none yet; add the URL when there is one -->
+- **Code change ⇒ doc change in the same commit:** new/renamed public symbol or file → `MODULE_MAP.md`; new
+  behavior/quirk/dependency → `ARCHITECTURE.md`; any of the above → a `CHANGELOG.md` entry (newest first).

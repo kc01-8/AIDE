@@ -1,0 +1,18 @@
+[package]
+name = "timeline-test"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Step 1: can Iced draw the timeline smoothly on a CPU?"
+
+[dependencies]
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "canvas", "image-without-codecs", "advanced", "wayland", "x11", "thread-pool", "crisp"] }
+tiny-skia = "0.11"
+libc = "0.2"
+
+[profile.dev]
+opt-level = 1
+[profile.dev.package."*"]
+opt-level = 3
+[profile.release]
+debug = "line-tables-only"
