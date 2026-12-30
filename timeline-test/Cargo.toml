@@ -6,7 +6,8 @@ license = "GPL-3.0-or-later"
 description = "Step 1: can Iced draw the timeline smoothly on a CPU?"
 
 [dependencies]
-iced = { version = "0.14", default-features = false, features = ["tiny-skia", "canvas", "image-without-codecs", "advanced", "wayland", "x11", "thread-pool", "crisp"] }
+# System76's Iced, pinned. Change the revision here and in vendor/iced_tiny_skia together.
+iced = { git = "https://github.com/pop-os/iced", rev = "b9cb124c830a7c4a62a0c78f2ef2e85a23491904", default-features = false, features = ["tiny-skia", "winit", "canvas", "image-without-codecs", "advanced", "wayland", "x11", "thread-pool", "crisp"] }
 tiny-skia = "0.11"
 libc = "0.2"
 
@@ -16,3 +17,7 @@ opt-level = 1
 opt-level = 3
 [profile.release]
 debug = "line-tables-only"
+
+# The same renderer with faster image placing. See vendor/README.md.
+[patch."https://github.com/pop-os/iced"]
+iced_tiny_skia = { path = "../vendor/iced_tiny_skia" }

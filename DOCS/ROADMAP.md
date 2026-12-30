@@ -17,8 +17,8 @@ starting, claim what you take, and don't duplicate.
 ## First version (riskiest first)
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| 1. Timeline test on the CPU | 🚧 to check | kc / main | Passes on the PC: slowest 1% of frames 3.3 to 4.4 ms of 16.7. Left: run it on a laptop, and judge the feel by hand. Then Iced is confirmed |
-| 2. One real terminal | 🚧 | kc / main | Claude Code in `alacritty_terminal`: colours, scrolling, copy and paste, fast output |
+| 1. Timeline test on the CPU | 🚧 to check | kc / main | Passes on the PC: slowest 1% of frames at most 5.4 ms of 16.7. Left: run it on a laptop, and judge the feel by hand. Then Iced (System76's version) is confirmed |
+| 2. One real terminal | 🚧 to check | kc / main | Built in `terminal-test/` and fast on the PC. Left: use it for real work, and run it on a laptop. Clickable links are missing |
 | 3. Engine and window split | 🔲 | — | First on one computer, then laptop to PC over SSH |
 | 4. Four agents | 🔲 | — | Fixed corners, each in its own Git worktree |
 | 5. Live timeline | 🔲 | — | Fed by agents, tests and Claude Code hooks |
@@ -45,4 +45,6 @@ starting, claim what you take, and don't duplicate.
 ## Infra / dev
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
+| Offer the image-placing patch to System76's Iced | 🧊 | — | Small, and it more than halves full redraws. Then `vendor/` can go away |
+| Watch whether System76 moves to `vello_cpu` | 🧊 | — | Upstream Iced did (PR 3306, 2026-11-19). Before any Iced update, run both `bench.sh` and `check-input.py` |
 | GPL 3 licence file with the author-credit term | 🔲 | — | Needed before release |

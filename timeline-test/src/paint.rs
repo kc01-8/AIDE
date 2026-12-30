@@ -266,8 +266,8 @@ impl Words {
         let fonts = fonts.raw();
         let mut buffer = Buffer::new(fonts, Metrics::new(size, size * 1.4));
         let attrs = Attrs::new().family(Family::SansSerif);
-        buffer.set_size(fonts, None, None);
-        buffer.set_text(fonts, words, &attrs, Shaping::Advanced, None);
+        buffer.set_size(None, None);
+        buffer.set_text(words, &attrs, Shaping::Advanced, None);
         buffer.shape_until_scroll(fonts, false);
         let w = buffer.layout_runs().map(|run| run.line_w).fold(0.0, f32::max).ceil() as u32 + 4;
         let h = (size * 1.4).ceil() as u32 + 2;

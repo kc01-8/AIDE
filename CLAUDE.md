@@ -21,6 +21,9 @@ All real documentation lives in **`DOCS/`** — keep it current as you work.
 4. **A widget with many moving parts repaints as one area.** See the first quirk in ARCHITECTURE section 7.
 5. **Red and green mean failing and passing only.**
 6. **Looking at history never changes the user's files,** and Claude Code itself runs unmodified.
+7. **Changes in `vendor/` are marked `AIDE`** and listed in `vendor/README.md`.
+8. **We use System76's Iced, pinned.** Before changing the revision or adding a library, check where its project is
+   heading, not just its latest release.
 
 ## Build / run / test
 ```bash
@@ -30,8 +33,13 @@ cargo test && cargo clippy
 target/release/timeline-test REPO          # try it by hand
 ./bench.sh REPO                            # measure on a hidden display (needs Xvfb)
 taskset -c 0-1 ./bench.sh REPO             # the same, limited to two cores
+
+cd terminal-test                           # build and test the same way
+target/release/terminal-test               # runs claude; --help lists the options
+./bench.sh tui                             # or: flood, typing
+./check-input.py shell                     # or: page, claude. Real keys and mouse, saves screenshots
 ```
-Gitignored / per-machine (each clone recreates): `timeline-test/target/`
+Gitignored / per-machine (each clone recreates): `*/target/`
 
 ## Working together
 - **Remote:** <!-- TODO(human): none yet; add the URL when there is one -->

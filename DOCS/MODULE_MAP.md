@@ -41,3 +41,38 @@
 
 ### src/bench.rs — scripted movement and measurement
 - `Bench::frame(&mut Camera, waited) -> bool`, `.finish(about)` prints results and exits; `cpu_time(clock)`, `DT`.
+
+## terminal-test/
+
+### bench.sh — `./bench.sh [flood|tui|typing] [options]` on a private Xvfb display
+
+### check-input.py — `shell|page|claude`: real key and mouse events on a hidden display, screenshots to `target/`
+
+### src/main.rs — options, messages, and answers to the terminal's requests
+- `--folder`, `--font`, `--text`, `--size`, `--bench NAME`, then the program (default `claude`). `--play NAME` is internal.
+- `terminal(&mut App, Event)` — titles, clipboard, colour requests, exit. `forget_outer_session()`.
+
+### src/session.rs — the running program
+- `Session::start(program, args, folder) -> io::Result<(Session, UnboundedReceiver<Event>)>`.
+- `.send(bytes)`, `.resize(Grid)`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
+- `Proxy` — event listener that limits wake-ups. `Grid { columns, lines, cell }`.
+
+### src/view.rs — the Iced widget
+- `Terminal { session, stats, font, size, dpi }` — drawing, keys, input methods, selection, mouse, wheel.
+
+### src/paint.rs — rows to images
+- `Painter::new(font, size_px)`, `.next_frame()`, `.row(&[Look]) -> Piece`, `.cell` (pixels), `.drawn`.
+- `Look` — everything that affects how one cell looks. `Piece { handle, x, y, w, h }`.
+
+### src/boxes.rs — `draw(char, w, h) -> Option<Vec<u8>>` for lines, blocks and braille; `thickness(w)`
+
+### src/colors.rs — `resolve(Color, &Colors)`, `numbered(i)`, `dim(c)`, `FOREGROUND`, `BACKGROUND`, `SELECTION`
+
+### src/keys.rs — bytes for the program
+- `encode(key, text, mods, mode) -> Option<Vec<u8>>`, `paste(text, mode)`, `mouse(button, pressed, at, mods, mode)`.
+
+### src/measure.rs — `Stats` (`.frame`, `.typed`, `.changed`, `.report`), `play(name)`, `cpu_time(clock)`
+
+## vendor/
+
+### iced_tiny_skia/ — patched copy; our changes are marked `AIDE` in `src/raster.rs`, plus one argument in `src/engine.rs` and a written-out `Cargo.toml`

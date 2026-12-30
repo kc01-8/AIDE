@@ -5,7 +5,7 @@
 > code structure (that's [ARCHITECTURE.md](ARCHITECTURE.md) / [MODULE_MAP.md](MODULE_MAP.md)).
 > Keep it current — see [README.md](README.md).
 
-The app does not exist yet. Only the timeline test can be run.
+The app does not exist yet. Only the two tests can be run.
 
 ## Part I — Concepts
 
@@ -30,3 +30,18 @@ repository. It only reads the repository.
 The number in the corner is the milliseconds of work the last frame took. Below 16.7 is 60 frames a second.
 `--bench` runs a scripted test, prints the figures and closes. Quiet periods are compressed, so equal distances are
 not equal times. A short stub means the branch joins a line too far away to draw.
+
+## Part III — The terminal test
+
+Build it with `cargo build --release` in `terminal-test/`, then run `target/release/terminal-test`. It starts Claude
+Code in the current folder. Give a program to run that instead, such as `terminal-test bash`.
+
+| Do this | To |
+|---|---|
+| Drag, double-click, triple-click | Select text, a word, a line. Selecting copies for the middle button |
+| Ctrl+Shift+C, Ctrl+Shift+V | Copy, paste |
+| Middle button, Shift+Insert | Paste the last selection |
+| Wheel, Shift+PageUp and PageDown | Scroll back |
+| Hold Shift with the mouse | Select even when the program uses the mouse |
+
+`--help` lists the options for font, text size and folder. Links cannot be clicked yet.

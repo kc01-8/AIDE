@@ -11,8 +11,10 @@
 A Linux desktop app for directing up to four Claude Code agents per workspace, with a live timeline of the
 project. The framing idea is that **attention is everything**: each item on screen must earn its place.
 
-- **Status: pre-alpha.** Only `timeline-test/` exists. The app itself has not been started.
-- Rust (edition 2024) and Iced 0.14, drawn on the CPU. Iced is provisional until the timeline test passes.
+- **Status: pre-alpha.** Two standalone tests exist, `timeline-test/` and `terminal-test/`. The app itself has not
+  been started.
+- Rust (edition 2024) and **System76's Iced** (`pop-os/iced`, pinned to one revision), drawn on the CPU. Upstream
+  Iced replaced its CPU renderer with `vello_cpu` in November 2026; System76 still maintains the one we use.
 - "AIDE" is a working name. The real name is undecided.
 - The original brief is [archive/AI-Workspace-Design.md](archive/AI-Workspace-Design.md). Where it conflicts
   with these docs, these docs win.
@@ -24,6 +26,8 @@ project. The framing idea is that **attention is everything**: each item on scre
 | Dir | Responsibility | State |
 |-----|----------------|-------|
 | `timeline-test/` | Standalone test: can Iced draw the timeline smoothly on a CPU? | built, laptop run pending |
+| `terminal-test/` | One real terminal running Claude Code, drawn on the CPU | built, to be checked by hand |
+| `vendor/iced_tiny_skia/` | The CPU renderer from the same Iced revision, with our patch; see `vendor/README.md`. Used by both tests | |
 
 **Planned, not built:** two programs. The *engine* runs the Claude Code sessions, Git, tests and task notes. The
 *window* draws and takes keys. They talk over SSH when on different machines, and only text and events travel.
@@ -62,11 +66,18 @@ Rules for everything built here:
 view → `scene::shapes` lists what is visible at that zoom → `paint::on_canvas` (default) or `paint::Tiles` draws it.
 Names and dates go through `paint::Words`.
 
+
+`terminal-test`: program → pty → `alacritty_terminal` parses it on its own thread into `Session.term` → `Proxy` sends
+at most one wake-up until the next frame → `Terminal::read_screen` copies the visible cells to `Look`s and frees the
+lock → `Painter::row` turns each row into an image, or finds it already drawn → Iced places the images.
+Input goes back through `keys::encode`, `keys::paste` or `keys::mouse` → `Session::send`.
+
 ---
 
 ## 6. Storage & external services
 
 `timeline-test` only reads a Git repository, through the `git` program. It writes nothing and uses no network.
+`terminal-test` stores nothing itself; the program it runs does as it likes.
 
 ---
 
@@ -86,6 +97,18 @@ Names and dates go through `paint::Words`.
   must sit above an image needs its own layer (`with_layer`).
 - **Image positions are cut down to whole pixels,** so `place` in `timeline.rs` aims 0.1 px inside the right one.
   Without that, gaps appear between tiles.
+- **Placing images needs our patch for terminals.** Unpatched, a full 1080p redraw takes 16 ms; with it, 7 ms.
+- **Terminal rows are cached by content, not position,** so scrolling redraws nothing but new rows. Everything that
+  changes how a cell looks must be in `Look`, or stale rows appear.
+- **Line, block and braille characters are drawn in `boxes.rs`,** because fonts leave gaps between cells and draw
+  unset braille dots. `⏺` is shown as `●`, since most systems only have it as an emoji.
+- **Started from inside Claude Code, the app drops the inherited session variables** (`forget_outer_session`), so the
+  new session does not think it belongs to the old one.
+- **Programs may set the clipboard but not read it.** It could hold a password.
+- **The Iced revision is written in three places:** both tests' `Cargo.toml` and `vendor/iced_tiny_skia/Cargo.toml`.
+  They must match, or two copies of Iced get built and nothing fits together.
+- **Iced needs its `winit` feature named** in System76's version, or `run` does not exist. Space arrives as the
+  character `" "`, not as a named key.
 - **`perf` is not permitted on the development PC.** Time things in code instead.
 - **Connectors crossing more than 4 lanes are drawn as stubs** (`scene::REACH`), for clarity and speed.
 
@@ -100,17 +123,27 @@ cargo test && cargo clippy
 target/release/timeline-test REPO          # try it by hand
 ./bench.sh REPO                            # measure on a hidden display (needs Xvfb)
 taskset -c 0-1 ./bench.sh REPO             # the same, limited to two cores
+
+cd terminal-test                           # build and test the same way
+target/release/terminal-test               # runs claude; --help lists the options
+./bench.sh tui                             # or: flood, typing
+./check-input.py shell                     # or: page, claude. Real keys and mouse, saves screenshots
 ```
 
-### Timeline test results, 2026-12-28
+### Results, 2026-12-28, on System76's Iced with our patch
 
-Ryzen 7 5800X3D limited to two cores, drawing on the CPU, a history of 9,589 commits on 426 lanes. Work per frame in ms;
-60 frames a second allows 16.7.
+Ryzen 7 5800X3D limited to two cores, drawing on the CPU, 1920x1080. Work per frame in ms; 60 frames a second allows
+16.7. The timeline shows 9,589 commits on 426 lanes.
 
-| | Median | Slowest 1% (p99), worst part |
-|---|---|---|
-| X11 1920x1080 | 0.9 to 1.3 | 3.3 (zooming) |
-| X11 2560x1440 | 1.2 to 2.0 | 4.4 (zooming) |
-| Wayland 1920x1080, nested KWin | 1.0 to 1.4 | 3.8 (zooming), steady 16.7 ms between frames |
+| | X11 median | X11 p99 | Wayland median | Wayland p99 |
+|---|---|---|---|---|
+| Timeline, dragging | 2.5 | 3.1 | 3.0 | 4.0 |
+| Timeline, zooming (its worst part) | 2.9 | 4.8 | 3.1 | 5.4 |
+| Terminal, typing | 0.9 | 1.2 | 0.9 | 1.0 |
+| Terminal, fast output | 3.1 | 4.9 | | |
+| Terminal, every letter changing on every frame | 7.0 | 11.1 | 7.4 | 9.6 |
 
-Idle CPU was 0.000%. **Not yet measured:** a real laptop, and busy terminals beside the timeline.
+Key press to the start of the frame showing it: median 0.9 ms on X11 and 2.3 ms on Wayland, p99 under 4 ms. Drawing and
+showing that frame comes on top. Idle CPU 0.00%. Wayland was a nested KWin and kept a steady 16.7 ms between frames.
+
+**Not yet measured:** a real laptop, and busy terminals beside the timeline.

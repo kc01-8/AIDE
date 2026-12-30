@@ -80,6 +80,7 @@ fn main() -> iced::Result {
     .style(|_, _| iced::theme::Style {
         background_color: Color::from_rgb8(8, 9, 15),
         text_color: Color::from_rgb8(214, 218, 234),
+        icon_color: Color::from_rgb8(214, 218, 234),
     })
     .subscription(|_| window::open_events().map(Message::Opened))
     .window_size(size)

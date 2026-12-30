@@ -13,6 +13,20 @@
 
 ---
 
+## 2026-12-28 — Switched to System76's Iced
+
+- **Both tests now use `pop-os/iced`,** pinned. Upstream Iced dropped the CPU renderer we rely on; System76 maintains it.
+- **Terminal speed is unchanged.** The timeline is slower, 4.8 ms (5.4 on Wayland) instead of 3.3 in its worst part, of 16.7
+  allowed.
+- **Added `terminal-test/check-input.py`,** which checks typing, copy, paste, scrolling and looks with real input.
+
+## 2026-12-28 — One real terminal
+
+- **Added `terminal-test/`:** Claude Code, or any program, in a terminal drawn on the CPU. Colours, scrolling, copy and
+  paste, mouse, input methods, and Shift+Enter for a new line.
+- **A key press reaches a frame in about 2 ms,** 600,000 lines pass in 1.3 s, and idle CPU is 0%.
+- **Added `vendor/iced_tiny_skia`,** a patched copy of Iced's CPU renderer. It makes full redraws over twice as fast.
+
 ## 2026-12-28 — Timeline test
 
 - **Added `timeline-test/`:** real Git history as stacked branch lines in Iced, drawn on the CPU, with dragging,
