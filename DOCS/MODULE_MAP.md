@@ -73,6 +73,24 @@
 
 ### src/measure.rs — `Stats` (`.frame`, `.typed`, `.changed`, `.report`), `play(name)`, `cpu_time(clock)`
 
+## session-test/
+
+### run.sh — `./run.sh check|programs|claude|speed [TOOL...]`; results in `target/results/`
+
+### tmux.conf, shpool.toml — settings that keep each tool out of the program's way
+
+### src/main.rs — the tools and the checks
+- `Tool::new(kind, what)`, `.start(program)` and `.again()` (commands for a first and a later window), `.processes(&Window)`, `.stop()`.
+- `check(kind, screens)`, `programs(kind)`, `claude(kind)` (submits nothing), `speed(kind)`.
+
+### src/window.rs — stands in for the app's window, without drawing
+- `Window::open(command, columns, lines)`, `.send`, `.resize`, `.until(wait, done)`, `.rest(ms)`, `.screen()`, `.kill()`.
+- `Screen::differences(&other)`, `.missing_modes(&other)`, `.text()`.
+
+### src/probe.rs — the program under test: `run(log, full_screen)`; also `raw_mode`, `read`, `size`, `watch_size`, `resized`
+
+### src/bridge.rs — `run(tmux, name)`: tmux control mode as a plain terminal stream
+
 ## vendor/
 
 ### iced_tiny_skia/ — patched copy; our changes are marked `AIDE` in `src/raster.rs`, plus one argument in `src/engine.rs` and a written-out `Cargo.toml`

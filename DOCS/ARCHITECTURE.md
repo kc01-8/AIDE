@@ -11,7 +11,7 @@
 A Linux desktop app for directing up to four Claude Code agents per workspace, with a live timeline of the
 project. The framing idea is that **attention is everything**: each item on screen must earn its place.
 
-- **Status: pre-alpha.** Two standalone tests exist, `timeline-test/` and `terminal-test/`. The app itself has not
+- **Status: pre-alpha.** Three standalone tests exist: `timeline-test/`, `terminal-test/` and `session-test/`. The app itself has not
   been started.
 - Rust (edition 2024) and **System76's Iced** (`pop-os/iced`, pinned to one revision), drawn on the CPU. Upstream
   Iced replaced its CPU renderer with `vello_cpu` in November 2026; System76 still maintains the one we use.
@@ -27,6 +27,7 @@ project. The framing idea is that **attention is everything**: each item on scre
 |-----|----------------|-------|
 | `timeline-test/` | Standalone test: can Iced draw the timeline smoothly on a CPU? | built, laptop run pending |
 | `terminal-test/` | One real terminal running Claude Code, drawn on the CPU | built, to be checked by hand |
+| `session-test/` | Which tool can keep an agent running while the window is closed. No drawing | done, `shpool` suggested |
 | `vendor/iced_tiny_skia/` | The CPU renderer from the same Iced revision, with our patch; see `vendor/README.md`. Used by both tests | |
 
 **Planned, not built:** two programs. The *engine* runs the Claude Code sessions, Git, tests and task notes. The
@@ -113,6 +114,12 @@ Input goes back through `keys::encode`, `keys::paste` or `keys::mouse` → `Sess
 - **Connectors crossing more than 4 lanes are drawn as stubs** (`scene::REACH`), for clarity and speed.
 
 ---
+- **shpool's default engine loses things on reconnecting** (styles, links, special keys). `session_restore_engine = "vterm"`
+  does not. It is labelled experimental.
+- **shpool reads `{...}` in a command as its own placeholder.** Pass JSON settings to Claude Code as a file.
+- **`shpool attach` with an unknown name starts a plain shell.** Check `shpool list` before reconnecting.
+- **Left on an empty Claude Code prompt opens the list of all agents** and moves the session to the background, in any
+  terminal. `disableAgentView: true` in a `--settings` file prevents it. It also turns off `claude attach`.
 
 ## 8. Build / run / test
 
@@ -147,3 +154,19 @@ Key press to the start of the frame showing it: median 0.9 ms on X11 and 2.3 ms 
 showing that frame comes on top. Idle CPU 0.00%. Wayland was a nested KWin and kept a steady 16.7 ms between frames.
 
 **Not yet measured:** a real laptop, and busy terminals beside the timeline.
+
+### Which tool keeps agents running, 2026-12-29
+`cd session-test && ./run.sh check|programs|claude|speed [TOOL...]`. Needs tmux 3.8a and shpool 0.11.8, or `TMUX_BIN` and
+`SHPOOL_BIN`. A game was using about eight cores during the speed runs.
+
+| | shpool, `vterm` | shpool, default | tmux, control mode | tmux | Claude Code's service |
+|---|---|---|---|---|---|
+| Checks passed, of 15 | 15 | 11 | 13 | 7 | 13 |
+| Fails | nothing | looks and keys after reconnecting | special keys after reconnecting | special keys, history | history, Ctrl+Z closes the view (shell jobs) |
+| Key to screen, median (direct: 0.11 ms) | 0.22 ms | 0.27 ms | 0.38 ms | 0.31 ms | 0.50 ms |
+| 100,000 lines (direct: 0.27 s) | 0.88 s | 0.44 s | 0.67 s | 0.78 s | 0.32 s |
+| Memory, one session | 6 MB | 23 MB | 3 MB | 3 MB | 111 MB |
+
+With the real Claude Code, `shpool` (`vterm`) passes everything: Shift+Enter, resizing, the same screen and keys in a new
+window. In Claude Code's service, resizing and Shift+Enter work too, but Left always opens the list of all agents.
+Not tested: SSH, long runs, and two windows on one session.

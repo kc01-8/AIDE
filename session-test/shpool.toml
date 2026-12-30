@@ -1,0 +1,5 @@
+session_restore_mode = { lines = 1000 }
+session_restore_engine = "ENGINE"
+output_spool_lines = 20000
+prompt_prefix = ""
+forward_env = true

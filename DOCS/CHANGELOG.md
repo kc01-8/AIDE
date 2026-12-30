@@ -13,6 +13,11 @@
 
 ---
 
+## 2026-12-29 — Tested what can keep agents running
+
+- **Added `session-test/`,** which puts tmux, shpool and Claude Code's own background service through the same checks.
+- **`shpool` with its `vterm` engine passes everything,** also with the real Claude Code, and adds about 0.1 ms per key.
+
 ## 2026-12-28 — Switched to System76's Iced
 
 - **Both tests now use `pop-os/iced`,** pinned. Upstream Iced dropped the CPU renderer we rely on; System76 maintains it.

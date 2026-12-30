@@ -38,6 +38,9 @@ cd terminal-test                           # build and test the same way
 target/release/terminal-test               # runs claude; --help lists the options
 ./bench.sh tui                             # or: flood, typing
 ./check-input.py shell                     # or: page, claude. Real keys and mouse, saves screenshots
+
+cd session-test
+./run.sh check shpool-vterm                # or: programs, claude, speed. Needs shpool, tmux
 ```
 Gitignored / per-machine (each clone recreates): `*/target/`
 

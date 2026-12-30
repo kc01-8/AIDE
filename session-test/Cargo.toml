@@ -1,0 +1,10 @@
+[package]
+name = "session-test"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Step 3: which tool can keep agents running while the window is closed"
+
+[dependencies]
+alacritty_terminal = "0.26"
+libc = "0.2"
