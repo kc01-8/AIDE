@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Sends real key and mouse events to the terminal on a hidden display and saves screenshots.
 
-Usage: ./check-input.py shell|page|claude     Needs Xvfb, ImageMagick and libXtst.
+Usage: ./check-input.py shell|page|claude|keep     Needs Xvfb, ImageMagick and libXtst.
 Look at target/check-*.png afterwards. Nothing is ever submitted to Claude Code.
 """
-import ctypes as C, os, subprocess, sys, time
+import ctypes as C, os, shutil, subprocess, sys, tempfile, time
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "shell"
-SCREEN, SIZE = {"shell": (":93", "700x400"), "page": (":94", "620x200"), "claude": (":95", "1100x640")}[WHAT]
+SCREEN, SIZE = {"shell": (":93", "700x400"), "page": (":94", "620x200"), "claude": (":95", "1100x640"),
+                "keep": (":96", "1100x640")}[WHAT]
 env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"} | {"DISPLAY": SCREEN}
+if WHAT == "keep":  # Its own sessions, apart from the user's.
+    env["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(prefix="aide-check-")
 server = subprocess.Popen(["Xvfb", SCREEN, "-screen", "0", SIZE + "x24"], stderr=subprocess.DEVNULL)
 time.sleep(0.6)
 
@@ -55,7 +58,7 @@ def key(combo):
 
 def write(text):
     for c in text:
-        key({" ": "space", "-": "minus", "\n": "Return"}.get(c, c))
+        key({" ": "space", "-": "minus", ".": "period", "\n": "Return"}.get(c, c))
 
 
 def move(x, y):
@@ -93,6 +96,40 @@ try:
         key("Shift_L+Return")
         write("second line")
         shot("claude")
+    elif WHAT == "keep":
+        # Count in a shell and close the window halfway, as a crash would.
+        app = start("--keep", "count", "bash", "--norc")
+        write("for i in ")
+        key("Shift_L+braceleft")
+        write("1..30")
+        key("Shift_L+braceright")
+        key("semicolon")
+        write(" do echo tick ")
+        key("Shift_L+dollar")
+        write("i")
+        key("semicolon")
+        write(" sleep .2")
+        key("semicolon")
+        write(" done\n")
+        time.sleep(1)
+        shot("keep-1")  # Still counting.
+        app.kill()
+        app.wait()
+        time.sleep(6)
+        app = start("--size", "800x560", "--keep", "count")  # Another size than before.
+        shot("keep-2")  # The count finished without a window, and nothing is missing.
+        write("exit\n")
+        print("the window closes with the program:", app.wait(5) == 0)
+        app = start("--keep", "claude", "--folder", "..")
+        time.sleep(5)
+        write("first line")
+        app.kill()
+        app.wait()
+        app = start("--keep", "claude")
+        time.sleep(1)
+        key("Shift_L+Return")
+        write("second line")
+        shot("keep-3")  # Both lines, typed in different windows.
     else:
         app = start("bash", "--norc")
         write("seq 60\necho one two\necho ")
@@ -119,3 +156,6 @@ finally:
     for p in filter(None, (app, server)):
         p.terminate()
         p.wait()
+    if WHAT == "keep":
+        subprocess.run(["pkill", "-f", f"shpool .*{env['XDG_RUNTIME_DIR']}/aide/.* daemon"])
+        shutil.rmtree(env["XDG_RUNTIME_DIR"])

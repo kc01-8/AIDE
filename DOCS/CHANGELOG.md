@@ -13,6 +13,12 @@
 
 ---
 
+## 2026-12-29 — Close the window, keep the agent
+
+- **Added `terminal-test --keep NAME`.** The program keeps running when the window closes or crashes, and the same name
+  opens it again. Needs `cargo install shpool`.
+- **Kept Claude Code sessions have `disableAgentView` on,** so Left no longer leads to the list of all agents.
+
 ## 2026-12-29 — Tested what can keep agents running
 
 - **Added `session-test/`,** which puts tmux, shpool and Claude Code's own background service through the same checks.

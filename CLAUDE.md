@@ -37,7 +37,8 @@ taskset -c 0-1 ./bench.sh REPO             # the same, limited to two cores
 cd terminal-test                           # build and test the same way
 target/release/terminal-test               # runs claude; --help lists the options
 ./bench.sh tui                             # or: flood, typing
-./check-input.py shell                     # or: page, claude. Real keys and mouse, saves screenshots
+target/release/terminal-test --keep alpha  # stays running when the window closes; needs shpool
+./check-input.py shell                     # or: page, claude, keep. Real keys and mouse, saves screenshots
 
 cd session-test
 ./run.sh check shpool-vterm                # or: programs, claude, speed. Needs shpool, tmux

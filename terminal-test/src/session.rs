@@ -8,7 +8,7 @@ use alacritty_terminal::term::{Config, Term};
 use alacritty_terminal::tty;
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use std::borrow::Cow;
-use std::cell::Cell;
+use std::cell::{Cell, OnceCell};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -62,22 +62,20 @@ impl Grid {
 
 pub struct Session {
     pub term: Arc<FairMutex<Term<Proxy>>>,
-    input: EventLoopSender,
-    waiting: Arc<AtomicBool>,
+    /// Set once the program runs.
+    input: OnceCell<EventLoopSender>,
+    options: tty::Options,
+    proxy: Proxy,
     size: Cell<Grid>,
 }
 
 impl Session {
-    pub fn start(
-        program: String,
-        args: Vec<String>,
-        folder: Option<PathBuf>,
-    ) -> std::io::Result<(Self, UnboundedReceiver<Event>)> {
-        // A guess: the real size arrives with the first layout.
+    /// Prepares the program. It starts at the first `resize`, so it never sees a wrong size: shpool
+    /// restores the screen right away, and a new size halfway through that garbles it.
+    pub fn new(program: String, args: Vec<String>, folder: Option<PathBuf>) -> (Self, UnboundedReceiver<Event>) {
         let size = Grid { columns: 80, lines: 24, cell: (8, 16) };
         let (out, events) = unbounded();
-        let waiting = Arc::new(AtomicBool::new(false));
-        let proxy = Proxy { out, waiting: waiting.clone() };
+        let proxy = Proxy { out, waiting: Arc::new(AtomicBool::new(false)) };
         // The kitty protocol lets programs tell Shift+Enter from Enter.
         let config = Config { kitty_keyboard: true, ..Config::default() };
         let term = Arc::new(FairMutex::new(Term::new(config, &size, proxy.clone())));
@@ -87,37 +85,52 @@ impl Session {
             drain_on_exit: true,
             ..Default::default()
         };
-        let pty = tty::new(&options, size.window_size(), 0)?;
-        let io = EventLoop::new(term.clone(), proxy, pty, true, false)?;
+        (Self { term, input: OnceCell::new(), options, proxy, size: Cell::new(size) }, events)
+    }
+
+    fn start(&self, size: Grid) -> std::io::Result<EventLoopSender> {
+        let pty = tty::new(&self.options, size.window_size(), 0)?;
+        let io = EventLoop::new(self.term.clone(), self.proxy.clone(), pty, true, false)?;
         let input = io.channel();
         io.spawn();
-        Ok((Self { term, input, waiting, size: Cell::new(size) }, events))
+        Ok(input)
+    }
+
+    fn tell(&self, message: Msg) {
+        // Fails only after the program has ended, which is reported separately.
+        if let Some(input) = self.input.get() {
+            let _ = input.send(message);
+        }
     }
 
     pub fn send(&self, bytes: impl Into<Cow<'static, [u8]>>) {
-        // Fails only after the program has ended, which is reported separately.
-        let _ = self.input.send(Msg::Input(bytes.into()));
+        self.tell(Msg::Input(bytes.into()));
     }
 
     pub fn size(&self) -> Grid {
         self.size.get()
     }
 
-    pub fn resize(&self, size: Grid) {
+    /// Fails only when the program cannot be started, at the first call.
+    pub fn resize(&self, size: Grid) -> std::io::Result<()> {
         if self.size.replace(size) != size {
-            let _ = self.input.send(Msg::Resize(size.window_size()));
             self.term.lock().resize(size);
+            self.tell(Msg::Resize(size.window_size()));
         }
+        if self.input.get().is_none() {
+            let _ = self.input.set(self.start(size)?);
+        }
+        Ok(())
     }
 
     /// Call just before reading the screen to draw it: later output then asks for a new frame.
     pub fn drawing(&self) {
-        self.waiting.store(false, Ordering::Release);
+        self.proxy.waiting.store(false, Ordering::Release);
     }
 }
 
 impl Drop for Session {
     fn drop(&mut self) {
-        let _ = self.input.send(Msg::Shutdown);
+        self.tell(Msg::Shutdown);
     }
 }

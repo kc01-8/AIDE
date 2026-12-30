@@ -61,11 +61,14 @@ impl Terminal<'_> {
     fn fit(&self, s: &State, bounds: Rectangle) {
         let cell = s.painter.borrow().cell;
         let count = |space: f32, cell: usize| ((space * self.dpi) as usize / cell).max(2);
-        self.session.resize(Grid {
+        let size = Grid {
             columns: count(bounds.width, cell.0),
             lines: count(bounds.height, cell.1),
             cell: (cell.0 as u16, cell.1 as u16),
-        });
+        };
+        if let Err(e) = self.session.resize(size) {
+            crate::fail(&format!("could not start the program: {e}"));
+        }
     }
 
     /// Column and line on the screen, and which half of the cell.

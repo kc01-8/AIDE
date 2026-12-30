@@ -44,4 +44,8 @@ Code in the current folder. Give a program to run that instead, such as `termina
 | Wheel, Shift+PageUp and PageDown | Scroll back |
 | Hold Shift with the mouse | Select even when the program uses the mouse |
 
+To keep Claude Code running when the window closes, give it a name: `terminal-test --keep alpha`. Run the same command to
+open it again. It ends when you leave Claude Code (`/exit`) or restart the PC. If that name is already open in another
+window, that window closes. This needs shpool: `cargo install shpool`.
+
 `--help` lists the options for font, text size and folder. Links cannot be clicked yet.

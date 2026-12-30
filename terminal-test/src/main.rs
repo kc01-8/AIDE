@@ -2,6 +2,7 @@
 
 mod boxes;
 mod colors;
+mod keep;
 mod keys;
 mod measure;
 mod paint;
@@ -25,6 +26,7 @@ terminal-test [OPTIONS] [PROGRAM [ARGUMENTS...]]
 Runs PROGRAM, or claude if none is given.
 
   --folder PATH     where to run it
+  --keep NAME       keep it running when the window closes; the same NAME opens it again
   --font NAME       a fixed-width font (default: the system's)
   --text POINTS     text size (13)
   --size WxH        window size (1200x800)
@@ -40,7 +42,8 @@ struct App {
     bench: Option<String>,
     font: Option<String>,
     text: f32,
-    dpi: f32,
+    /// Known shortly after the window opens. The program starts only then.
+    dpi: Option<f32>,
 }
 
 #[derive(Debug, Clone)]
@@ -59,6 +62,7 @@ struct Options {
     text: f32,
     size: Size,
     bench: Option<String>,
+    keep: Option<String>,
 }
 
 fn options() -> Result<Options, String> {
@@ -69,12 +73,14 @@ fn options() -> Result<Options, String> {
         text: 13.0,
         size: Size::new(1200.0, 800.0),
         bench: None,
+        keep: None,
     };
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
         match arg.as_str() {
             "--folder" => o.folder = Some(value()?.into()),
+            "--keep" => o.keep = Some(value()?),
             "--font" => o.font = Some(value()?),
             "--text" => {
                 let points = value()?.parse().ok().filter(|v| (4.0..=100.0).contains(v));
@@ -137,20 +143,24 @@ fn main() -> iced::Result {
             _ => vec![me.unwrap_or_else(|e| fail(&e.to_string())), "--play".into(), name.clone()],
         };
     }
+    let mut title = program.first().map_or("claude", |p| p).to_owned();
+    if let Some(name) = &o.keep {
+        program = keep::command(name, program, o.folder.as_deref()).unwrap_or_else(|e| fail(&e));
+        title.clone_from(name);
+    }
     if program.is_empty() {
         program.push("claude".into());
     }
     let name = program.remove(0);
-    let (session, events) = Session::start(name.clone(), program, o.folder)
-        .unwrap_or_else(|e| fail(&format!("could not start {name}: {e}")));
+    let (session, events) = Session::new(name, program, o.folder);
     let app = App {
         session,
         stats: RefCell::new(Stats::new(o.bench.is_some())),
-        title: name,
+        title,
         bench: o.bench,
         font: o.font,
         text: o.text,
-        dpi: 1.0,
+        dpi: None,
     };
     let start = RefCell::new(Some((app, events)));
 
@@ -205,7 +215,7 @@ fn fail(why: &str) -> ! {
 fn update(app: &mut App, message: Message) -> Task<Message> {
     match message {
         Message::Opened(id) => return window::scale_factor(id).map(Message::Scale),
-        Message::Scale(dpi) => app.dpi = dpi,
+        Message::Scale(dpi) => app.dpi = Some(dpi),
         Message::Type => {
             app.stats.get_mut().typed();
             app.session.send(&b"x"[..]);
@@ -258,12 +268,13 @@ fn terminal(app: &mut App, event: Event) -> Task<Message> {
 }
 
 fn view(app: &App) -> Element<'_, Message> {
+    let Some(dpi) = app.dpi else { return iced::widget::space().into() };
     let terminal = view::Terminal {
         session: &app.session,
         stats: &app.stats,
         font: app.font.clone(),
         size: app.text,
-        dpi: app.dpi,
+        dpi,
     };
     container(terminal).padding(6).into()
 }

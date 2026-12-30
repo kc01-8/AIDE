@@ -46,15 +46,18 @@
 
 ### bench.sh — `./bench.sh [flood|tui|typing] [options]` on a private Xvfb display
 
-### check-input.py — `shell|page|claude`: real key and mouse events on a hidden display, screenshots to `target/`
+### check-input.py — `shell|page|claude|keep`: real key and mouse events on a hidden display, screenshots to `target/`
 
 ### src/main.rs — options, messages, and answers to the terminal's requests
-- `--folder`, `--font`, `--text`, `--size`, `--bench NAME`, then the program (default `claude`). `--play NAME` is internal.
+- `--folder`, `--keep NAME`, `--font`, `--text`, `--size`, `--bench NAME`, then the program (default `claude`). `--play NAME` is internal.
 - `terminal(&mut App, Event)` — titles, clipboard, colour requests, exit. `forget_outer_session()`.
 
+### src/keep.rs — keeps the program running in shpool while the window is closed
+- `command(name, program, folder) -> Result<Vec<String>, String>` — opens the running session, or starts one.
+
 ### src/session.rs — the running program
-- `Session::start(program, args, folder) -> io::Result<(Session, UnboundedReceiver<Event>)>`.
-- `.send(bytes)`, `.resize(Grid)`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
+- `Session::new(program, args, folder) -> (Session, UnboundedReceiver<Event>)`; the program starts at the first `.resize`.
+- `.send(bytes)`, `.resize(Grid) -> io::Result<()>`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
 - `Proxy` — event listener that limits wake-ups. `Grid { columns, lines, cell }`.
 
 ### src/view.rs — the Iced widget

@@ -78,7 +78,9 @@ Input goes back through `keys::encode`, `keys::paste` or `keys::mouse` → `Sess
 ## 6. Storage & external services
 
 `timeline-test` only reads a Git repository, through the `git` program. It writes nothing and uses no network.
-`terminal-test` stores nothing itself; the program it runs does as it likes.
+`terminal-test` stores nothing itself; the program it runs does as it likes. With `--keep`, `shpool` holds the sessions:
+one background process for all of them, with its socket and settings in `$XDG_RUNTIME_DIR/aide/`. They end with the
+program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 tested, Apache 2.0.
 
 ---
 
@@ -118,6 +120,8 @@ Input goes back through `keys::encode`, `keys::paste` or `keys::mouse` → `Sess
   does not. It is labelled experimental.
 - **shpool reads `{...}` in a command as its own placeholder.** Pass JSON settings to Claude Code as a file.
 - **`shpool attach` with an unknown name starts a plain shell.** Check `shpool list` before reconnecting.
+- **Start a program only once the window's real size and scale are known.** A size change while shpool restores the screen
+  garbles it.
 - **Left on an empty Claude Code prompt opens the list of all agents** and moves the session to the background, in any
   terminal. `disableAgentView: true` in a `--settings` file prevents it. It also turns off `claude attach`.
 

@@ -19,7 +19,7 @@ starting, claim what you take, and don't duplicate.
 |------|--------|-------|-------|
 | 1. Timeline test on the CPU | 🚧 to check | kc / main | Passes on the PC: slowest 1% of frames at most 5.4 ms of 16.7. Left: run it on a laptop, and judge the feel by hand. Then Iced (System76's version) is confirmed |
 | 2. One real terminal | 🚧 to check | kc / main | Built in `terminal-test/` and fast on the PC. Left: use it for real work, and run it on a laptop. Clickable links are missing |
-| 3. Engine and window split | 🚧 tool tested | kc / main | `shpool` passes all checks in `session-test/`, so we don't need our own engine for this. Next: use it from the terminal, on one computer, then laptop to PC over SSH |
+| 3. Engine and window split | 🚧 one computer: to check | kc / main | `terminal-test --keep NAME` keeps Claude Code running while the window is closed, using `shpool`. Left: try it mid-task. SSH moved to its own row below |
 | 4. Four agents | 🔲 | — | Fixed corners, each in its own Git worktree |
 | 5. Live timeline | 🔲 | — | Fed by agents, tests and Claude Code hooks |
 | 6. Accept, Send back, Discard | 🔲 | — | Discard always asks first |
@@ -28,7 +28,6 @@ starting, claim what you take, and don't duplicate.
 ## Decisions to make
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| Step 3: who keeps the agents running | 🔲 | kc | Suggested after testing: `shpool` with its `vterm` engine. Second choice: tmux in control mode. See ARCHITECTURE section 8 |
 | The name | 🔲 | kc | "AIDE" is the folder name only |
 | Key: from typing in an agent to selecting its window | 🔲 | kc | Suggested Alt+Esc, if the desktop does not use it |
 | Key: stop all agents | 🔲 | kc | Must not depend on typing a command |
@@ -40,6 +39,7 @@ starting, claim what you take, and don't duplicate.
 ## After the first version
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
+| Laptop to PC over SSH | 🧊 | — | Was part of step 3; kc: it can wait (2026-12-30). Not tested with `shpool` yet |
 | Agents menu, graphs, extra workspaces, startup choices | 🔲 | — | Once the first version feels right |
 | Keybind styles, voice, small local model, other agents, drawing on plans, sound | 🧊 | — | Parked. Voice test: 62 of 70 commands correct, not good enough |
 
