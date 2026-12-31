@@ -10,19 +10,20 @@
   <img src="assets/demo.gif" alt="Four agents at work in AIDE, agents being removed and added, live graphs, styles and the timeline">
 </p>
 
-AIDE is a Linux desktop app that runs up to four Claude Code sessions in one window, all on the same project.
+One Claude Code is easy. With four, you spend the day hunting for the terminal that's waiting on you, and working out which
+one broke the build.
 
-You can type to each agent directly, or use the master prompt at the top to send work to any of them by name. If you ask
-it to plan or split up a bigger job, the first agent does the planning and hands parts to the others.
+AIDE puts all four on one screen, so you can see who's working, who's finished and who needs an answer. Tell any of them what
+to do from a single prompt, or describe the whole job and let the first agent split it up for the rest.
 
-In a Git project, every agent has its own worktree and branch. You read the changes, then merge them, send them back with
-a comment, or throw them out. Without Git, the agents all work in the folder itself.
+They can all work on the same code at once. In a Git project each agent gets its own copy, so they can't overwrite each other,
+and nothing touches your branch until you accept it. If you don't like what one did, throw it out and send it back in.
 
-The timeline shows commits, test runs and doc changes as they happen, including commits from other people on the repo.
-Closing the window leaves the agents running in the tray.
+You don't have to sit and watch, either. Close the window and they keep going. When you come back, the timeline shows what
+each one did, which tests passed and what's coming next.
 
-Styles, graphs and shortcuts can be changed in Settings or in TOML files under `~/.config/aide`. AIDE draws on the CPU, so
-it doesn't need a graphics card.
+It runs on any Linux machine that can run Claude Code, no graphics card needed. And it can look like a quiet gray editor or
+like Nyan Cat, whichever gets you through the day.
 
 ## Build
 

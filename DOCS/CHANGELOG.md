@@ -14,7 +14,7 @@
 ---
 
 ## 2026-12-31 — Plainer README text
-- The README says what AIDE does in a few paragraphs, without the list of features.
+- The README says why you would use AIDE, instead of listing its features.
 - `check.py widgets` and `settings` run with ImageMagick 6 (Debian 12, Ubuntu 24.04), and `settings` finds Alpha's button with DejaVu Sans too.
 
 ## 2026-12-31 — Matrix graphs are made of falling code
