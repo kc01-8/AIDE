@@ -52,6 +52,12 @@ starting, claim what you take, and don't duplicate.
 | Tray: Quit stops all agents and closes AIDE | 🚧 to check | kc / main | One Quit. Closing to the tray is what keeps agents running |
 | Timeline shows all that agents did, also before the last commit and in earlier sessions | 🚧 to check | kc / main | |
 | Agents open when AIDE is started from the menu | 🚧 to check | kc / main | Claude Code was not found there |
+| Agent 1 leads: plan, discuss, delegate and research go to it, and it works with the others | 🚧 to check | kc / main | It gives them work, hears when they are done, and writes plans as roadmap rows |
+| Rows that wait for other rows | 🚧 to check | kc / main | `After: "TITLE"` in Notes. They cannot be claimed before |
+| Suggestions in the master prompt: more of them, and some by Claude | 🚧 to check | kc / main | Gray text, Tab takes it |
+| Settings section for backgrounds and transparency | 🚧 | kc / main | Image and color for each part. Separate sliders for window, UI elements and text |
+| Effort beside the model, and `model` and `effort` from the master prompt | 🚧 to check | kc / main | `effort high on bravo` |
+| Holding ↑ or ↓ keeps moving through the graph list | 🚧 to check | kc / main | |
 | First page: projects by when they were last open | 🚧 to check | kc / main | Today, yesterday, last week and so on; empty ones hidden |
 | Claude Code's trust question once, not in each agent | 🚧 to check | kc / main | The others open after the answer |
 | Glow and motion | 🚧 to check | kc / main | Focus glow that glides, a yellow one that closes in, dots that pop in. Off switches in Settings |

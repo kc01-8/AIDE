@@ -1,0 +1,1 @@
+- For changes, show the person the plan first and wait until they agree. All agents work in the same folder, so never give two of them the same files.

@@ -22,6 +22,11 @@ const PATIENCE: Duration = Duration::from_secs(30);
 /// It leaves memory after this long without a line.
 const IDLE: Duration = Duration::from_secs(300);
 const PROGRAM: &str = "claude";
+/// Nobody can type this.
+pub const IDEA: &str = "\0";
+const SUGGEST: &str = "Nobody typed anything. Which one line would the person most likely type next? Go by what the agents said \
+    last and what is unfinished. Write it as they would, for one agent with its name first (\"Bravo: ...\"), in at most 12 words. \
+    Do not suggest accept, discard, clear or stop. Answer {\"do\":\"suggest\",\"text\":\"...\"}, with an empty text if nothing is obvious.";
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct About {
@@ -39,26 +44,31 @@ pub struct Seen {
     pub work: Work,
     pub task: Option<String>,
     pub context: Option<f64>,
+    pub said: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Said {
     Do(Order),
     Say(String),
+    /// A line the person may want to type next.
+    Suggest(String),
 }
 
 pub enum Job {
     /// Has it ready before the first line.
     Warm(About),
     Ask(About, Box<[Seen; 4]>, String),
+    /// Nobody typed anything. The news about this has `IDEA` and the workspace's serial
+    /// number for its line.
+    Suggest(About, Box<[Seen; 4]>, Vec<String>, u32),
 }
 
 /// A line, and what it means.
 pub type News = (String, Result<Vec<Said>, String>);
 
 pub fn installed() -> bool {
-    let paths = std::env::var_os("PATH").unwrap_or_default();
-    std::env::split_paths(&paths).any(|folder| folder.join(PROGRAM).is_file())
+    terminal::path::find(PROGRAM).is_some()
 }
 
 /// Starts the one thread that talks to it. It ends with the app.
@@ -77,6 +87,18 @@ pub fn start(tell: impl Fn(News) + Send + 'static) -> Sender<Job> {
             };
             match job {
                 Job::Warm(about) => drop(ready(&mut talk, &about)),
+                Job::Suggest(about, seen, next, serial) => {
+                    let mut now = now(&about.project, &seen);
+                    if !next.is_empty() {
+                        now += &format!("Next on the roadmap: {}\n", next.join("; "));
+                    }
+                    let said = ready(&mut talk, &about).and_then(|talk| talk.ask(&format!("{now}\n{SUGGEST}"))).and_then(|answer| read(&answer, ""));
+                    // Old suggestions would only be repeated.
+                    talk = None;
+                    if let Ok(said) = said {
+                        tell((format!("{IDEA}{serial}"), Ok(said)));
+                    }
+                }
                 Job::Ask(about, seen, line) => {
                     let now = now(&about.project, &seen);
                     let said = ready(&mut talk, &about)
@@ -235,6 +257,8 @@ fn quickstart(about: &About) -> String {
         .replace("{copies}", copies)
         .replace("{first}", agent::name(0))
         .replace("{commands}", &commands.join("\n"))
+        .replace("{efforts}", &commands::EFFORTS.join(", "))
+        .replace("{models}", &commands::MODELS.join(", "))
 }
 
 /// What goes along with every line.
@@ -257,6 +281,9 @@ fn now(project: &Project, seen: &[Seen; 4]) -> String {
         }
         if a.work.any() {
             parts.push(format!("{} not accepted yet", a.work.words()));
+        }
+        if !a.said.is_empty() && a.open {
+            parts.push(format!("last said \"{}\"", short(&a.said, 240)));
         }
         if let Some(used) = a.context.filter(|_| a.open) {
             parts.push(format!("context {used:.0}% used"));
@@ -366,6 +393,8 @@ fn one(part: &Value, line: &str, all: &mut Vec<Said>) -> Result<(), String> {
         return Err("Which agent?".into());
     }
     match what {
+        "suggest" => all.push(Said::Suggest(short(text, 100))),
+        "lead" if !text.is_empty() => all.push(Said::Do(Order::Lead(text.to_owned()))),
         "say" if !text.is_empty() => all.push(Said::Say(short(text, 200))),
         "send" if !text.is_empty() => {
             let order = match commands::ALL.iter().find(|c| c.send == text) {
@@ -417,6 +446,8 @@ mod tests {
         assert!(matches!(&says(clear, "").unwrap()[..], [Said::Do(Order::Run(who, c))] if who == &[0] && c.send == "/clear"));
         assert_eq!(says(r#"{"do":"accept","to":["alpha","delta"]}"#, "").unwrap().len(), 2);
         assert_eq!(says(r#"{"do":"say","text":"Two are free."}"#, "").unwrap(), [Said::Say("Two are free.".into())]);
+        assert_eq!(says(r#"{"do":"suggest","text":"Bravo: go on"}"#, "").unwrap(), [Said::Suggest("Bravo: go on".into())]);
+        assert_eq!(says(r#"{"do":"lead","text":"Plan the parser"}"#, "").unwrap(), [Said::Do(Order::Lead("Plan the parser".into()))]);
         for bad in ["", "Sure!", "{\"do\":\"dance\"}", "{\"do\":", r#"{"do":"send","to":["zoe"],"text":"x"}"#, r#"{"do":"accept"}"#] {
             assert!(says(bad, "").is_err(), "{bad}");
         }
@@ -448,7 +479,7 @@ mod tests {
         for word in ["Alpha", "Delta", "sends `/clear`", &project.name] {
             assert!(text.contains(word), "{word}");
         }
-        let left = ["{project}", "{folder}", "{workspace}", "{tests}", "{agents}", "{first}", "{commands}"];
+        let left = ["{project}", "{folder}", "{workspace}", "{tests}", "{agents}", "{first}", "{commands}", "{efforts}", "{models}"];
         assert!(left.iter().all(|l| !text.contains(l)));
         let seen = Seen { open: true, state: State::Working, task: Some("Write the parser".into()), ..Seen::default() };
         let now = now(&project, &[seen, Seen::default(), Seen::default(), Seen::default()]);

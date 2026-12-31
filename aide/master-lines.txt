@@ -76,3 +76,10 @@ say|who is free
 say|is anything running right now
 open charlie or say|what does charlie want from me
 send alpha or send alpha bravo or say|when bravo is done have alpha document it
+leads alpha|work out with everyone how to split up the settings page
+leads alpha|look into which chart libraries there are and compare them
+leads alpha|break the refactor of main.rs into parts for the team
+leads alpha|start with the plan
+effort high bravo|let bravo think harder, high
+model opus all|put everybody on opus
+model haiku delta|delta can do with a cheaper model, haiku

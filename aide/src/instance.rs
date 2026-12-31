@@ -8,6 +8,12 @@ use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::time::Duration;
 
+/// More than this is not a message.
+const MOST: u64 = 64 << 10;
+
+/// Asks a window to come up.
+pub const SHOW: &str = "show";
+
 pub struct Door {
     listener: UnixListener,
     file: PathBuf,
@@ -26,7 +32,18 @@ pub fn show(project: &Project) -> bool {
     let Some(mut there) = file(project).ok().and_then(|f| UnixStream::connect(f).ok()) else { return false };
     let _ = there.set_read_timeout(Some(Duration::from_secs(2)));
     let mut answer = [0; 2];
-    there.write_all(b"show").is_ok() && there.shutdown(std::net::Shutdown::Write).is_ok() && there.read_exact(&mut answer).is_ok()
+    there.write_all(SHOW.as_bytes()).is_ok() && there.shutdown(std::net::Shutdown::Write).is_ok() && there.read_exact(&mut answer).is_ok()
+}
+
+/// Asks the window with this set of agents something. None if it is not open.
+pub fn ask(set: &str, text: &str) -> Option<String> {
+    let mut there = UnixStream::connect(file_of(set).ok()?).ok()?;
+    let _ = there.set_read_timeout(Some(Duration::from_secs(8)));
+    there.write_all(text.as_bytes()).ok()?;
+    there.shutdown(std::net::Shutdown::Write).ok()?;
+    let mut answer = String::new();
+    there.read_to_string(&mut answer).ok()?;
+    (!answer.is_empty()).then_some(answer)
 }
 
 /// The sets of agents that other windows have open. `own` are those of this one.
@@ -54,19 +71,23 @@ pub fn open(project: &Project) -> Option<Door> {
 }
 
 impl Door {
-    /// Waits up to a second for someone to ask for the window.
-    pub fn knocked(&self) -> bool {
+    /// Waits up to a second for someone to come, and has `hear` answer what they say. Nothing goes back
+    /// if that is nothing.
+    pub fn listen(&self, hear: impl FnOnce(&str) -> Option<String>) {
         let mut wait = libc::pollfd { fd: self.listener.as_raw_fd(), events: libc::POLLIN, revents: 0 };
         // Safe: it is one valid entry, and lives until the call is over.
         if unsafe { libc::poll(&mut wait, 1, 1000) } <= 0 {
-            return false;
+            return;
         }
-        let Ok((mut who, _)) = self.listener.accept() else { return false };
+        let Ok((mut who, _)) = self.listener.accept() else { return };
         let _ = who.set_nonblocking(false);
         let _ = who.set_read_timeout(Some(Duration::from_millis(500)));
+        let _ = who.set_write_timeout(Some(Duration::from_millis(500)));
         let mut said = String::new();
-        let _ = Read::by_ref(&mut who).take(16).read_to_string(&mut said);
-        said == "show" && who.write_all(b"ok").is_ok()
+        let read = Read::by_ref(&mut who).take(MOST).read_to_string(&mut said);
+        if let Some(answer) = read.ok().and_then(|_| hear(&said)) {
+            let _ = who.write_all(answer.as_bytes());
+        }
     }
 }
 

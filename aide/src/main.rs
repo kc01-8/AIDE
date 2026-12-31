@@ -5,6 +5,7 @@ mod board;
 mod charts;
 mod claim;
 mod commands;
+mod crew;
 mod docs;
 mod facts;
 mod frame;
@@ -148,6 +149,11 @@ enum Hint {
     Changes,
 }
 
+/// "Bravo's work", or "your work" to agent 1.
+fn theirs(i: usize) -> String {
+    if i == crew::LEAD { "your work".into() } else { format!("{}'s work", agent::name(i)) }
+}
+
 type TrayIcon = (std::sync::mpsc::Sender<Vec<tray::Line>>, Vec<tray::Line>);
 
 /// How many rows of the roadmap the timeline shows as still to come.
@@ -252,6 +258,7 @@ enum Message {
     Submit,
     Master(News),
     Heard(News),
+    Crew(crew::Call),
     Give(Order),
     Full(usize),
     SendBack(usize),
@@ -265,7 +272,7 @@ enum Message {
     Usage(Box<Usage>),
     Plan(Plan),
     Board(Board),
-    Steps([Vec<Step>; 4], [Coming; 4]),
+    Steps([Vec<Step>; 4], [Coming; 4], [String; 4]),
     /// Every agent was ended, so that AIDE can go too.
     Ended(Result<(), String>),
     Counted(HashMap<String, Graph>),
@@ -409,6 +416,9 @@ fn main() -> iced::Result {
         std::process::exit(if merge::files(base, ours, theirs) { 0 } else { 1 });
     }
     if let Some(code) = claim::run(&args[1..]) {
+        std::process::exit(code);
+    }
+    if let Some(code) = crew::run(&args[1..]) {
         std::process::exit(code);
     }
     if let [_, flag, what] = &args[..]
@@ -610,7 +620,7 @@ fn watch(project: &Project, on: impl Fn() -> bool, tell: impl Fn(Message)) {
             moved |= follower.follow(&session.record);
         }
         if moved {
-            tell(Message::Steps(std::array::from_fn(|i| followers[i].steps.clone()), std::array::from_fn(|i| followers[i].coming())));
+            tell(Message::Steps(std::array::from_fn(|i| followers[i].steps.clone()), std::array::from_fn(|i| followers[i].coming()), std::array::from_fn(|i| followers[i].said.clone())));
         }
         let (now, refs) = (project.documents(), project.stamp());
         // Claims are refs too.
@@ -926,13 +936,26 @@ impl App {
         tasks.push(Task::run(rx, |m| m));
 
         let (tx, rx) = iced::futures::channel::mpsc::unbounded();
-        let (alive, shown) = (Arc::downgrade(&self.here.alive), project.clone());
+        let (alive, shown, news) = (Arc::downgrade(&self.here.alive), project.clone(), self.here.news.clone());
         std::thread::spawn(move || {
             let Some(door) = instance::open(&shown) else { return };
             while alive.strong_count() > 0 {
-                if door.knocked() {
-                    let _ = tx.unbounded_send(Message::Tray(tray::Act::Agent(place, 4)));
-                }
+                door.listen(|said| {
+                    if said == instance::SHOW {
+                        let _ = tx.unbounded_send(Message::Tray(tray::Act::Agent(place, 4)));
+                        return Some("ok".into());
+                    }
+                    let (answer, answered) = std::sync::mpsc::channel();
+                    let call = crew::call(said, answer)?;
+                    // Asked every second, so the window has nothing to do with it.
+                    if call.ask == crew::Ask::News {
+                        let news = std::mem::take(&mut *news.lock().unwrap_or_else(|e| e.into_inner()));
+                        return Some(crew::answered(Ok(news.join("\n"))));
+                    }
+                    let _ = tx.unbounded_send(Message::Crew(call));
+                    let done = answered.recv_timeout(Duration::from_secs(5));
+                    Some(crew::answered(done.unwrap_or_else(|_| Err("AIDE did not answer in time.".into()))))
+                });
             }
         });
         tasks.push(Task::run(rx, |m| m));
@@ -1171,7 +1194,14 @@ impl App {
                 return self.type_in(line);
             }
             Message::Submit => return self.submit(),
+            Message::Crew(call) => return self.crew(call),
             Message::Master(news) => {
+                if let Some(serial) = news.0.strip_prefix(master::IDEA) {
+                    return match serial.parse() {
+                        Ok(serial) if serial != self.here.serial => self.update(Message::In(serial, Box::new(Message::Heard(news)))),
+                        _ => self.heard(news),
+                    };
+                }
                 let asked = |s: &Space| s.asked.contains(&news.0);
                 let serial = self.other.as_ref().filter(|o| asked(o) && !asked(&self.here)).map(|o| o.serial);
                 return match serial {
@@ -1203,6 +1233,9 @@ impl App {
             Message::Accepted(i, result) => {
                 self.here.moving[i] = false;
                 self.share();
+                if result.is_ok() {
+                    self.tell_lead(format!("The person accepted {}. It is in the project now.", theirs(i)));
+                }
                 self.here.notice = Some(match result {
                     Ok(()) => format!("{} accepted", agent::name(i)),
                     Err(why) => format!("{} not accepted: {why}", agent::name(i)),
@@ -1212,6 +1245,9 @@ impl App {
             Message::Discarded(i, result) => {
                 self.here.moving[i] = false;
                 self.share();
+                if result.is_ok() {
+                    self.tell_lead(format!("The person discarded {}.", theirs(i)));
+                }
                 self.here.notice = Some(match result {
                     Ok(kept) => format!("{} discarded, kept as {kept}", agent::name(i)),
                     Err(why) => format!("{} not discarded: {why}", agent::name(i)),
@@ -1239,6 +1275,23 @@ impl App {
                 }
                 self.here.states = new;
                 let mut tasks: Vec<_> = changed.iter().map(|&i| self.look(i)).collect();
+                let led = self.here.led;
+                for &i in changed.iter().filter(|&&i| led[i]) {
+                    match new[i] {
+                        State::Finished => {
+                            self.here.led[i] = false;
+                            self.tell_lead(format!("{0} is done. Its answer: {1} read {0}", agent::name(i), crew::script()));
+                        }
+                        State::Waiting => self.tell_lead(format!("{} needs the person.", agent::name(i))),
+                        _ => {}
+                    }
+                }
+                if new[crew::LEAD] != State::Unknown && let Some(line) = self.here.waits.take() {
+                    tasks.push(self.tell(crew::LEAD, &line));
+                }
+                if self.spot == Spot::Prompt && changed.iter().any(|&i| new[i] == State::Finished) {
+                    self.wonder();
+                }
                 // Claude Code says nothing before it is trusted.
                 if !self.here.held.is_empty() && changed.iter().any(|&i| self.is_open(i) && new[i] != State::Unknown) {
                     tasks.push(self.handle(Message::Trusted));
@@ -1256,8 +1309,8 @@ impl App {
                 self.here.notice = Some(format!("Agents are still running: {why}"));
                 return self.show_window();
             }
-            Message::Steps(steps, coming) => {
-                (self.here.steps, self.here.coming) = (steps, coming);
+            Message::Steps(steps, coming, said) => {
+                (self.here.steps, self.here.coming, self.here.said) = (steps, coming, said);
                 self.show_steps();
             }
             Message::Board(board) => {
@@ -1758,7 +1811,12 @@ impl App {
     /// What Enter does now, unless that is for Claude to say.
     fn order(&self) -> Option<Order> {
         let (line, to) = (self.here.prompt.trim(), self.aimed());
-        order::read(line, &to).filter(|_| !self.asks() || order::exact(line, &to).is_some())
+        let order = order::read(line, &to).filter(|_| !self.asks() || order::exact(line, &to).is_some())?;
+        Some(match order {
+            // Tab picked somebody.
+            Order::Lead(line) if self.here.chosen => Order::Tell(to.free, line),
+            order => order,
+        })
     }
 
     fn submit(&mut self) -> Task<Message> {
@@ -1777,8 +1835,10 @@ impl App {
         if order.is_none() && order::read(&line, &self.aimed()).is_none() {
             return Task::none();
         }
-        if let Some((hint, _)) = self.suggestion() {
-            self.here.passed.insert(hint);
+        match self.suggestion() {
+            Some((Some(hint), _)) => drop(self.here.passed.insert(hint)),
+            Some((None, _)) => self.here.idea = self.here.idea.take().map(|(at, _)| (at, String::new())),
+            None => {}
         }
         self.here.sent = std::mem::take(&mut self.here.prompt);
         (self.here.aim, self.here.chosen, self.here.replaced) = (None, false, None);
@@ -1804,11 +1864,23 @@ impl App {
             work: self.here.work[i],
             task: self.here.steps[i].iter().rev().find(|s| s.act == steps::Act::Task).map(|s| s.words.clone()),
             context: self.here.usage.sessions[i].context,
+            said: self.here.said[i].clone(),
         }
     }
 
     /// Does what Claude made of a line.
     fn heard(&mut self, (line, said): News) -> Task<Message> {
+        if line.starts_with(master::IDEA) {
+            let now: u32 = self.here.finished.iter().sum();
+            if let (Ok(said), Some((at, idea))) = (said, &mut self.here.idea)
+                && *at == now
+                && let Some(words) = said.into_iter().find_map(|s| if let Said::Suggest(words) = s { Some(words) } else { None })
+                && order::suggests(&words)
+            {
+                *idea = words;
+            }
+            return Task::none();
+        }
         if let Some(at) = self.here.asked.iter().position(|l| *l == line) {
             self.here.asked.remove(at);
         }
@@ -1822,6 +1894,7 @@ impl App {
                             notices.push(words);
                             continue;
                         }
+                        Said::Suggest(_) => continue,
                         Said::Do(order) => order,
                     };
                     if let Some(exact) = order.check() {
@@ -1871,9 +1944,24 @@ impl App {
         self.put(exact)
     }
 
-    /// A command that fits what is going on. The same one does not come back once the user did
-    /// something else.
-    fn suggestion(&self) -> Option<((Hint, usize, u32), String)> {
+    /// Has Claude think of the next line, once each time an agent finished something. Only when the user is
+    /// in the prompt, because it counts toward their plan.
+    fn wonder(&mut self) {
+        let now: u32 = self.here.finished.iter().sum();
+        let idle = self.here.prompt.is_empty() && self.here.asked.is_empty();
+        if !self.settings.suggestions || !self.asks() || !idle || now == 0 || self.here.idea.as_ref().is_some_and(|(at, _)| *at == now) {
+            return;
+        }
+        if let (Some(master), Some(about)) = (&self.master, self.known()) {
+            let next = self.here.board.todo.iter().take(3).cloned().collect();
+            let _ = master.send(Job::Suggest(about, Box::new(std::array::from_fn(|i| self.seen(i))), next, self.here.serial));
+            self.here.idea = Some((now, String::new()));
+        }
+    }
+
+    /// A line that fits what is going on. The same one does not come back once the user did something
+    /// else.
+    fn suggestion(&self) -> Option<(Option<(Hint, usize, u32)>, String)> {
         // What it goes by comes from Claude Code, so other programs get none.
         if !self.settings.suggestions {
             return None;
@@ -1885,7 +1973,13 @@ impl App {
         let all = full.len() > 1 && full.len() == (0..4).filter(|&i| self.is_open(i)).count();
         let hints = (full.into_iter().map(|i| (Hint::Compact, i)))
             .chain((0..4).filter(rests).filter(done).flat_map(|i| [(Hint::Test, i), (Hint::Changes, i)]));
-        let (hint, i) = hints.into_iter().find(|&(hint, i)| !shown(hint, i) && !self.here.passed.contains(&(hint, i, self.here.finished[i])))?;
+        let now: u32 = self.here.finished.iter().sum();
+        let idea = self.here.idea.as_ref().filter(|(at, words)| !words.is_empty() && *at == now);
+        let found = hints.into_iter().find(|&(hint, i)| !shown(hint, i) && !self.here.passed.contains(&(hint, i, self.here.finished[i])));
+        if let Some((_, words)) = idea.filter(|_| !matches!(found, Some((Hint::Compact, _)))) {
+            return Some((None, words.clone()));
+        }
+        let (hint, i) = found?;
         let name = agent::name(i);
         let words = match hint {
             Hint::Compact if all => "compact all".into(),
@@ -1893,7 +1987,7 @@ impl App {
             Hint::Test => format!("run all tests on {name}"),
             Hint::Changes => format!("changes {name}"),
         };
-        Some(((hint, i, self.here.finished[i]), words))
+        Some((Some((hint, i, self.here.finished[i])), words))
     }
 
     /// The next open agent, and after the last one, all of them.
@@ -1929,6 +2023,9 @@ impl App {
             && let (Some(master), Some(about)) = (&self.master, self.known())
         {
             let _ = master.send(Job::Warm(about));
+        }
+        if spot == Spot::Prompt && self.spot != spot {
+            self.wonder();
         }
         // A click on the page means whichever is open.
         let spot = match self.extras.page {
@@ -2069,6 +2166,15 @@ impl App {
                     self.here.notice = Some(format!("Still working: {}", names.join(", ")));
                 }
                 return Task::batch(tasks);
+            }
+            Order::Lead(line) => {
+                let line = if self.program.is_empty() { crew::task(&line) } else { line };
+                self.here.leads = true;
+                if self.is_open(crew::LEAD) {
+                    return self.tell(crew::LEAD, &line);
+                }
+                self.here.waits = Some(line);
+                return self.give(Order::Open(vec![crew::LEAD]));
             }
             Order::Which(what) => {
                 self.here.notice = Some(format!("{what}: which agent?"));
@@ -2222,8 +2328,93 @@ impl App {
             return later(Duration::from_millis(120), Message::Deliver(again));
         } else {
             self.here.notice = Some(format!("{} didn't get the message", agent::name(d.to)));
+            if std::mem::take(&mut self.here.led[d.to]) {
+                self.tell_lead(format!("{} did not get your message.", agent::name(d.to)));
+            }
         }
         Task::none()
+    }
+
+    /// Kept until agent 1 asks for it, if it works with the others at all.
+    fn tell_lead(&self, news: String) {
+        if self.here.leads {
+            let mut all = self.here.news.lock().unwrap_or_else(|e| e.into_inner());
+            all.push(news);
+            let old = all.len().saturating_sub(20);
+            all.drain(..old);
+        }
+    }
+
+    /// Does what agent 1 asks for. What only the person may do is not among it.
+    fn crew(&mut self, call: crew::Call) -> Task<Message> {
+        let mut task = Task::none();
+        let done = if call.from == crew::LEAD {
+            self.here.leads = true;
+            match call.ask {
+                crew::Ask::Show => Ok(self.crew_guide()),
+                crew::Ask::News => Ok(String::new()),
+                crew::Ask::Read(name) => self.mate(&name).map(|i| match self.here.said[i].as_str() {
+                    "" => format!("{} has not said anything yet.", agent::name(i)),
+                    said => said.chars().take(20_000).collect(),
+                }),
+                crew::Ask::Send(name, text) => self.mate(&name).and_then(|i| {
+                    self.may_get(i, &text)?;
+                    let from = agent::name(crew::LEAD);
+                    task = self.tell(i, &format!("From {from}: {}", text.trim()));
+                    self.here.led[i] = true;
+                    self.here.notice = Some(format!("{from} to {}: {}", agent::name(i), master::short(&text, 80)));
+                    Ok(format!("{} has it.", agent::name(i)))
+                }),
+            }
+        } else {
+            Err(format!("Only {} works with the others this way.", agent::name(crew::LEAD)))
+        };
+        let _ = call.answer.send(done);
+        task
+    }
+
+    fn mate(&self, name: &str) -> Result<usize, String> {
+        let others = || (1..4).map(agent::name).collect::<Vec<_>>().join(", ");
+        let i = agent::named(name).filter(|&i| i != crew::LEAD).ok_or_else(|| format!("No such agent: {name}. There are {}.", others()))?;
+        if self.is_open(i) { Ok(i) } else { Err(format!("{} is closed. Only the person opens agents.", agent::name(i))) }
+    }
+
+    fn may_get(&self, i: usize, text: &str) -> Result<(), String> {
+        let name = agent::name(i);
+        let drafting = matches!(&self.here.corners[i], Corner::Open { session, .. } if session.drafting());
+        match self.here.states[i] {
+            _ if crew::refused(text).is_some() => Err(crew::refused(text).unwrap_or_default().into()),
+            State::Waiting => Err(format!("{name} is waiting for an answer from the person.")),
+            State::Unknown => Err(format!("{name} is not ready yet.")),
+            state if state.busy() || self.here.led[i] => Err(format!("{name} is still working.")),
+            _ if self.here.moving[i] => Err(format!("{name}'s work is being accepted. Try again in a moment.")),
+            _ if drafting => Err(format!("The person is typing to {name}.")),
+            _ => Ok(()),
+        }
+    }
+
+    fn crew_guide(&self) -> String {
+        let agents: Vec<String> = (1..4)
+            .map(|i| {
+                let mut parts = vec![match self.here.states[i] {
+                    _ if !self.is_open(i) => "closed",
+                    State::Waiting => "needs the person",
+                    State::Unknown => "not ready yet",
+                    state if state.busy() || self.here.led[i] => "working",
+                    _ => "free",
+                }
+                .to_owned()];
+                if self.is_open(i) {
+                    let task = self.here.steps[i].iter().rev().find(|s| s.act == steps::Act::Task);
+                    parts.extend(task.map(|t| format!("last given \"{}\"", master::short(&t.words, 120))));
+                }
+                if self.here.work[i].any() {
+                    parts.push(format!("{} that the person has not accepted yet", self.here.work[i].words()));
+                }
+                format!("- {}: {}", agent::name(i), parts.join(", "))
+            })
+            .collect();
+        crew::guide(agent::name(crew::LEAD), &agents, self.here.project.as_ref().is_some_and(|p| p.git))
     }
 
     fn terminal(&mut self, i: usize, run: u32, event: Event) -> Task<Message> {
@@ -2257,6 +2448,9 @@ impl App {
                 }
                 self.here.corners[i] = Corner::Empty;
                 self.here.told[i] = false;
+                if std::mem::take(&mut self.here.led[i]) {
+                    self.tell_lead(format!("{} was closed.", agent::name(i)));
+                }
                 // Not trusted, or closed before that was said.
                 if (0..4).all(|i| !self.is_open(i)) {
                     std::mem::take(&mut self.here.held).into_iter().for_each(|i| self.here.corners[i] = Corner::Empty);
@@ -2747,11 +2941,18 @@ impl App {
                 .push(press("Discard", style::attention(), Kind::Main).on_press(Message::ReallyDiscard(i)))
                 .push(press("Keep", style::ink(), Kind::Plain).on_press(Message::Keep));
         } else {
-            // Until the session has a subject, its name says less than the model does.
             let plain = title.trim_start_matches(|c: char| !c.is_alphanumeric()).trim();
-            let title = if matches!(plain, "" | "Claude Code") { &self.here.usage.sessions[i].model } else { plain };
-            let title = text(title).size(12).color(style::quiet()).wrapping(text::Wrapping::None);
-            strip = strip.push(container(title).clip(true).width(Length::Fill));
+            let session = &self.here.usage.sessions[i];
+            let quiet = |words: String| text(words).size(12).color(style::quiet()).wrapping(text::Wrapping::None);
+            let mut about = row![].spacing(12);
+            if !session.model.is_empty() {
+                about = about.push(quiet(format!("{} {}", session.model, session.effort).trim_end().to_owned()));
+            }
+            // Until the session has a subject, its name says nothing.
+            if !matches!(plain, "" | "Claude Code") {
+                about = about.push(quiet(plain.to_owned()));
+            }
+            strip = strip.push(container(about).clip(true).width(Length::Fill));
             if self.here.work[i].any() || changes.is_some() {
                 let label = if changes.is_some() { "Back to agent".into() } else { self.here.work[i].words() };
                 let look = Message::Give(Order::Changes(i));

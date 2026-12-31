@@ -168,7 +168,7 @@ impl<M: Clone> Terminal<'_, M> {
         term.selection = None;
         term.scroll_display(Scroll::Bottom);
         drop(term);
-        self.session.send(bytes);
+        self.session.type_in(bytes);
     }
 
     fn paste(&self, text: Option<String>) {

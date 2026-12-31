@@ -12,7 +12,7 @@ use iced::widget::{column, container, row, text};
 use iced::{Element, Length};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 pub const NAMES: [&str; 2] = ["Blue", "Violet"];
 /// The field on the page that asks for a project.
@@ -51,6 +51,17 @@ pub struct Space {
     pub commits: Option<Arc<History>>,
     pub steps: [Vec<Step>; 4],
     pub coming: [Coming; 4],
+    /// What each agent said last.
+    pub said: [String; 4],
+    /// Work that agent 1 gave them and has not heard back about.
+    pub led: [bool; 4],
+    /// Whether agent 1 works with the others, and what it has not heard yet.
+    pub leads: bool,
+    pub news: Arc<Mutex<Vec<String>>>,
+    /// For agent 1, once it is there to read it.
+    pub waits: Option<String>,
+    /// A line that Claude suggested, as long as nobody finished anything since.
+    pub idea: Option<(u32, String)>,
     /// Who gets a line without a name, once there is one: an agent, or 4 for all.
     pub aim: Option<usize>,
     /// The user picked them, so commands go there too.
@@ -116,6 +127,12 @@ impl Space {
             commits: None,
             steps: Default::default(),
             coming: Default::default(),
+            said: Default::default(),
+            led: [false; 4],
+            leads: false,
+            news: Arc::default(),
+            waits: None,
+            idea: None,
             aim: None,
             chosen: false,
             asked: Vec::new(),

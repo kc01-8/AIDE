@@ -164,7 +164,9 @@ impl<M> Widget<M, Theme, Renderer> for Screen<'_, M> {
                     return;
                 }
                 if let Some(message) = (self.on_key)(self.spot, physical_key, *modifiers) {
-                    if !repeat {
+                    // Held down, only these go on.
+                    let moves = matches!(physical_key, Physical::Code(Code::ArrowUp | Code::ArrowDown)) && modifiers.is_empty();
+                    if !repeat || moves && matches!(self.spot, Spot::Picker | Spot::Start) {
                         shell.publish(message);
                     }
                     shell.capture_event();

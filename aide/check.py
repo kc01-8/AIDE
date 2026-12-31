@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|spaces|tray|setup|glow|anywhere|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|crew|widgets|settings|scroll|keys|frame|look|claims|spaces|tray|setup|glow|anywhere|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
@@ -11,13 +11,13 @@ import json, os, shlex, shutil, subprocess, sys, tempfile, time, tomllib
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, "../tools")
 import hidden_screen
-from hidden_screen import button, display, key, move, resize, write
+from hidden_screen import button, display, hold, key, move, resize, write
 
 PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79", "anywhere": ":78"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79", "anywhere": ":78", "crew": ":77"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
 SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "spaces") else "1200x760"
 if WHAT == "settings":
@@ -45,10 +45,13 @@ def log(kind, what):
         f.write(json.dumps([kind, what]) + chr(10))
 log("start", sys.argv[1:])
 for line in sys.stdin:
-    typed = json.loads(line)["message"]["content"].rsplit("The person typed: ", 1)[1]
-    log("line", typed)
+    typed = json.loads(line)["message"]["content"].rsplit("The person typed: ", 1)[-1]
+    usual = dict(do="say", text="No answer for: " + typed)
+    if "Nobody typed anything" in typed:
+        typed, usual = "(next)", dict(do="suggest", text="")
+    log("next" if typed == "(next)" else "line", typed)
     with open("{home}/answers.json") as f:
-        wait, orders = json.load(f).get(typed, [0, [dict(do="say", text="No answer for: " + typed)]])
+        wait, orders = json.load(f).get(typed, [0, [usual]])
     time.sleep(wait)
     if orders is None:
         sys.exit("Not logged in")
@@ -700,6 +703,10 @@ try:
         key("Return")
         time.sleep(1)
         expect("so do names", has("delta", "noted.txt"))
+        write("effort high on bravo\n")
+        write("model opus\n")
+        time.sleep(1.2)
+        shot("commands-effort")  # Bravo got /effort high, and Alpha /model opus.
         expect("Claude is not asked about commands", asked("line") == [])
         options = asked("start")[-1]
         expect("it has no tools and none of the user's add-ons", "--safe-mode" in options and options[options.index("--tools") + 1] == "")
@@ -781,12 +788,133 @@ try:
         key("Return")
         time.sleep(1.2)
         shot("commands-next")  # changes Bravo
+        expect("Claude is asked for a line once, when somebody finished", len(asked("next")) == 1)
+        means("(next)", {"do": "suggest", "text": "Bravo: touch idea.txt"})
+        say("bravo", "working")
+        time.sleep(1)
+        say("bravo", "finished")
+        time.sleep(1.8)
+        shot("commands-idea")  # Bravo: touch idea.txt
+        key("Tab")
+        key("Return")
+        time.sleep(1.2)
+        expect("its line is taken like the others", has("bravo", "idea.txt") and len(asked("next")) == 2)
+        means("(next)", {"do": "suggest", "text": "discard bravo"})
+        say("bravo", "working")
+        time.sleep(1)
+        say("bravo", "finished")
+        time.sleep(1.8)
+        shot("commands-no-idea")  # Not discard bravo.
         app.kill()
         app.wait()
         app = None
         time.sleep(0.5)
         left = subprocess.run(["pgrep", "-f", f"{home}/bin/claude"], capture_output=True, text=True).stdout
         expect("it ends with the app", left == "")
+    elif WHAT == "crew":
+        def session(agent):
+            return f"{os.listdir(f'{home}/data/aide/worktrees')[0]}-{agent}"
+
+        def say(word, *agents):
+            for agent in agents:
+                with open(f"{home}/run/aide/{session(agent)}.status", "w") as f:
+                    f.write(word + "\n")
+            time.sleep(1)
+
+        def crew(*words, agent="alpha", wait=True):
+            # What the script in an agent's own session does.
+            p = subprocess.Popen([os.path.abspath(PROGRAM), "--crew", *words], env=dict(env, SHPOOL_SESSION_NAME=session(agent)),
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+            return p.communicate(timeout=10)[0].strip() if wait else p
+
+        def ends(p, seconds=5):
+            try:
+                return p.communicate(timeout=seconds)[0].strip()
+            except subprocess.TimeoutExpired:
+                return ""
+
+        def got(agent, name):
+            try:
+                with open(f"{copy(agent)}/{name}") as f:
+                    return f.read().strip()
+            except OSError:
+                return ""
+
+        # The agents are shells here, where the first word of a message is a program.
+        for word in ("From", "plan"):
+            with open(f"{home}/bin/{word}", "w") as f:
+                f.write(f'#!/bin/sh\necho "$@" >> {word}.txt\n')
+            os.chmod(f"{home}/bin/{word}", 0o755)
+        app = start()
+        time.sleep(3)
+        said = crew("send", "bravo", "Too early")
+        expect(f"nothing goes to an agent that is not ready: {said}", "not ready" in said)
+        say("ready", "alpha", "bravo", "charlie", "delta")
+        said = crew()
+        expect("agent 1 sees the others, and how to work with them",
+               all(w in said for w in ("You are Alpha", "- Bravo: free", "- Delta: free", " wait`", "ROADMAP")) and "- Alpha:" not in said)
+        said = crew("send", "bravo", "Look", "around")
+        time.sleep(1)
+        expect(f"it gives one of them work: {said}", got("bravo", "From.txt") == "Alpha: Look around")
+        shot("crew-sent")  # Alpha to Bravo: Look around
+        said = crew("send", "Bravo", "Again")
+        expect(f"not twice at once: {said}", "still working" in said)
+        said = crew("send", "alpha", "Me")
+        expect(f"nor to itself: {said}", "No such agent" in said)
+        for words in (("accept", "bravo"), ("send", "charlie", "/clear"), ("send", "charlie", "!touch x"), ("send", "charlie")):
+            said = crew(*words)
+            expect(f"{words} is refused: {said[:60]}", "has it" not in said and got("charlie", "From.txt") == "")
+        said = crew("send", "charlie", "Hello", agent="bravo")
+        expect(f"the others cannot lead: {said}", "Only Alpha" in said)
+        waits = crew("wait", wait=False)
+        say("working", "bravo")
+        time.sleep(1)
+        running = waits.poll() is None
+        say("finished", "bravo")
+        said = ends(waits)
+        expect(f"it hears when that is done: {said}", running and said.startswith("Bravo is done"))
+        said = crew("read", "bravo")
+        expect(f"and can ask for the answer: {said}", "not said anything" in said)
+        say("waiting", "charlie")
+        said = crew("send", "charlie", "Hello")
+        expect(f"nothing is typed into a question: {said}", "waiting for an answer" in said)
+        say("ready", "charlie")
+        key("Alt_L+4")
+        write("echo mine")
+        time.sleep(0.4)
+        said = crew("send", "delta", "Hello")
+        expect(f"nor into what the user types: {said}", "typing" in said)
+        write(" > mine.txt\n")
+        time.sleep(0.5)
+        said = crew("send", "delta", "Hello")
+        time.sleep(1)
+        expect(f"but after that: {said}", got("delta", "mine.txt") == "mine" and got("delta", "From.txt") == "Alpha: Hello")
+        key("Alt_L+Up")
+        write("plan the tea party")
+        time.sleep(0.4)
+        shot("crew-plan")  # leads Alpha
+        key("Return")
+        time.sleep(1)
+        expect("a line to plan something goes to agent 1, and Claude is not asked", got("alpha", "plan.txt") == "the tea party" and asked("line") == [])
+        means("work it out together", {"do": "lead", "text": "plan it together"})
+        write("work it out together\n")
+        time.sleep(1.2)
+        expect("so does what Claude takes for that", got("alpha", "plan.txt").endswith("it together"))
+        with open(f"{copy('bravo')}/tea.txt", "w") as f:
+            f.write("tea\n")
+        waits = crew("wait", wait=False)
+        time.sleep(1.5)
+        write("accept bravo\n")
+        said = ends(waits, 8)
+        expect(f"it hears that work was accepted: {said}", "accepted Bravo's work" in said)
+        waits = crew("wait", wait=False)
+        app.terminate()
+        app.wait()
+        time.sleep(1.5)
+        expect("it keeps waiting while AIDE is closed", waits.poll() is None)
+        app = start()
+        said = ends(waits, 8)
+        expect(f"and is told when it is back: {said}", "was closed for a while" in said)
     elif WHAT == "widgets":
         def click(x, y):
             move(x, y)
@@ -839,6 +967,18 @@ try:
             key("Down")
         time.sleep(0.4)
         shot("widgets-list-end")  # Scrolled to the end.
+        for _ in range(20):
+            key("Up")
+        time.sleep(0.3)
+        shot("widgets-list-top")
+        hold("Down", 1)
+        time.sleep(2.5)
+        hold("Down", 0)
+        time.sleep(0.4)
+        shot("widgets-list-held")  # The same as at the end.
+        parts = [subprocess.run(["magick", f"target/check-widgets-list-{w}.png", "-crop", "1100x860+0+40", "-depth", "8", "rgb:-"],
+                                capture_output=True, check=True).stdout for w in ("end", "top", "held")]
+        expect("holding Down goes on to the end", parts[0] == parts[2] != parts[1])
         key("Escape")
         time.sleep(0.3)
         expect("Escape closes only the list", remembered() == first)

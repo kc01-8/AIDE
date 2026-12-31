@@ -46,7 +46,7 @@
 
 ### bench.sh — `./bench.sh [agent|tui|flood|typing] [plain|images]`: four terminals on a private Xvfb display
 
-### check.py — `agents|use|timeline|commands|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
+### check.py — `agents|use|timeline|commands|crew|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
 - Its own project, settings and sessions, removed afterwards, and a stand-in for the `claude` of the master prompt (`means(line, orders)`, `asked(kind)`). Screenshots in `target/check-*.png`. `clear` needs KDE.
 
 ### settings.example.toml — written to `~/.config/aide/settings.toml` on the first start. `#: ` marks lines a test uncomments
@@ -130,7 +130,7 @@
 ### src/glow.rs — `Ring`, what glows, and `Rings`, which moves and draws them. `Lamp`, a light. `set`, `glows()`, `moves()`, `ease`, `FRAME`
 ### src/trust.rs — `given(root)`: whether Claude Code was told to trust a project. `file()`, where it keeps that
 ### src/tray.rs — `start(tell)` puts the icon in the tray and returns where to send its `Line`s. `Act`, what is done with it
-### src/instance.rs — `show(project)` asks a running AIDE for its window. `open(project)` returns the `Door` that waits for that. `elsewhere(own)` — the sets other windows have open
+### src/instance.rs — `show(project)` asks a running AIDE for its window. `open(project)` returns the `Door` that waits for that. `elsewhere(own)` — the sets other windows have open. `ask(set, text)` — a question to one of them, answered in `Door::listen`
 
 ### src/workspace.rs — `Space`, everything that belongs to one workspace. `NAMES`, `recent(place)`, `used(place, root)`
 `App::visit(place)` switches, and drops an unused one. `App::start_page()` asks for a project (`Start`), `App::choose_project(at, agent)` opens it.
@@ -139,6 +139,9 @@
 ### src/merge.rs — merges documents line by line, as Git's merge driver: `files(base, ours, theirs) -> bool`, `FLAG`
 
 ### commands.toml — the commands for agents: `name` and `send` (the exact text)
+
+### src/crew.rs — how agent 1 works with the others: `run(args)` is the `crew` command in its session, `call(text, answer) -> Option<Call>` reads it in the app, `Ask { Show, Send, Read, News }`, `task(line)`, `guide(..)`, `refused(text)`, `LEAD`
+### crew.md, crew-git.md, crew-plain.md — what `crew` alone prints: the agents now, the commands, how to plan
 
 ### src/commands.rs — the commands: `ALL`, `find(text) -> Option<Command>`, `Command { name, send }`
 - `Command::is_slash()`. `agent_word(word)`, `colored(word, agents)`, `color_word(i)` — names, numbers and colours.

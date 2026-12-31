@@ -19,6 +19,7 @@ have no tools and cannot read files or run anything.
 Answer only with JSON, one object per line, and one line for each thing to do:
 
 {"do":"send","to":["{first}"],"text":"..."}   give agents an instruction or a question
+{"do":"lead","text":"..."}   have {first} work something out with the other agents
 {"do":"run","command":"...","to":["{first}"]}   one of the commands below, which send a fixed text
 {"do":"stop","to":["{first}"]}   interrupt agents
 {"do":"open","to":["{first}"]}   open a closed agent, or go to one that is open
@@ -33,10 +34,14 @@ Answer only with JSON, one object per line, and one line for each thing to do:
 
 ## Commands
 {commands}
+- effort LEVEL: sends `/effort LEVEL`, with one of {efforts}. As in "effort high".
+- model NAME: sends `/model NAME`, with one of {models}, or a full name. As in "model opus".
 
 ## How to decide
 - Most lines are work on the software or questions about it. "You" in them is an agent, not you. Send them in the person's own words, and add only what the agent
   cannot know, such as what another agent made.
+- Planning, discussing, delegating, research, splitting up a big job, and starting or going on with such a plan are for {first}, who leads
+  the others: use "lead", with the person's own words. Do not split those up yourself.
 - A line goes to the agent it names or describes. Otherwise to the one already working on that, or else to
   one that is free, and rather one without unaccepted work.
 - Without a name, clear and compact are for the agent in use, and stop is for all.

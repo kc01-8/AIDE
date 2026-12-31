@@ -69,6 +69,14 @@ Rules for everything built here:
   places that close and open it. On Wayland a window cannot raise itself, so `show_window` replaces one that is behind others.
 - **The tray decides whether closing may hide the window** (`App.in_tray`): if the desktop's tray goes away, the window comes back.
 - **Each open project has a socket `SESSION.window`** in the runtime folder, for `instance.rs`.
+- **Agent 1 leads through that socket** (`crew.rs`). Its session runs the script `crew` in the runtime folder, which asks the window. The
+  window decides: only agent 1, only free agents, no text that starts with `/`, `!` or `#`, and nothing that is the user's to do. A message
+  begins with "From NAME:", so that nobody takes it for the user's. `crew wait` asks once a second, which the socket's own thread
+  answers, so nothing is drawn. What it waits for is in `Space.news`, and is lost when the window closes: then `wait` ends and says so.
+- **`After: "TITLE"` in a roadmap row** makes `claim::blocked` refuse it until that row is in the project's own roadmap as done, or as an
+  agent's row that was accepted. A row that is gone counts as done.
+- **A suggestion by Claude** (`Job::Suggest`) is asked for in `App::wonder`: only in the empty prompt, once per finished turn, because it
+  counts toward the user's plan. `order::suggests` lets nothing through that loses work.
 - **`ksni` stays at 0.3.7** until 0.4 has been out for a while.
 - **What belongs to a project is in `Space`,** and `App.here` is the one on show. `App::update` swaps the other one in for news about it
   (`Message::In`, by serial number) and sets `behind`, so that nothing is painted or focused for it. A new message about one project

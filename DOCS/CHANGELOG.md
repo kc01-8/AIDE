@@ -13,6 +13,17 @@
 
 ---
 
+## 2026-12-31 — Agent 1 leads
+- **Lines to plan, discuss, delegate or research go to agent 1,** which works with the others: it gives them work, hears when they are done
+  or need you, reads their answers, and hands out what comes next. It cannot accept, discard, stop or open anything.
+- **A plan is rows on the roadmap.** You agree to it with Accept. A row with `After: "TITLE"` in its notes cannot be claimed before that one is in
+  the project.
+- **`effort high` and `model opus`,** for the agent in use or with a name. Each agent shows its model and effort.
+- **The gray suggestion can be a line by Claude,** from what the agents just did. Asked for only while you are in the prompt.
+- **Holding ↑ or ↓** keeps moving through the graph list and the project list.
+- The master prompt also works when AIDE is started from the desktop's menu.
+- Code: new `aide/src/crew.rs`, `crew*.md`, `instance::ask`, `Door::listen`, `Order::Lead`, `keep::crew_script`, `Session::drafting`, `check.py crew`.
+
 ## 2026-12-31 — Agents open from the menu again
 - **Started from the desktop's menu, AIDE finds Claude Code** and everything else a terminal finds. Agents closed at once there. If Claude Code is
   missing, AIDE says so.

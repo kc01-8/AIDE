@@ -134,8 +134,22 @@ commands and lines that begin with a name never go through it. Settings, Master 
 makes more mistakes, and Off, which sends such lines to a free agent as they are. What it is told about your project is in
 `~/.local/share/aide/master/`.
 
-**Suggestions.** The empty prompt sometimes shows a command in gray: compacting when a conversation is getting full, or running the
-tests and looking at the changes when an agent has finished. Tab takes it. They can be turned off in Settings.
+**Model and effort.** `effort high`, `model opus on bravo`, `effort low all`. They need the agent to be at rest. Claude Code also keeps
+what you choose as the default for new sessions, except for `max`.
+
+**Planning and working together.** A line to plan, discuss, delegate or research something goes to agent 1, Alpha at first, which leads the
+others. It sees who is free, gives them work, hears when they are done, and reads their answers. The prompt shows each message it sends.
+
+- `research tray libraries with everyone`: the agents look into it, and agent 1 puts it together.
+- `plan splitting main.rs into parts`: agent 1 writes the parts as rows on the roadmap. Look at them and accept its work if you agree.
+  Then it hands them out. A row can wait for another one. Accept that one, and agent 1 gives out the next.
+
+Agent 1 cannot accept, discard, stop or open anything, and does not disturb an agent that is working, asks you something, or has a
+line of yours that you have not sent yet. Name another agent, as in `bravo: plan ...`, to keep it to that one.
+
+**Suggestions.** The empty prompt sometimes shows a line in gray, and Tab takes it. It is `compact` when a conversation is getting full.
+When an agent has finished, Claude suggests what you may want next, or else it is running the tests and looking at the changes. Claude is
+asked only while you are in the prompt, once each time an agent finishes. They can be turned off in Settings.
 
 You can call the agents something else in the settings, one word each. The prompt then knows both names.
 Branches and folders keep the first ones.

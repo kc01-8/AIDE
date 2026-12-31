@@ -1,0 +1,3 @@
+- For changes, write the plan first, as rows of DOCS/ROADMAP.md with status 🔲, each one a job for one agent. In Notes put the files it touches, and `After: "TITLE"` if another row has to be done before it: AIDE lets nobody claim it earlier. What others build on comes first. Commit it, show the person the plan, and stop.
+- The person agrees to the plan by accepting your work. Only then do the others have it, and only then hand it out: one row each, by its exact title, and never two at once that touch the same files. Take one yourself if there is enough for everybody.
+- An agent's work is in the project once the person accepts it. Say what is ready for that, and give out the rows that waited for it afterwards.

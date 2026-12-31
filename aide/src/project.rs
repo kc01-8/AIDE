@@ -166,6 +166,13 @@ impl Project {
         ours.then(|| format!("{id}{second}"))
     }
 
+    /// Which of the four the session `name` is.
+    pub fn agent_of(name: &str) -> Option<usize> {
+        Self::set_of(name)?;
+        let agent = name.strip_suffix(SECOND).unwrap_or(name).rsplit_once('-')?.1;
+        AGENTS.iter().position(|a| a.eq_ignore_ascii_case(agent))
+    }
+
     /// The records of agent `i`'s sessions so far, oldest first. `now` is the one it writes now, and is kept
     /// for later.
     pub fn records(&self, i: usize, now: &str) -> Vec<String> {
@@ -473,6 +480,7 @@ mod tests {
         assert_eq!(Project::set_of(&project.session(0)), Some(project.set()));
         let second = Project { second: true, ..project.clone() };
         assert_eq!(Project::set_of(&second.session(3)), Some(second.set()));
+        assert_eq!((Project::agent_of(&project.session(1)), Project::agent_of(&second.session(3))), (Some(1), Some(3)));
         assert!(["alpha", "work-alpha", "my-app-12345678-x"].iter().all(|n| Project::set_of(n).is_none()));
 
         let copy = dir.0.join("alpha");

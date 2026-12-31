@@ -287,6 +287,36 @@ fn claimable(text: &str) -> bool {
     rows(text).1.is_some()
 }
 
+/// Whether a row's work is done, as far as its status says.
+fn finished(status: &str) -> bool {
+    status.starts_with('✅') || status.contains("check") || status.contains("verify")
+}
+
+/// The titles after "After:" in a row, each in quotes.
+fn needs(line: &str) -> Vec<String> {
+    let mut titles = Vec::new();
+    for part in line.split("After:").skip(1) {
+        let mut rest = part.trim_start_matches([' ', '`', '*']);
+        while let Some((title, more)) = rest.strip_prefix('"').and_then(|r| r.split_once('"')) {
+            titles.push(plain(title, 120));
+            rest = more.trim_start_matches([' ', ',', '`']);
+            rest = rest.strip_prefix("and ").unwrap_or(rest);
+        }
+    }
+    titles
+}
+
+/// Which of the rows that have to come first is not in the project yet. `roadmap` is the project's own.
+fn blocked(line: &str, roadmap: &str, claims: &[Claim]) -> Option<String> {
+    let rows = rows(roadmap).0;
+    needs(line).into_iter().find(|title| {
+        let going = claims.iter().any(|c| c.is(title) && !c.done);
+        // Those that are done may be gone. An agent's mark is only there once its work was accepted.
+        let ready = |r: &Row| finished(&r.status) || r.status.starts_with('🚧') && r.owner.contains("aide/");
+        going || rows.iter().find(|r| same(&r.title) == same(title)).is_some_and(|r| !ready(r))
+    })
+}
+
 /// Marks the row, or adds one where the table ends.
 fn mark(text: &str, title: &str, owner: &str) -> Option<String> {
     let (rows, first) = rows(text);
@@ -364,6 +394,10 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
     }
     if let Some(who) = elsewhere.iter().find_map(|text| taken(text, &title, &me)) {
         return Err(format!("\"{title}\" is taken: the roadmap says {who} has it. Pick another row, or ask the user."));
+    }
+    let line = row.and_then(|r| text.lines().nth(r.line)).unwrap_or_default();
+    if let Some(first) = blocked(line, &elsewhere[0], &all(project)) {
+        return Err(format!("\"{title}\" waits for \"{first}\", which is not in the project yet. Pick another row, or ask the user."));
     }
     let own = |c: &Claim| c.is_of(agent);
     let held = |key: &str| all(project).into_iter().find(|c| c.key == key);
@@ -499,8 +533,7 @@ pub fn sync(project: &Project) -> Result<Option<String>, String> {
         let merged = ["merge-base", "--is-ancestor", &format!("{DONE}{}", c.key), &server.tracking()].map(str::to_owned);
         let merged = project.git(&merged.each_ref().map(String::as_str)).is_ok();
         // It may have got there as a commit of its own.
-        let finished = |r: &Row| r.status.starts_with('✅') || r.status.contains("check") || r.status.contains("verify");
-        if merged || rows(&there).0.iter().any(|r| key(&r.title) == c.key && finished(r)) {
+        if merged || rows(&there).0.iter().any(|r| key(&r.title) == c.key && finished(&r.status)) {
             give_back(project, c, Some(&server));
         }
     }
@@ -586,12 +619,12 @@ fn reads(command: &str) -> bool {
             _ => parts.last_mut().unwrap().push(c),
         }
     }
-    let ours = terminal::keep::claim_script().map(|f| f.display().to_string()).unwrap_or_default();
+    let ours = [terminal::keep::claim_script(), terminal::keep::crew_script()].map(|f| f.map(|f| f.display().to_string()).unwrap_or_default());
     let reads = |part: &str| {
         let words: Vec<&str> = part.split_whitespace().collect();
         let has = |bad: &[&str]| words.iter().any(|w| bad.iter().any(|b| w.starts_with(b)));
         match words[..] {
-            [first, ..] if !ours.is_empty() && first.trim_matches(['"', '\'']) == ours => true,
+            [first, ..] if ours.iter().any(|o| !o.is_empty() && first.trim_matches(['"', '\'']) == o) => true,
             ["git", ..] => {
                 let rest = if words.get(1) == Some(&"-C") { &words[3.min(words.len())..] } else { &words[1..] };
                 rest.first().is_some_and(|w| GIT.contains(w)) && !has(&["--output", "--ext-diff"])
@@ -641,6 +674,10 @@ pub fn run(args: &[String]) -> Option<i32> {
             if needed(copy) && let Ok((project, agent, _)) = whose(copy) {
                 println!("{}", brief(&project, &agent));
             }
+            let session = std::env::var("SHPOOL_SESSION_NAME").unwrap_or_default();
+            if Project::agent_of(&session) == Some(crate::crew::LEAD) {
+                println!("To plan, research or share out work with the other agents, run {}", crate::crew::script());
+            }
             0
         }
         ("--claim", rest) => {
@@ -689,6 +726,17 @@ mod tests {
         assert_eq!(new, ROADMAP.replace("Sam / feat | |\n", "Sam / feat | |\n| Cake | 🚧 | kc / aide/alpha |  |\n"));
         assert_eq!(mark("nothing here\n", "Cake", "kc"), None);
         assert!(claimable(ROADMAP) && !claimable("| What | Else |\n|---|---|\n| a | b |\n"));
+    }
+
+    #[test]
+    fn rows_wait_for_others() {
+        assert_eq!(needs("| B | 🔲 | — | src/a.rs. After: \"Tea\", \"Coffee\" |"), ["Tea", "Coffee"]);
+        assert!(needs("| B | 🔲 | — | After lunch |").is_empty());
+        let after = |title: &str| format!("| B | 🔲 | — | After: \"{title}\" |");
+        let held = |roadmap: &str, title: &str| blocked(&after(title), roadmap, &[]).is_some();
+        assert!(held(ROADMAP, "tea") && held(ROADMAP, "Coffee") && !held(ROADMAP, "Gone"));
+        assert!(!held(&ROADMAP.replace("Sam / feat", "Sam / aide/bravo"), "Coffee"));
+        assert!(!held(&ROADMAP.replace("🔲", "✅"), "Tea") && !held(&ROADMAP.replace("🚧", "🚧 to check"), "Coffee"));
     }
 
     #[test]

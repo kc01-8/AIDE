@@ -19,6 +19,8 @@ pub enum Order {
     Roadmap,
     Keys,
     Which(&'static str),
+    /// For agent 1 to work out with the others.
+    Lead(String),
 }
 
 /// Who gets a line without a name.
@@ -106,8 +108,29 @@ pub fn exact(line: &str, to: &To) -> Option<Order> {
     if let Some(order) = known(line, to) {
         return Some(order);
     }
-    let (who, message) = addressed(line)?;
-    Some(told(who, &message))
+    if let Some((who, message)) = addressed(line) {
+        return Some(told(who, &message));
+    }
+    leads(line).then(|| Order::Lead(line.to_owned()))
+}
+
+/// Whether a line that nobody typed may be offered to the user. Nothing that throws away work or a
+/// conversation, and no commands of Claude Code or the shell.
+pub fn suggests(line: &str) -> bool {
+    let nobody = To { free: Vec::new(), here: Vec::new() };
+    match exact(line, &nobody) {
+        Some(Order::Tell(who, message)) => !who.is_empty() && crate::crew::refused(&message).is_none(),
+        Some(Order::Run(who, command)) => !who.is_empty() && command.send != "/clear",
+        Some(Order::Lead(_) | Order::Changes(_)) => true,
+        _ => false,
+    }
+}
+
+/// Whether a line is work for all of them, which agent 1 sorts out first.
+fn leads(line: &str) -> bool {
+    let words = words(line);
+    let first = words.iter().map(String::as_str).find(|w| !matches!(*w, "please" | "let's" | "lets" | "let" | "us"));
+    words.len() > 1 && first.is_some_and(|w| matches!(w, "plan" | "discuss" | "delegate" | "research" | "coordinate" | "brainstorm"))
 }
 
 /// "stop" to Bravo is "stop bravo", and anything unknown is a message.
@@ -230,6 +253,7 @@ impl Order {
             Self::Keys => "keys",
             Self::Roadmap => "roadmap",
             Self::Which(what) => what,
+            Self::Lead(_) => "leads",
         }
     }
 
@@ -237,6 +261,7 @@ impl Order {
         match self {
             Self::Tell(who, _) | Self::Run(who, _) | Self::Stop(who) | Self::Open(who) => who,
             Self::Full(i) | Self::Changes(i) | Self::Accept(i) | Self::Discard(i) => std::slice::from_ref(i),
+            Self::Lead(_) => &[crate::crew::LEAD],
             Self::Graphs | Self::Settings | Self::Keys | Self::Roadmap | Self::Which(_) => &[],
         }
     }
@@ -272,6 +297,19 @@ mod tests {
             Some(Order::Run(who, command)) => format!("{who:?} <{}>", command.name),
             other => format!("{other:?}"),
         }
+    }
+
+    #[test]
+    fn planning_goes_to_the_one_who_leads() {
+        let _turn = agent::NAMING.lock();
+        let to = To { free: vec![2], here: vec![2] };
+        for line in ["plan the new parser", "Let's discuss how to split main.rs", "please research tray libraries", "delegate the open rows"] {
+            assert_eq!(exact(line, &to), Some(Order::Lead(line.into())), "{line}");
+        }
+        assert!(matches!(exact("bravo: plan the parser", &to), Some(Order::Tell(who, _)) if who == [1]));
+        assert_eq!(exact("the plan is wrong", &to), None);
+        assert!(suggests("Bravo: fix the failing test") && suggests("plan the next release"));
+        assert!(!suggests("accept bravo") && !suggests("clear all") && !suggests("Bravo: /login") && !suggests("Do something") && !suggests(""));
     }
 
     #[test]

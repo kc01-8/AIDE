@@ -113,6 +113,8 @@ pub struct Follower {
     /// How far each of them was read.
     read: HashMap<String, u64>,
     pub steps: Vec<Step>,
+    /// Its last words to the user.
+    pub said: String,
     /// Tools without a result yet: their id, and whether they run tests.
     waiting: Vec<(String, Option<Test>, i64)>,
     /// The waiting ones that build.
@@ -149,13 +151,13 @@ impl Follower {
         // The last line may still be being written.
         let Some(end) = read.ok().and_then(|_| new.iter().rposition(|b| *b == b'\n')) else { return false };
         self.read.insert(file.to_owned(), from + end as u64 + 1);
-        let (mut changed, before) = (false, self.coming());
+        let (mut changed, before) = (false, (self.coming(), self.said.clone()));
         for line in new[..end].split(|b| *b == b'\n') {
             changed |= self.parse(line);
         }
         let extra = self.steps.len().saturating_sub(MOST);
         self.steps.drain(..extra);
-        changed || self.coming() != before
+        changed || (self.coming(), self.said.clone()) != before
     }
 
     pub fn coming(&self) -> Coming {
@@ -209,6 +211,10 @@ impl Follower {
                 }
             }
             Some("assistant") => {
+                let words: Vec<&str> = of("text").filter_map(|b| b["text"].as_str()).filter(|t| !t.trim().is_empty()).collect();
+                if !words.is_empty() {
+                    self.said = words.join("\n\n");
+                }
                 for b in of("tool_use") {
                     let Some(name) = b["name"].as_str() else { continue };
                     let command = b["input"]["command"].as_str().filter(|_| name == "Bash");

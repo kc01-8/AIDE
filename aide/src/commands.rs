@@ -40,7 +40,28 @@ pub fn find(text: &str) -> Option<Command> {
     if words.is_empty() {
         return None;
     }
-    ALL.iter().find(|c| plain(&c.name) == words).cloned()
+    ALL.iter().find(|c| plain(&c.name) == words).cloned().or_else(|| choice(&words))
+}
+
+pub const EFFORTS: [&str; 6] = ["low", "medium", "high", "xhigh", "max", "auto"];
+/// Those that Claude Code has a short name for.
+pub const MODELS: [&str; 6] = ["opus", "sonnet", "haiku", "fable", "best", "default"];
+
+/// "effort high" and "model opus", also with "to" in them.
+fn choice(words: &[String]) -> Option<Command> {
+    let words: Vec<&str> = words.iter().map(String::as_str).filter(|w| *w != "to").collect();
+    let words = words.strip_prefix(&["set"]).unwrap_or(&words);
+    let (&[what, value] | &[_, what, value]) = words else { return None };
+    if words.len() == 3 && !matches!(words[0], "change" | "switch") {
+        return None;
+    }
+    let whole = |v: &str| v.starts_with("claude-") && v.chars().all(|c| c.is_ascii_alphanumeric() || "-.[]".contains(c));
+    let known = match what {
+        "effort" => EFFORTS.contains(&value),
+        "model" => MODELS.contains(&value) || whole(value),
+        _ => false,
+    };
+    known.then(|| Command { name: format!("{what} {value}"), send: format!("/{what} {value}") })
 }
 
 /// The agent with this name or number, or else the one whose colour this is.
@@ -101,6 +122,18 @@ pub fn colored(word: &str, agents: &[Rgb8; 4]) -> Option<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn effort_and_model_take_a_value() {
+        let sends = |text: &str| find(text).map(|c| c.send);
+        assert_eq!(sends("effort high").as_deref(), Some("/effort high"));
+        assert_eq!(sends("Set effort to xhigh").as_deref(), Some("/effort xhigh"));
+        assert_eq!(sends("switch model to opus").as_deref(), Some("/model opus"));
+        assert_eq!(sends("model claude-opus-5-6[1m]").as_deref(), Some("/model claude-opus-5-6[1m]"));
+        for no in ["effort", "effort much", "model x", "model claude-x;ls", "the model opus", "effort high now"] {
+            assert_eq!(sends(no), None, "{no}");
+        }
+    }
 
     #[test]
     fn our_commands_are_known_by_name() {

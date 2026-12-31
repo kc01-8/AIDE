@@ -33,6 +33,8 @@ pub struct Account {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Session {
     pub model: String,
+    /// How much it thinks, as in "high". Empty if the model has no such levels.
+    pub effort: String,
     /// Not known before the first answer.
     pub context: Option<f64>,
     /// The same in tokens.
@@ -60,6 +62,7 @@ impl Session {
         let v: Value = serde_json::from_str(text).unwrap_or_default();
         Self {
             model: v["model"]["display_name"].as_str().unwrap_or_default().to_owned(),
+            effort: v["effort"]["level"].as_str().unwrap_or_default().to_owned(),
             context: v["context_window"]["used_percentage"].as_f64(),
             tokens: v["context_window"]["total_input_tokens"].as_u64().filter(|t| *t > 0),
             record: v["transcript_path"].as_str().unwrap_or_default().to_owned(),
@@ -172,13 +175,13 @@ mod tests {
 
     #[test]
     fn reads_what_claude_code_says() {
-        let text = r#"{"transcript_path":"/a.jsonl","model":{"display_name":"Opus 5.6"},"context_window":{"used_percentage":42,"total_input_tokens":39625},
+        let text = r#"{"transcript_path":"/a.jsonl","model":{"display_name":"Opus 5.6"},"effort":{"level":"high"},"context_window":{"used_percentage":42,"total_input_tokens":39625},
             "rate_limits":{"five_hour":{"used_percentage":6.5,"resets_at":1000},"seven_day":{"used_percentage":13}}}"#;
         let a = Account::parse(text);
         assert_eq!(a.five_hours, Some(Meter { percent: 6.5, resets: 1000 }));
         assert_eq!((a.week.unwrap().at(5000), a.spend), (13.0, None));
         assert_eq!((a.five_hours.unwrap().at(999), a.five_hours.unwrap().at(1000)), (6.5, 0.0));
-        assert_eq!(Session::parse(text), Session { model: "Opus 5.6".into(), context: Some(42.0), tokens: Some(39_625), record: "/a.jsonl".into() });
+        assert_eq!(Session::parse(text), Session { model: "Opus 5.6".into(), effort: "high".into(), context: Some(42.0), tokens: Some(39_625), record: "/a.jsonl".into() });
         assert_eq!(Session::parse(r#"{"context_window":{"used_percentage":null}}"#), Session::default());
         assert_eq!(Account::parse("half a fi"), Account::default());
     }

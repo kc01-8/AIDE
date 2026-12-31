@@ -117,10 +117,11 @@ fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Opti
         // If it cannot run, the tool must not either.
         add("PreToolUse", json!({"type": "command", "command": before_tool, "timeout": 20, "onFailure": "block"}));
         add("UserPromptSubmit", json!({"type": "command", "command": with_prompt, "timeout": 20}));
-        if let Ok(script) = claim_script() {
-            rules = json!({"allow": [format!("Bash({} *)", text(&script))]});
-            outside = json!({"excludedCommands": [format!("{} *", text(&script))]});
-        }
+        let scripts: Vec<String> = [claim_script(), crew_script()].into_iter().flatten().map(|s| text(&s)).collect();
+        // Also without anything after it.
+        let may = scripts.iter().flat_map(|s| [format!("Bash({s})"), format!("Bash({s} *)")]).collect::<Vec<_>>();
+        rules = json!({"allow": may});
+        outside = json!({"excludedCommands": scripts.iter().flat_map(|s| [s.clone(), format!("{s} *")]).collect::<Vec<_>>()});
     }
     let off: serde_json::Map<_, _> = off.iter().map(|name| (name.clone(), json!(false))).collect();
     json!({
@@ -168,14 +169,24 @@ pub fn claim_script() -> Result<PathBuf, String> {
     Ok(place()?.join("claim"))
 }
 
+/// What the agent that leads runs to work with the others.
+pub fn crew_script() -> Result<PathBuf, String> {
+    Ok(place()?.join("crew"))
+}
+
+/// A short command for agents that runs this program with `flag`.
+fn shortcut(script: &Path, app: &str, flag: &str) -> Result<(), String> {
+    write(script, &format!("#!/bin/sh\nexec {} {flag} \"$@\"\n", quoted(&[app.to_owned()])))?;
+    let may_run = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    std::fs::set_permissions(script, may_run).map_err(|e| format!("could not change {}: {e}", script.display()))
+}
+
 /// The commands that Claude Code runs before each tool and with each message, for an agent in `copy`.
 /// `app` is the program that answers. Once there is a claim, nothing is run but the shell.
 fn claims(name: &str, copy: &Path, app: &Path) -> Result<[String; 2], String> {
-    let script = claim_script()?;
     let app = text(app);
-    write(&script, &format!("#!/bin/sh\nexec {} --claim \"$@\"\n", quoted(std::slice::from_ref(&app))))?;
-    let may_run = std::os::unix::fs::PermissionsExt::from_mode(0o700);
-    std::fs::set_permissions(&script, may_run).map_err(|e| format!("could not change {}: {e}", script.display()))?;
+    shortcut(&claim_script()?, &app, "--claim")?;
+    shortcut(&crew_script()?, &app, "--crew")?;
     let ask = |flag: &str| quoted(&[app.clone(), flag.into(), text(copy)]);
     let known = quoted(&[text(&claims_file(name)?)]);
     Ok([format!("[ -s {known} ] || exec {}", ask("--guard")), ask("--brief")])

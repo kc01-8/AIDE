@@ -84,6 +84,8 @@ pub struct Session {
     proxy: Proxy,
     size: Cell<Grid>,
     failed: RefCell<Option<String>>,
+    /// When the user last typed something that is not sent yet.
+    typed: Cell<Option<std::time::Instant>>,
 }
 
 impl Session {
@@ -102,7 +104,7 @@ impl Session {
             drain_on_exit: true,
             ..Default::default()
         };
-        (Self { term, input: OnceCell::new(), options, proxy, size: Cell::new(size), failed: RefCell::default() }, events)
+        (Self { term, input: OnceCell::new(), options, proxy, size: Cell::new(size), failed: RefCell::default(), typed: Cell::default() }, events)
     }
 
     fn start(&self, size: Grid) -> std::io::Result<EventLoopSender> {
@@ -123,6 +125,21 @@ impl Session {
     /// Sends input to the program.
     pub fn send(&self, bytes: impl Into<Cow<'static, [u8]>>) {
         self.tell(Msg::Input(bytes.into()));
+    }
+
+    /// What the user typed themselves.
+    pub(crate) fn type_in(&self, bytes: Vec<u8>) {
+        match bytes[..] {
+            [b'\r' | 3, ..] => self.typed.set(None),
+            [27, ..] | [] => {}
+            _ => self.typed.set(Some(std::time::Instant::now())),
+        }
+        self.send(bytes);
+    }
+
+    /// Whether the user is probably in the middle of a line, which anything pasted now would get into.
+    pub fn drafting(&self) -> bool {
+        self.typed.get().is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(600))
     }
 
     pub fn size(&self) -> Grid {
