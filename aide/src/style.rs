@@ -1,6 +1,7 @@
 //! The colours everything is drawn in. A style is one small file: see `styles/aide.toml`. Those in the
 //! `styles` folder beside the settings come on top of ours. Ported from Claude Customizer's looks.
 
+use crate::scene::Scene;
 use iced::Color;
 use serde::Deserialize;
 use std::path::Path;
@@ -70,6 +71,7 @@ pub struct Look {
     pub fill: Fill,
     pub raised: bool,
     pub outlines: bool,
+    pub scene: Option<Scene>,
     pub own: bool,
 }
 
@@ -92,6 +94,7 @@ struct File {
     raised: bool,
     #[serde(default)]
     outlines: bool,
+    scene: Option<Scene>,
 }
 
 fn shaded() -> Fill {
@@ -144,6 +147,7 @@ impl Look {
             fill: f.fill,
             raised: f.raised,
             outlines: f.outlines,
+            scene: f.scene,
             own,
         };
         if contrast(look.background, [255; 3]) < 12.0 {

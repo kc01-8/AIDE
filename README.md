@@ -84,8 +84,7 @@ accept or undo in AIDE. If the project gets Git later, agents that are open stay
 
 - **Ignored files:** AIDE copies `.env` files into each new copy. To choose others, list them in `.worktreeinclude` in your project, one pattern
   per line as in `.gitignore`. Claude Code reads the same file.
-- **A setup command,** such as `npm install`, runs once in each new copy before the agent starts. Set it for each project in Settings, New copies of
-  this project. If it fails, it runs again the next time.
+- **A setup command,** such as `npm install`, runs once in each new copy before the agent starts. Set it for each project in Settings, Worktrees. If it fails, it runs again the next time.
 - **Ports:** each agent has five of its own, so that all of them can run your project at the same time. `$AIDE_PORT` is the first.
 
 </blockquote>
@@ -396,7 +395,7 @@ Larger dots are merges, tags and the tasks you gave. Small dots are the tools an
 | Blue | A row on the roadmap was claimed |
 | The agent's own color | Other files changed |
 
-Settings, Timeline dots changes these colors.
+Settings, Timeline colors changes these colors.
 
 A yellow bar between two agents means that both changed the same file.
 
@@ -486,7 +485,7 @@ On the right is how full each agent's context is. Yellow means over 80%.
 </details>
 
 <details>
-<summary>Roadmap and change log</summary>
+<summary>Roadmap and changelog</summary>
 <blockquote>
 
 The panel on the right shows `DOCS/ROADMAP.md` and `DOCS/CHANGELOG.md`, and follows them as they change. Alt+R shows or hides it.
@@ -513,11 +512,15 @@ A style changes the whole app, its terminals and its graphs. There are 28:
 Abyss, AIDE, Blackout, Campfire, Catppuccin, 80s Corpo, Disco, Doge, Dracula, Ember, Forest, Growing World, Gruvbox, Hot Dog Stand, Lava Lamp,
 LSD, Matrix, Midnight, Nord, Nyan Cat, Orchid, Quote Box, Shroomz, Slate, Sunrise & Sunset, Test Weather, Tokyo Night, Vaporwave.
 
+Two styles are alive. The pictures are behind the graphs (Alt+G):
+- **Growing World:** a forest that grows with your commits and finished roadmap items, from bare soil to trees, a deer and a hut.
+- **Test Weather:** a storm while an agent's tests fail, a rainbow when they pass again, and sun after that. The app's colors change with it.
+
 <details>
-<summary>Make your own</summary>
+<summary>Your own styles</summary>
 <blockquote>
 
-A style is one small file in `~/.config/aide/styles/`: eight colors, how graphs are filled, and whether they have outlines. **Make your own** in
+A style is one small file in `~/.config/aide/styles/`: eight colors, how graphs are filled, and whether they have outlines. **New style** in
 Settings copies the current style to a file and opens it. It changes on screen each time you save it, and if there is a mistake in it, AIDE says in
 which line.
 
@@ -604,12 +607,12 @@ of your choice: click it in Settings, then press the new one.
 | Master prompt | Alt+Up | Alt+K | Ctrl+F5 | Ctrl+Shift+Up |
 | Timeline | Alt+Down | Alt+J | Ctrl+F6 | Ctrl+Shift+Down |
 | Graphs | Alt+G | Alt+G | Ctrl+F7 | Ctrl+Shift+G |
-| Roadmap and change log | Alt+R | Alt+R | Ctrl+F8 | Ctrl+Shift+R |
+| Roadmap and changelog | Alt+R | Alt+R | Ctrl+F8 | Ctrl+Shift+R |
 | Stop all agents | Alt+Backspace | Alt+Backspace | Ctrl+F12 | Ctrl+Shift+Backspace |
 | Show all shortcuts | Ctrl+~ | Ctrl+~ | Ctrl+~ | Ctrl+~ |
-| Add an agent | Alt+Plus | Alt+Plus | Ctrl+F9 | Ctrl+Shift+Plus |
-| Remove an agent | Alt+Minus | Alt+Minus | Ctrl+F10 | Ctrl+Shift+Minus |
-| Open the active file | Alt+E | Alt+E | Ctrl+F11 | Ctrl+Shift+E |
+| Add agent | Alt+Plus | Alt+Plus | Ctrl+F9 | Ctrl+Shift+Plus |
+| Remove agent | Alt+Minus | Alt+Minus | Ctrl+F10 | Ctrl+Shift+Minus |
+| Open active file | Alt+E | Alt+E | Ctrl+F11 | Ctrl+Shift+E |
 | Open its folder | Alt+Shift+E | Alt+Shift+E | Ctrl+Shift+F11 | Ctrl+Shift+F |
 | Blue workspace | Alt+Left | Alt+H | Ctrl+Shift+F1 | Ctrl+Shift+Left |
 | Violet workspace | Alt+Right | Alt+L | Ctrl+Shift+F2 | Ctrl+Shift+Right |
@@ -629,14 +632,14 @@ The Settings button is at the top right. Changes show at once and are written to
 |---|---|
 | Style | The look of the whole app |
 | Agents | Names, colors and sets of both |
-| New copies of this project | A command to run in each agent's new copy |
+| Worktrees | A command to run in each new worktree |
 | Layout | Where two and three open agents go |
-| Timeline dots | What color means what |
+| Timeline colors | What color means what |
 | Master prompt | Which Claude model reads it, or none, and suggestions |
-| Roadmap claims | Shared over Git, only on this PC, or off |
+| Roadmap claims | Shared over Git, local, or off |
 | GitHub | Show checks and pull requests |
-| Keys | The four sets, and keys of your own |
-| Terminals | Text size and font |
+| Keyboard shortcuts | The four sets, and your own |
+| Font | Text size and font |
 | Backgrounds and transparency | Opacity, blur, and a background for each part |
 | Window | System title bar and borders, tray, notifications, glow and motion |
 | Files | Your editor. Opens the settings, the graphs, and the folders with your styles and agents |
@@ -698,7 +701,7 @@ AIDE stays in the tray and the agents go on. Click the icon to show the window o
 A yellow light on the icon means an agent needs you. Without a project there is no icon, and closing the window ends AIDE.
 
 Quit ends every agent and closes AIDE. The next start opens the same agents, and `/resume` in Claude Code brings a conversation back, also after
-restarting the PC. To have the window's x end AIDE instead, turn off "Stay in the tray when closed" in Settings.
+restarting the PC. To have the window's x end AIDE instead, turn off "Close to tray" in Settings.
 
 </blockquote>
 </details>

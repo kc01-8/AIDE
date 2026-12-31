@@ -73,6 +73,8 @@ starting, claim what you take, and don't duplicate.
 | Comments on lines of the changes, sent back together | 🚧 to check | kc / main | |
 | Pull requests and GitHub's checks | 🚧 to check | kc / main | Not tried on GitHub itself yet |
 | Second workspace: [running], a warning, and agent names of its own | 🚧 to check | kc / main | Names for each workspace in Settings |
+| Growing World and Test Weather: their scenes | 🚧 to check | kc / main | Behind the graphs. Sunrise & Sunset and Campfire have none yet |
+| Plain wording in Settings | 🚧 to check | kc / main | |
 | Long messages to agents are sent | 🚧 to check | kc / main | Not tried with the real Claude Code yet |
 | Agents commit as they go | 🚧 to check | kc / main | Not tried with the real Claude Code yet |
 | Other agents: Codex, Gemini, Grok Build, open ones | 🔲 | — | After the app is complete |

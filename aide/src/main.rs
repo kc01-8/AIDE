@@ -28,6 +28,7 @@ mod places;
 mod press;
 mod project;
 mod review;
+mod scene;
 mod screen;
 mod settings_page;
 mod workspace;
@@ -55,6 +56,7 @@ use board::Board;
 use facts::{Graph, Specs};
 use graphs::Picker;
 use keys::{Act, Combo};
+use scene::Weather;
 use look::{Area, Backdrop, Change, Settings};
 use order::{Order, To};
 use master::{About, Job, News, Said, Seen};
@@ -102,7 +104,7 @@ Alt+G               the graphs, and back. 1 to 9 choose one, 0 brings the first 
 Alt+Up              go to the master prompt
 Alt+Backspace       stop all agents. Their work is kept
 Ctrl+~              every key, written over the part it belongs to
-Alt+R               show or hide the roadmap and change log
+Alt+R               show or hide the roadmap and changelog
 Alt+Left, Alt+Right the first workspace, and a second one for another project or four more agents.
                     It asks for its project, and is gone again if you leave it without an agent
 Alt+Down            go to the timeline. Again: full screen, and back. Arrows move, + and - zoom,
@@ -185,6 +187,12 @@ struct App {
     extras: Extras,
     specs: Arc<Specs>,
     sheet: Option<Arc<charts::Page>>,
+    /// What is behind the graphs, and whether the next one is on its way.
+    scenery: Option<(scene::Wanted, Handle)>,
+    painting_scene: bool,
+    weather: Weather,
+    /// Pictures of the scene so far, and whether the wait for the next one runs.
+    breeze: (u32, bool),
     sheets: u32,
     painting_sheet: bool,
     picker: Option<Picker>,
@@ -298,7 +306,9 @@ enum Message {
     Editor(String),
     /// Every agent was ended, so that AIDE can go too.
     Ended(Result<(), String>),
-    Counted(HashMap<String, Graph>),
+    Counted(HashMap<String, Graph>, usize),
+    Scenery(scene::Wanted, Handle),
+    Breeze,
     /// The list for this place, or the first nine again for 0.
     Pick(usize),
     ClosePicker,
@@ -556,6 +566,10 @@ fn main() -> iced::Result {
         painting: HashSet::new(),
         window: None,
         focused: false,
+        scenery: None,
+        painting_scene: false,
+        weather: Weather::default(),
+        breeze: (0, false),
         tray: None,
         notes: None,
         in_tray: false,
@@ -830,7 +844,7 @@ impl App {
     fn hide(&mut self) -> Task<Message> {
         // Nothing is painted without it.
         self.dpi = None;
-        (self.painted, self.sheet, self.focused) = (HashMap::new(), None, false);
+        (self.painted, self.sheet, self.scenery, self.focused) = (HashMap::new(), None, None, false);
         self.overlay.take();
         self.window.take().map_or_else(Task::none, window::close)
     }
@@ -1300,6 +1314,7 @@ impl App {
                         for at in (0..2).flat_map(|place| (0..5).map(move |i| (place, i))) {
                             self.close_note(at);
                         }
+                        return self.blow();
                     }
                     window::Event::Unfocused => self.focused = false,
                     window::Event::Opened { size, .. } => {
@@ -1557,6 +1572,10 @@ impl App {
             Message::Steps(steps, coming, said) => {
                 (self.here.steps, self.here.coming, self.here.said) = (steps, coming, said);
                 self.show_steps();
+                if !self.behind && scene::weather(&self.here.steps) != self.weather {
+                    self.dress();
+                    return self.paint();
+                }
             }
             Message::Board(board) => {
                 self.here.board = board;
@@ -1586,9 +1605,19 @@ impl App {
                 self.sheet = Some(page);
                 self.sheets += 1;
             }
-            Message::Counted(graphs) => {
+            Message::Scenery(wanted, picture) => {
+                self.painting_scene = false;
+                self.scenery = Some((wanted, picture));
+                self.sheets += 1;
+                return self.blow();
+            }
+            Message::Breeze => {
+                self.breeze = (self.breeze.0.wrapping_add(1), false);
+                return self.paint();
+            }
+            Message::Counted(graphs, commits) => {
                 self.here.counting = false;
-                self.here.graphs = graphs;
+                (self.here.graphs, self.here.commits_made) = (graphs, commits);
                 if self.here.stale {
                     return Task::batch([self.count(), self.paint()]);
                 }
@@ -2026,8 +2055,38 @@ impl App {
         let place = self.here.place;
         let own = self.settings.agents_of(place).2.all();
         let colors = std::array::from_fn(|i| own[i].or(self.teams_on[place].colors[i]));
-        style::wear(&self.look, colors, self.settings.actions.all());
+        let weather = scene::weather(&self.here.steps);
+        self.weather = weather;
+        style::wear(&scene::lit(&self.look, weather), colors, self.settings.actions.all());
         self.theme = theme();
+    }
+
+    /// What the scene behind the graphs should be now, if the style has one.
+    fn scene(&self, size: Size, dpi: f32) -> Option<scene::Wanted> {
+        let look = scene::lit(&self.look, self.weather);
+        let (_, _, w, h) = screen::pixels(Rectangle::with_size(size), dpi);
+        Some(scene::Wanted {
+            scene: look.scene?,
+            size: (w, h),
+            dpi,
+            clear: self.settings.ui_opacity,
+            ground: look.background,
+            ink: look.text,
+            sun: look.hues[2],
+            growth: self.here.commits_made + 3 * self.here.board.done,
+            weather: self.weather,
+            step: self.breeze.0,
+        })
+    }
+
+    /// Has the scene move on in a moment. Only while it can be seen and the window is in use.
+    fn blow(&mut self) -> Task<Message> {
+        let shown = self.extras.page == Some(Page::Graphs) && self.scenery.is_some() && self.dpi.is_some();
+        if !shown || !self.focused || !glow::moves() || self.breeze.1 {
+            return Task::none();
+        }
+        self.breeze.1 = true;
+        later(scene::FRAME, Message::Breeze)
     }
 
     /// Has the settings page show the agents of a workspace.
@@ -2454,9 +2513,9 @@ impl App {
         let specs = self.specs.clone();
         let count = move || {
             let names = specs.all.iter().map(|g| g.name.clone());
-            names.zip(facts::load(project.root(), &specs)).collect()
+            (names.zip(facts::load(project.root(), &specs)).collect(), facts::commits_in(project.root()))
         };
-        away(count, Message::Counted)
+        away(count, |(graphs, commits)| Message::Counted(graphs, commits))
     }
 
     fn usual(&self, n: usize) -> Option<usize> {
@@ -2957,10 +3016,21 @@ impl App {
                 charts::Card { title: g.title.clone(), form: g.form, hue: g.color, graph }
             };
             let cards = self.nine().iter().map(|g| g.map(card)).collect();
-            let wanted = charts::Wanted { size: places.page.size(), dpi, look: self.look.clone(), clear: self.settings.ui_opacity, cards };
+            let wanted = charts::Wanted { size: places.page.size(), dpi, look: scene::lit(&self.look, self.weather), clear: self.settings.ui_opacity, cards };
             if self.sheet.as_ref().is_none_or(|sheet| sheet.wanted != wanted) {
                 self.painting_sheet = true;
                 tasks.push(away(move || Arc::new(charts::paint(wanted)), Message::Sheet));
+            }
+        }
+        if self.extras.page == Some(Page::Graphs) && !self.painting_scene {
+            match self.scene(places.page.size(), dpi) {
+                None => self.scenery = None,
+                Some(wanted) if self.scenery.as_ref().is_some_and(|s| s.0 == wanted) => tasks.push(self.blow()),
+                Some(wanted) => {
+                    self.painting_scene = true;
+                    let paint = move || (scene::paint(&wanted), wanted);
+                    tasks.push(away(paint, |(picture, wanted)| Message::Scenery(wanted, picture)));
+                }
             }
         }
         Task::batch(tasks)
@@ -3082,7 +3152,7 @@ impl App {
 
     fn graphs_page(&self, dpi: f32) -> Element<'_, Message> {
         let Some(page) = &self.sheet else { return space().into() };
-        let sheet = graphs::Sheet { page: page.clone(), dpi, version: self.sheets };
+        let sheet = graphs::Sheet { page: page.clone(), scene: self.scenery.as_ref().map(|s| s.1.clone()), dpi, version: self.sheets };
         let Some(picker) = &self.picker else { return sheet.into() };
         let titles = self.specs.all.iter().map(|g| g.title.as_str());
         let size = self.places().page.size();

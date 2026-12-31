@@ -1,6 +1,7 @@
 //! The page behind the Settings button. Everything on it is written to the settings file, and shows
 //! once that has been read again.
 
+use crate::scene::Scene;
 use crate::workspace::NAMES;
 use crate::keys::{self, Act, SCHEMAS};
 use crate::look::{Area, Backdrop, Change, FAINTEST, TEXT};
@@ -166,14 +167,14 @@ impl App {
             section("Style", self.styles()),
             section("Backgrounds and transparency", self.backgrounds()),
             section("Agents", self.agents()),
-            section("New copies of this project", self.copies()),
+            section("Worktrees", self.copies()),
             section("Layout", self.layout()),
-            section("Timeline dots", self.dots()),
+            section("Timeline colors", self.dots()),
             section("Master prompt", self.master_prompt()),
             section("Roadmap claims", self.claims()),
             section("GitHub", self.github()),
-            section("Keys", self.key_list()),
-            section("Terminals", self.terminals()),
+            section("Keyboard shortcuts", self.key_list()),
+            section("Font", self.terminals()),
             section("Window", self.window_part()),
             section("Files", self.files()),
         ];
@@ -183,7 +184,7 @@ impl App {
 
     fn styles(&self) -> Element<'_, Message> {
         let mut all: Vec<_> = self.looks.iter().map(|l| sample(l, l.key == self.look.key)).collect();
-        let own = container(words("Make your own")).center_x(Length::Fill).center_y(Length::Fill);
+        let own = container(words("New style")).center_x(Length::Fill).center_y(Length::Fill);
         let own = ui::button_in(own, style::ink(), Kind::Plain).width(SAMPLE.0).height(SAMPLE.1).padding(0);
         all.push(own.on_press(Message::OwnStyle).into());
         wrapped(all)
@@ -203,12 +204,12 @@ impl App {
         all = all.push(line("Text opacity", LABEL - 12.0, slide(Slide::Text, FAINTEST, s.text_opacity)).height(30));
         if wayland() {
             let blur = switch(s.blur, |on| Message::Change(vec![Change::new(&["blur"], on)]));
-            all = all.push(line("Blur behind the window", LABEL, blur).height(30));
+            all = all.push(line("Blur background", LABEL, blur).height(30));
         }
         let area = self.draft.area;
         let parts = Area::ALL.map(|a| {
             let name = match a {
-                Area::App => "Whole app",
+                Area::App => "Global",
                 Area::Workspace => "All agents",
                 Area::Bar => "Top bar",
                 Area::Prompt => "Master prompt",
@@ -216,7 +217,7 @@ impl App {
                 Area::Usage => "Usage",
                 Area::Panel => "Roadmap",
                 Area::Graphs => "Graphs",
-                Area::Agent(i) => agent::name(i),
+                Area::Agent(i) => ["Agent 1", "Agent 2", "Agent 3", "Agent 4"][i],
             };
             choice(name, a == area, Message::Ground(a))
         });
@@ -246,7 +247,7 @@ impl App {
         let color = line("Color", LABEL, colors).push(field(&self.draft.ground, &hint, 86.0, Message::GroundHex));
         let mut part = column![wrapped(parts.into()), image.height(30), color.height(30)].spacing(6);
         if now.image.is_some() {
-            part = part.push(line("Color over the image", LABEL - 12.0, slide(Slide::Dim, 0.0, now.dim)).height(30));
+            part = part.push(line("Image tint", LABEL - 12.0, slide(Slide::Dim, 0.0, now.dim)).height(30));
         }
         // The app's own is the window's.
         if area != Area::App {
@@ -332,7 +333,7 @@ impl App {
         column![
             line("Two agents", LABEL, two.spacing(6)),
             line("Three agents", LABEL, three.spacing(6)),
-            line("In a new project", LABEL, self.how_many()),
+            line("Default agents", LABEL, self.how_many()),
         ]
         .spacing(8)
         .into()
@@ -347,20 +348,20 @@ impl App {
     /// The first start: what most people want to choose before anything runs.
     pub(super) fn setup_page(&self) -> Element<'_, Message> {
         let teams = self.teams.iter().map(|t| self.team_card(t)).collect();
-        let agents = column![line("How many", LABEL, self.how_many()), wrapped(teams)].spacing(12);
+        let agents = column![line("Number of agents", LABEL, self.how_many()), wrapped(teams)].spacing(12);
         let start = ui::button_in(words("Start").font(ui::bold()), style::accent(), Kind::Main).padding([8, 26]);
         let ready = !self.here.start.choices().is_empty();
         let mut page = column![
             section("Project", self.project_list()),
             section("Agents", agents),
             section("Style", self.styles()),
-            section("Keys", self.schemas()),
+            section("Keyboard shortcuts", self.schemas()),
         ];
         if !master::installed() && self.program.is_empty() {
-            page = page.push(wrong("Claude Code is not installed yet. Its agents need it: claude.com/claude-code"));
+            page = page.push(wrong("Claude Code is not installed. Get it at claude.com/claude-code"));
         }
         let page = container(page.spacing(26).width(Length::Fill).max_width(960)).padding([18, 22]).center_x(Length::Fill);
-        let start = row![start.on_press_maybe(ready.then_some(Message::Open(None))), note("All of this is also in Settings.")];
+        let start = row![start.on_press_maybe(ready.then_some(Message::Open(None))), note("You can change these later in Settings.")];
         let start = column![start.spacing(14).align_y(MIDDLE)].width(Length::Fill).max_width(960);
         let start = container(start).padding([12, 22]).center_x(Length::Fill);
         // Below what scrolls, so that it is there in a small window too.
@@ -369,12 +370,12 @@ impl App {
 
     fn claims(&self) -> Element<'_, Message> {
         let now = self.settings.claims;
-        let all = [("Shared over Git", "shared", Mode::Shared), ("Only this PC", "local", Mode::Local), ("Off", "off", Mode::Off)];
+        let all = [("Shared", "shared", Mode::Shared), ("Local", "local", Mode::Local), ("Off", "off", Mode::Off)];
         let all = all.map(|(label, key, mode)| choice(label, now == mode, Message::Change(vec![Change::new(&["claims"], key)])));
         let about = match now {
-            Mode::Shared => "Agents claim a row before they change anything. Its title and your Git name are pushed to the project's server.",
-            Mode::Local => "Agents claim a row before they change anything. Nothing is pushed.",
-            Mode::Off => "Agents start without a claim.",
+            Mode::Shared => "Agents claim roadmap items before they start. Claims are pushed to the Git remote with your Git name.",
+            Mode::Local => "Agents claim roadmap items before they start. Claims stay on this computer.",
+            Mode::Off => "Agents start without claiming roadmap items.",
         };
         column![row(all).spacing(6), note(about)].spacing(8).into()
     }
@@ -400,7 +401,7 @@ impl App {
             let hint = style::now().acts[i].map_or("#rrggbb".into(), style::hex);
             let hex = field(&self.draft.hex[4 + i], &hint, 86.0, move |hex| Message::Hex(4 + i, hex));
             let agents = own[i] == Some(Dot::Agent) || own[i].is_none() && usual[i].is_none();
-            let agents = choice("Agent's color", agents, if usual[i].is_none() { none } else { set("agent".into()) });
+            let agents = choice("Agent color", agents, if usual[i].is_none() { none } else { set("agent".into()) });
             line(names[i], LABEL, container(colors).width(170)).push(hex).push(agents).into()
         });
         column(rows).spacing(8).into()
@@ -411,9 +412,9 @@ impl App {
         let models = [("Sonnet", "sonnet"), ("Haiku", "haiku"), ("Off", master::OFF)];
         let models = models.map(|(label, model)| choice(label, now == model, Message::Change(vec![Change::new(&["master"], model)])));
         let about = match now {
-            master::OFF => "Lines that are not a command go to a free agent.",
-            _ if self.master.is_none() => "Needs Claude Code.",
-            _ => "Reads lines that are not a command. Counts toward your Claude plan.",
+            master::OFF => "Messages go to the first free agent.",
+            _ if self.master.is_none() => "Requires Claude Code.",
+            _ => "Uses your Claude plan.",
         };
         let model = line("Model", LONG, row(models).spacing(6)).push(note(about));
         let suggest = |on| Message::Change(vec![Change::new(&["suggestions"], on)]);
@@ -434,7 +435,7 @@ impl App {
         let one = |act: Act| {
             let waits = self.draft.capture == Some(act);
             let inside: Element<_> = match waits {
-                true => words("Press the new keys").into(),
+                true => words("Press a shortcut").into(),
                 false => ui::caps(&keys::now().of(act).words()),
             };
             let (color, kind) = if waits { (style::accent(), Kind::On) } else { (style::ink(), Kind::Bare) };
@@ -476,9 +477,9 @@ impl App {
         let mut title = turn("Use system title bar and borders", "system_frame", frame);
         // Only while the open window still has the other kind.
         if frame == self.own_frame {
-            title = title.push(note("Restart AIDE to see this."));
+            title = title.push(note("Restart required."));
         }
-        let tray = turn("Stay in the tray when closed", "tray", self.settings.tray);
+        let tray = turn("Close to tray", "tray", self.settings.tray);
         let notes = turn("Notifications", "notifications", self.settings.notifications);
         let glow = turn("Glow", "glow", self.settings.glow);
         let motion = turn("Motion", "motion", self.settings.motion);
@@ -489,17 +490,17 @@ impl App {
         let on = self.settings.github;
         let show = line("Show checks and pull requests", LONG, switch(on, |on| Message::Change(vec![Change::new(&["github"], on)]))).height(30);
         let missing = on && terminal::path::find("gh").is_none();
-        column![show].push_maybe(missing.then(|| note("This needs GitHub's program gh. Install it, then run: gh auth login"))).spacing(6).into()
+        column![show].push_maybe(missing.then(|| note("Requires the GitHub CLI. Install gh, then run: gh auth login"))).spacing(6).into()
     }
 
     fn copies(&self) -> Element<'_, Message> {
         let Some(project) = self.here.project.as_ref().filter(|p| p.git) else {
-            return note("Agents share this folder, because it has no Git history. There is nothing to set up.").into();
+            return note("Requires a Git repository.").into();
         };
         let set = self.settings.setup.get(&project.root().display().to_string());
         let shown = self.draft.setup.as_ref().or(set).map_or("", String::as_str);
-        let command = line("Run first", LABEL, field(shown, "npm install", 330.0, Message::Setup)).height(30);
-        let about = note("Runs once in each agent's new copy. Files listed in .worktreeinclude are copied there, or .env files without that list.");
+        let command = line("Setup command", LABEL, field(shown, "npm install", 330.0, Message::Setup)).height(30);
+        let about = note("Runs once in each new worktree. Files listed in .worktreeinclude are copied too, or .env files by default.");
         column![command, about].spacing(6).into()
     }
 
@@ -510,8 +511,8 @@ impl App {
         let files = wrapped(vec![
             open("Settings", "settings.toml"),
             open("Graphs", "graphs.toml"),
-            open("Your styles", "styles"),
-            open("Your agents", "agents"),
+            open("Styles", "styles"),
+            open("Agents", "agents"),
         ]);
         column![editor, files].spacing(12).into()
     }
@@ -532,6 +533,10 @@ pub fn own_style(look: &Look, name: &str) -> String {
         Fill::Mushrooms => "mushrooms",
         Fill::Code => "code",
     };
+    let scene = look.scene.map(|s| match s {
+        Scene::World => "world",
+        Scene::Weather => "weather",
+    });
     // The comments of our own style explain each part.
     let mut text = String::new();
     for line in style::FILES[0].1.lines().skip_while(|l| !l.is_empty()) {
@@ -549,6 +554,10 @@ pub fn own_style(look: &Look, name: &str) -> String {
             "fill" => format!("\"{fill}\""),
             "raised" => look.raised.to_string(),
             "outlines" => look.outlines.to_string(),
+            "# scene" if let Some(scene) = scene => {
+                text += &format!("scene = \"{scene}\"\n");
+                continue;
+            }
             _ => {
                 text += line;
                 text += "\n";
@@ -569,12 +578,14 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("aide-own-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let (looks, _) = style::load(&folder);
-        let nyan = looks.iter().find(|l| l.key == "nyan").unwrap();
-        std::fs::write(folder.join("x.toml"), own_style(nyan, "Mine")).unwrap();
-        let (looks, wrong) = style::load(&folder);
+        for key in ["nyan", "world", "weather"] {
+            let theirs = looks.iter().find(|l| l.key == key).unwrap();
+            std::fs::write(folder.join("x.toml"), own_style(theirs, "Mine")).unwrap();
+            let (looks, wrong) = style::load(&folder);
+            assert!(wrong.is_empty(), "{wrong:?}");
+            let mine = looks.last().unwrap().clone();
+            assert_eq!(mine, Look { key: "x".into(), name: "Mine".into(), own: true, ..theirs.clone() });
+        }
         std::fs::remove_dir_all(&folder).unwrap();
-        assert!(wrong.is_empty(), "{wrong:?}");
-        let mine = looks.last().unwrap().clone();
-        assert_eq!(mine, Look { key: "x".into(), name: "Mine".into(), own: true, ..nyan.clone() });
     }
 }

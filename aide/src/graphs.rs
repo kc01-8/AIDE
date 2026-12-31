@@ -3,6 +3,7 @@
 use crate::charts::{self, Side, Words};
 use crate::screen::place_picture;
 use crate::style;
+use iced::advanced::image::Handle;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::text::{Alignment, Ellipsize, LineHeight, Renderer as _, Shaping, Text, Wrapping};
 use iced::advanced::widget::{Tree, Widget};
@@ -15,6 +16,7 @@ use std::sync::Arc;
 
 pub struct Sheet {
     pub page: Arc<charts::Page>,
+    pub scene: Option<Handle>,
     pub dpi: f32,
     pub version: u32,
 }
@@ -45,6 +47,9 @@ impl<M> Widget<M, Theme, Renderer> for Sheet {
         let layer = Rectangle { height: bounds.height + grow, ..bounds };
         r.with_layer(layer, |r| {
             let place = Rectangle::new(bounds.position(), self.page.wanted.size);
+            if let Some(scene) = &self.scene {
+                place_picture(r, scene, place, self.dpi, bounds);
+            }
             place_picture(r, &self.page.picture, place, self.dpi, bounds);
             self.page.words.iter().for_each(|w| write(r, w, bounds));
         });

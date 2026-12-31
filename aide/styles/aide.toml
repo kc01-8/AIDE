@@ -25,3 +25,6 @@ fill = "shaded"
 # Whether graphs stand on a lighter ground, and have an outline.
 raised = false
 outlines = true
+# What is behind the graphs: world, a forest that grows as you commit, or weather,
+# which follows your tests.
+# scene = "world"

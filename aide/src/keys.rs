@@ -65,13 +65,13 @@ impl Act {
             Self::Prompt => "Master prompt",
             Self::Timeline => "Timeline",
             Self::Graphs => "Graphs",
-            Self::Roadmap => "Roadmap and change log",
+            Self::Roadmap => "Roadmap and changelog",
             Self::StopAll => "Stop all agents",
             Self::Keys => "Show all shortcuts",
-            Self::More => "Add an agent",
-            Self::Fewer => "Remove an agent",
-            Self::File => "Open the active file",
-            Self::Folder => "Open the folder",
+            Self::More => "Add agent",
+            Self::Fewer => "Remove agent",
+            Self::File => "Open active file",
+            Self::Folder => "Open agent folder",
             Self::Workspace(i) => ["Blue workspace", "Violet workspace"][i],
         }
         .into()

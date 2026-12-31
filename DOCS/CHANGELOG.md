@@ -13,6 +13,12 @@
 
 ---
 
+## 2026-12-31 — A forest and weather behind the graphs
+- **Growing World has its forest:** it grows with commits and finished roadmap items, up to a deer and a hut.
+- **Test Weather follows the tests:** a storm while an agent's fail, a rainbow when they pass again, then sun. The app's colors change with it.
+- **Settings use plain names:** Global, Agent 1 to 4, Blur background, Image tint, Worktrees, Keyboard shortcuts and others.
+- A style of your own can have a scene too: `scene = "world"` or `"weather"`.
+
 ## 2026-12-31 — Two workspaces you can tell apart
 - **Agents in the second workspace have names of their own:** Mercury, Venus, Mars and Saturn, or what you pick in Settings, Agents.
 - **Projects that are open say `[running]`** in the list, and AIDE warns before it opens one in both workspaces.

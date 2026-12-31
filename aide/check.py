@@ -17,9 +17,9 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "github": ":74", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79", "anywhere": ":78", "crew": ":77"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "github": ":74", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79", "anywhere": ":78", "crew": ":77", "scenes": ":73"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
-SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "files", "review", "github", "spaces") else "1200x760"
+SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "files", "review", "github", "spaces", "scenes") else "1200x760"
 if WHAT == "settings":
     SIZE = "1600x1040"  # What it clicks is at fixed places.
 server, env = display(SCREEN, SIZE)
@@ -320,6 +320,65 @@ try:
         time.sleep(0.4)
         opened = open(f"{home}/opened").read() if os.path.exists(f"{home}/opened") else ""
         expect(f"Ctrl and a click open the link ({opened.strip()})", opened == "http://localhost/some/page\n")
+    elif WHAT == "scenes":
+        # Behind the graphs: a forest from the commits, and weather from the tests.
+        def style(name):
+            with open("settings.example.toml") as f:
+                text = f.read()
+            with open(f"{home}/config/aide/settings.toml", "w") as f:
+                f.write(f'style = "{name}"\n' + "".join(l for l in text.splitlines(True) if not l.startswith("style =")))
+
+        def cpu():
+            with open(f"/proc/{app.pid}/stat") as f:
+                return sum(map(int, f.read().rsplit(")", 1)[1].split()[11:13])) / os.sysconf("SC_CLK_TCK")
+
+        def seen(name):
+            shot(name)
+            return subprocess.run([*(MAGICK or ["convert"]), f"target/check-{name}.png", "-crop", "1180x780+0+80", "-depth", "8", "rgb:-"],
+                                  capture_output=True, check=True).stdout
+
+        def ran(passed):
+            now = time.strftime("%Y-%m-%dT%H:%M:%S.500Z", time.gmtime())
+            seen.count = getattr(seen, "count", 0) + 1
+            with open(f"{home}/alpha.jsonl", "a") as f:
+                for kind, part in (("assistant", {"type": "tool_use", "id": f"t{seen.count}", "name": "Bash", "input": {"command": "cargo test"}}),
+                                   ("user", {"type": "tool_result", "tool_use_id": f"t{seen.count}", "is_error": not passed,
+                                             "content": "test result: ok. 9 passed; 0 failed" if passed else "Exit code 101\ntest result: FAILED. 1 failed"})):
+                    f.write(json.dumps({"type": kind, "timestamp": now, "message": {"content": [part]}}) + "\n")
+
+        for n in range(200):
+            git("commit", "-q", "--allow-empty", "-m", f"Step {n}")
+        style("world")
+        app = start("--agents", "1")
+        time.sleep(3)
+        key("Alt_L+g")
+        time.sleep(2)
+        first = seen("scenes-world")  # Trees, a deer and a hut.
+        time.sleep(1)
+        expect("the forest moves", seen("scenes-world-later") != first)
+        before = cpu()
+        time.sleep(8)
+        cost = (cpu() - before) / 8 * 100
+        expect(f"it takes little of one core ({cost:.1f}%)", cost < 15)
+        key("Alt_L+g")
+        time.sleep(1)
+        before = cpu()
+        time.sleep(4)
+        expect("and nothing with the graphs closed", cpu() - before < 0.05)
+        style("weather")
+        key("Alt_L+g")
+        time.sleep(2)
+        skies = [seen("scenes-fair")]
+        folder = os.listdir(f"{home}/data/aide/worktrees")[0]
+        with open(f"{home}/run/aide/{folder}-alpha.usage", "w") as f:
+            json.dump({"transcript_path": f"{home}/alpha.jsonl"}, f)
+        for name, passed in (("storm", False), ("rainbow", True), ("clear", True)):
+            ran(passed)
+            time.sleep(3)
+            skies.append(seen(f"scenes-{name}"))
+        grounds = [s[:3] for s in skies]
+        expect("a storm when tests fail, a rainbow after it, and then sun", len(set(grounds)) == 4)
+        key("Alt_L+g")
     elif WHAT == "timeline":
         os.makedirs(f"{repo}/DOCS")
         with open(f"{repo}/DOCS/CHANGELOG.md", "w") as f:

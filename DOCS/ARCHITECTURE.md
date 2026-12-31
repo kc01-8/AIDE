@@ -72,6 +72,10 @@ Rules for everything built here:
   `SET.workspace` in the runtime folder.
 - **A message to an agent is only sent once it is seen in its text box:** its first or its last 16 letters, because Claude Code scrolls a long one
   (`App::deliver`).
+- **Scenes behind the graphs** (`scene.rs`) are pictures of their own under the graphs' one, painted off the drawing thread four times a second. They
+  stand still without focus or with Motion off, and nothing runs while the graphs are closed. About 2.5% of a core.
+- **The weather comes from `scene::weather`,** over the test results of all four agents. `scene::lit` gives the style its colours for it, but not a
+  style whose colours the user changed. `App.look` stays the file's.
 - **A start without a project brings up an AIDE that is open.** Each one listens at `.aide-PID.window` in the runtime folder
   (`instance::open_own`, `show_any`), besides the socket of each project. There is no tray icon while no project is open.
 - **The tray decides whether closing may hide the window** (`App.in_tray`): if the desktop's tray goes away, the window comes back.

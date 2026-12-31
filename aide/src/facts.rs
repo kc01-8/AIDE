@@ -143,6 +143,11 @@ fn vast(root: &Path) -> bool {
     false
 }
 
+/// How many commits there are on this branch.
+pub fn commits_in(root: &Path) -> usize {
+    git(root, &["rev-list", "--count", "HEAD"]).trim().parse().unwrap_or(0)
+}
+
 /// All graphs, in the order of `specs`. Slow: reads the whole history and runs the user's commands.
 pub fn load(root: &Path, specs: &Specs) -> Vec<Graph> {
     let most = format!("--max-count={MOST}");

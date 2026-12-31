@@ -46,6 +46,8 @@ pub struct Space {
     pub usage: usage::Usage,
     pub board: board::Board,
     pub graphs: HashMap<String, Graph>,
+    /// Commits, as counted with the graphs.
+    pub commits_made: usize,
     pub counting: bool,
     pub stale: bool,
     pub history: Option<Arc<History>>,
@@ -134,6 +136,7 @@ impl Space {
             // Until it has been read, nothing is said about it missing.
             board: board::Board { docs: true, ..Default::default() },
             graphs: HashMap::new(),
+            commits_made: 0,
             counting: false,
             stale: true,
             history: None,

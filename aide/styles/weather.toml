@@ -12,3 +12,4 @@ cyan = "#86cfd8"
 fill = "fade"
 raised = false
 outlines = true
+scene = "weather"

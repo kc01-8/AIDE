@@ -118,6 +118,9 @@
 ### src/agent.rs — `name(i)`, `name_in(place, i)`, `within(place, work)`, `visit(place)`, `rename(place, names)`, `named(word)`, `bad_name(name)`, `color(i)`, `State { Unknown, Ready, Working, Waiting, Finished }` (`::read(word)`, `.words()`, `.busy()`)
 - `Work { commits, files }` (`.any()`, `.words()`).
 
+### src/scene.rs — what is behind the graphs in some styles: `Scene { World, Weather }`, `Weather`, `weather(steps)`, `lit(look, weather)`
+- `Wanted { scene, size, growth, weather, step, ... }`, `paint(&Wanted) -> Handle`, `FRAME`.
+
 ### src/frame.rs — the window's own buttons: `buttons(maximized, message)`, `Act { Move, Menu, Minimize, Maximize, Close }`
 
 ### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `.coming() -> Coming` (running, queued), `ahead(steps, coming, tests, docs) -> Vec<Ahead>` (what comes next), `Step { time, words, act }`, `tested(steps) -> Tested`

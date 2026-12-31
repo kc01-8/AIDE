@@ -12,3 +12,4 @@ cyan = "#74dcb8"
 fill = "fade"
 raised = false
 outlines = false
+scene = "world"
