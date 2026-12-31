@@ -10,6 +10,7 @@ mod facts;
 mod frame;
 mod graphs;
 mod hotkeys;
+mod glow;
 mod icon;
 mod instance;
 mod keys;
@@ -23,6 +24,8 @@ mod project;
 mod screen;
 mod settings_page;
 mod workspace;
+
+use glow::Ring;
 mod steps;
 mod style;
 mod team;
@@ -144,6 +147,8 @@ enum Hint {
     Changes,
 }
 
+type TrayIcon = (std::sync::mpsc::Sender<Vec<tray::Line>>, Vec<tray::Line>);
+
 struct App {
     /// The workspace on show, and the other one if it was used.
     here: Space,
@@ -197,7 +202,7 @@ struct App {
     window: Option<window::Id>,
     focused: bool,
     /// What the tray icon says, and where to send what it should say next.
-    tray: Option<(std::sync::mpsc::Sender<Vec<tray::Line>>, Vec<tray::Line>)>,
+    tray: Option<TrayIcon>,
     /// The desktop shows it, so the window may go.
     in_tray: bool,
     maximized: bool,
@@ -774,7 +779,7 @@ impl App {
         task
     }
 
-    fn from_tray(&mut self, act: tray::Act) -> Task<Message> {
+    fn tray_act(&mut self, act: tray::Act) -> Task<Message> {
         match act {
             tray::Act::There => self.in_tray = true,
             tray::Act::Gone => {
@@ -1008,7 +1013,7 @@ impl App {
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::In(..) => return self.update(message),
-            Message::Tray(act) => return self.from_tray(act),
+            Message::Tray(act) => return self.tray_act(act),
             Message::Visit(place) => return self.visit(place),
             Message::Folder(typed) => {
                 self.here.start = workspace::Start { typed, at: 0, wrong: None, ..std::mem::take(&mut self.here.start) };
@@ -1467,6 +1472,7 @@ impl App {
             Ok(new) => self.settings = new,
             Err(why) => wrong.insert(0, why),
         }
+        glow::set(self.settings.glow, self.settings.motion);
         self.looks = loaded.looks;
         let key = &self.settings.style;
         match self.looks.iter().find(|l| l.key == *key) {
@@ -2271,6 +2277,7 @@ impl App {
 
         let line = |place, line, thick, round| screen::Frame { place, line, thick, round, fill: Color::TRANSPARENT };
         let mut frames = Vec::new();
+        let mut rings = Vec::new();
         // Without the desktop's frame nothing else marks the edge.
         if self.own_frame && !self.maximized {
             frames.push(line(Rectangle::with_size(self.size), style::accent().scale_alpha(0.3), 1.0, 0.0));
@@ -2282,8 +2289,8 @@ impl App {
                 (true, Spot::Agent) => (color, 1.0),
                 _ => (color.scale_alpha(0.3), 1.0),
             };
-            if self.here.states[i] == State::Waiting {
-                frames.push(line(place.expand(2.0), style::attention().scale_alpha(0.35), 2.0, ui::ROUND + 2.0));
+            if self.here.states[i] == State::Waiting && !(i == self.here.focus && self.spot == Spot::Agent) {
+                rings.push(Ring { id: 1 + i, place, color: style::attention() });
             }
             frames.push(line(place, shade, thick, ui::ROUND));
         }
@@ -2296,6 +2303,18 @@ impl App {
         }
         if places.panel.width > 0.0 {
             frames.push(line(places.panel, style::accent().scale_alpha(0.3), 1.0, ui::ROUND));
+        }
+        let i = self.here.focus;
+        let (place, color) = match self.spot {
+            Spot::Agent if places.shows(i) && self.here.states[i] == State::Waiting => (places.corners[i], style::attention()),
+            Spot::Agent if places.shows(i) => (places.corners[i], agent::color(i)),
+            Spot::Agent => (Rectangle::default(), Color::TRANSPARENT),
+            Spot::Prompt => (places.prompt, style::accent()),
+            Spot::Timeline => (places.timeline, style::accent()),
+            _ => (Rectangle::default(), Color::TRANSPARENT),
+        };
+        if place.width > 0.0 {
+            rings.push(Ring { id: glow::FOCUS, place, color });
         }
         let page = match self.extras.page {
             Some(Page::Graphs) => self.graphs_page(dpi),
@@ -2324,6 +2343,8 @@ impl App {
             focus: self.here.focus,
             backdrops,
             frames,
+            rings,
+            workspace: self.here.place,
             children,
             overlay,
             on_close: || Message::CloseKeys,
@@ -2711,13 +2732,7 @@ fn theme() -> Theme {
 const MIDDLE: iced::alignment::Vertical = iced::alignment::Vertical::Center;
 
 fn lamp<'a>(color: Color, on: bool) -> Element<'a, Message> {
-    let fill = if on { color } else { color.scale_alpha(0.12) };
-    let style = move |_: &Theme| container::Style {
-        background: Some(fill.into()),
-        border: Border { color, width: 1.0, radius: 4.5.into() },
-        ..Default::default()
-    };
-    container(space()).width(9).height(9).style(style).into()
+    glow::Lamp { color, on }.into()
 }
 
 /// A name, a bar and a percentage. Brighter when little is left; red and green are for tests.

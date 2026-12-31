@@ -376,7 +376,9 @@ impl App {
             title = title.push(note("Restart AIDE to see this."));
         }
         let tray = turn("Stay in the tray when closed", "tray", self.settings.tray);
-        let mut all = column![title, tray].spacing(4);
+        let glow = turn("Glow", "glow", self.settings.glow);
+        let motion = turn("Motion", "motion", self.settings.motion);
+        let mut all = column![title, tray, glow, motion].spacing(4);
         if wayland() {
             let now = (self.settings.background.opacity * 100.0).round();
             let step = |by: f32| {

@@ -8,7 +8,7 @@ mod paint;
 mod scene;
 
 use crate::agent::State as Doing;
-use crate::style;
+use crate::{glow, style};
 use camera::{Camera, LANE};
 use history::{History, Level};
 use iced::advanced::graphics::geometry::Renderer as _;
@@ -21,7 +21,7 @@ use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Them
 use std::cell::RefCell;
 use paint::{Piece, Words};
 use scene::{Area, visibility};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::time::{Duration, Instant};
 
 pub struct Timeline<'a> {
@@ -71,6 +71,20 @@ struct State {
     shown: (u32, [Doing; 4], [String; 4]),
     /// Changes with every new picture; see `draw`.
     picture: u8,
+    /// What was on it before, and what came since, for as long as that stands out.
+    known: HashSet<Mark>,
+    new: Vec<(Mark, Instant)>,
+}
+
+/// Tells the same commit or step in another history.
+type Mark = (i64, String);
+
+const POP: Duration = Duration::from_millis(550);
+/// More at once are not news, but a history that was read for the first time.
+const MOST_NEW: usize = 6;
+
+fn marks(h: &History) -> impl Iterator<Item = Mark> {
+    h.commits.iter().filter(|c| c.level != Level::Now).map(|c| (c.time, c.label.clone()))
 }
 
 /// Which commit names fit on each of the lanes `from..to`. Chosen from the start of history rather than from
@@ -157,6 +171,8 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
             version: self.version,
             shown: (self.version, self.states, self.notes.clone()),
             picture: 0,
+            known: marks(self.history).collect(),
+            new: Vec::new(),
         })
     }
 
@@ -164,6 +180,11 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
         let s = tree.state.downcast_mut::<State>();
         if s.version != self.version {
             s.version = self.version;
+            let before = std::mem::replace(&mut s.known, marks(self.history).collect());
+            let new: Vec<_> = s.known.difference(&before).cloned().collect();
+            if glow::moves() && !before.is_empty() && (1..=MOST_NEW).contains(&new.len()) {
+                s.new.extend(new.into_iter().map(|mark| (mark, Instant::now())));
+            }
             if s.cam.extend(self.history.end, self.history.lanes) && !s.animating {
                 s.animating = true;
                 s.last_frame = Instant::now();
@@ -219,6 +240,11 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                 if s.animating {
                     shell.request_redraw();
                 }
+            }
+            if !s.new.is_empty() {
+                s.new.retain(|(_, since)| now.saturating_duration_since(*since) < POP);
+                s.picture = s.picture.wrapping_add(1);
+                shell.request_redraw_at(*now + glow::FRAME);
             }
             return;
         }
@@ -354,8 +380,12 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
             if s.drawn_at.replace((s.picture, self.dpi)) != (s.picture, self.dpi) {
                 s.drawn.clear();
             }
+            let new: Vec<_> = s.new.iter().filter_map(|((time, label), since)| {
+                let at = h.commits.iter().rposition(|c| c.time == *time && c.label == *label && c.level != Level::Now)?;
+                Some((at, (since.elapsed().as_secs_f32() / POP.as_secs_f32()).min(1.0)))
+            }).collect();
             let geometry = s.drawn.draw(r, bounds.size(), |frame| {
-                paint::on_canvas(frame, h, self.states, view);
+                paint::on_canvas(frame, h, self.states, view, &new);
             });
             r.with_translation(iced::Vector::new(bounds.x, bounds.y), |r| r.draw_geometry(geometry));
 

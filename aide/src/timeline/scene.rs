@@ -2,6 +2,7 @@
 
 use super::history::{History, Level};
 use crate::agent::State;
+use crate::glow;
 use crate::steps::Act;
 use crate::style;
 
@@ -16,6 +17,8 @@ pub enum Shape {
     Path { cmds: Vec<Cmd>, width: f32, color: Rgb, alpha: f32 },
     /// A level line, by far the most common shape and much cheaper than a path.
     Level { x0: f32, x1: f32, y: f32, width: f32, color: Rgb, alpha: f32 },
+    /// Light around a dot, without an edge.
+    Halo { x: f32, y: f32, r: f32, color: Rgb, alpha: f32 },
     Dot { x: f32, y: f32, r: f32, color: Rgb, alpha: f32, solid: bool },
 }
 
@@ -50,7 +53,8 @@ pub fn visibility(level: Level, points_per_unit: f64) -> f32 {
     }
 }
 
-pub fn shapes(h: &History, states: [State; 4], a: Area) -> Vec<Shape> {
+/// `new` has the dots that are just coming in, each with how far it is, from 0 to 1.
+pub fn shapes(h: &History, states: [State; 4], a: Area, new: &[(usize, f32)]) -> Vec<Shape> {
     let colors = style::now();
     let mut lines = Vec::new();
     let mut dots = Vec::new();
@@ -161,7 +165,21 @@ pub fn shapes(h: &History, states: [State; 4], a: Area) -> Vec<Shape> {
                 let (color, r) = own.map_or((color, r), |own| (own, r * 1.4));
                 let busy = level == Level::Now && b.agent.is_some_and(|i| states[i].busy());
                 let solid = busy || own.is_some();
-                dots.push(Shape::Dot { x: (unit(c) - a.x) as f32, y: py(y), r, color, alpha, solid });
+                let (x, y) = ((unit(c) - a.x) as f32, py(y));
+                let mut halo = |r, alpha| dots.push(Shape::Halo { x, y, r, color, alpha });
+                if busy && glow::glows() {
+                    halo(r * 2.0, 0.1);
+                    halo(r * 1.5, 0.18);
+                }
+                // A new one grows into place while a ring runs out from it.
+                let r = match new.iter().find(|(i, _)| *i == c) {
+                    Some(&(_, share)) => {
+                        halo(r * (1.0 + 3.5 * share), 0.45 * (1.0 - share));
+                        r * (1.0 + 0.8 * (share * std::f32::consts::PI).sin() - 0.6 * (1.0 - share).powi(4))
+                    }
+                    None => r,
+                };
+                dots.push(Shape::Dot { x, y, r, color, alpha, solid });
             }
         }
     }

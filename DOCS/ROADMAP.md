@@ -45,7 +45,7 @@ starting, claim what you take, and don't duplicate.
 | Startup setup | 🚧 to check | kc / main | On the first start: project, agents, style and keys |
 | Paste a folder into the master prompt to set the project | 🚧 to check | kc / main | Asks [Y/n] first |
 | Clickable links in terminals | 🚧 to check | kc / main | Ctrl and a click |
-| Glow and motion | 🚧 | kc / main | The rest of the Septabee look |
+| Glow and motion | 🚧 to check | kc / main | Focus glow that glides, a yellow one that closes in, dots that pop in. Off switches in Settings |
 | More of Claude Customizer's widgets | 🔲 | — | Scenes, companion, notifications, hover help, disk graphs |
 | Laptop to PC over SSH | 🧊 | — | Not tested with `shpool` |
 | Pick the program for roles 1 to 5 | 🧊 | — | Agents 1 to 4 and the master prompt. After AIDE is complete with Claude. Gemini, Codex, Grok Build and open agents, each as stripped down as the Claude one |

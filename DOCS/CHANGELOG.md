@@ -13,6 +13,14 @@
 
 ---
 
+## 2026-12-31 — Glow and motion
+- **What has the keys glows,** and the glow glides to the next agent, prompt or timeline, also to and from full screen.
+- **An agent that needs you gets a yellow glow** that closes in on it once. Lights of agents at work shine.
+- New commits and steps pop in on the timeline with a ring.
+- "Glow" and "Motion" in Settings turn them off (`glow`, `motion`). Terminals never move or change size for it.
+- Going to another agent takes about 26 ms of work in all, 9 ms with both off. At rest it is nothing.
+- Code: new `glow.rs`, `scene::Shape::Halo`, `check.py glow`.
+
 ## 2026-12-31 — Startup setup, setting the project, links
 - **The first start asks what you want:** project, how many agents and which names, style and keys. Nothing runs before Start.
 - **AIDE is in the desktop's menu,** and starts without a project: it asks for one. `aide` outside a project does the same.

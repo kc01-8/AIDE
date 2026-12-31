@@ -27,6 +27,10 @@ pub struct Settings {
     pub system_frame: bool,
     /// Has an icon there, where the app stays when the window closes.
     pub tray: bool,
+    /// Around what has the keys, and what needs the user.
+    pub glow: bool,
+    /// Whether that and new dots on the timeline move.
+    pub motion: bool,
     pub layout: Layout,
     /// How many to open in a project that is new to the app.
     pub agents: usize,
@@ -57,6 +61,8 @@ impl Default for Settings {
             blur: false,
             system_frame: false,
             tray: true,
+            glow: true,
+            motion: true,
             layout: Default::default(),
             agents: 4,
             team: "default".into(),

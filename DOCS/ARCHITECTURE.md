@@ -55,6 +55,11 @@ Rules for everything built here:
   exception is Ctrl+~, because desktops keep Alt+~. Users can choose others in the settings, always with Alt, Ctrl or Super. Ask
   `keys::now()`; never write a key into code or a message.
 - **Colours come from `style::now()`,** never from constants. A style is only a file, so code must work with any of them.
+- **Glow is eight small pictures around a place** (`glow.rs`), made once for each look and kept. A new `Handle` for the same look would repaint them
+  every frame. While one glides they are made again for each frame, which is cheap because the middle is left out.
+- **Only outlines move, never what is in them.** A terminal that changes size makes its program draw everything again.
+- **Everything new glides or pops by comparing with what was there before** (`Rings::aim`, `State.known` in the timeline). A change of the window's
+  size, or many new commits at once, is shown at once.
 - **The first start is a start page with more on it** (`App.setup`): no settings file was there. The project found in the current folder is
   held back as the first choice, so that nothing runs yet. Check scripts write a settings file first to get past it.
 - **A paste in the master prompt is a change of more than one letter** (`workspace::added`). Only then is the line looked up as a folder.

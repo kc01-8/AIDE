@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|spaces|tray|setup|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|spaces|tray|setup|glow|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
@@ -17,7 +17,7 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82", "tray": ":81", "setup": ":80"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
 SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "spaces") else "1200x760"
 if WHAT == "settings":
@@ -1013,11 +1013,11 @@ try:
         scroll(40)
         # The list of fonts takes one line or two, depending on the system.
         for lower in (0, 37):
-            click(335, 449 + lower)
+            click(335, 381 + lower)
             time.sleep(0.6)
             if settings().get("text") == 14:
                 break
-        click(224, 489 + lower)
+        click(224, 421 + lower)
         time.sleep(0.6)
         expect("a font and a text size", settings().get("font") and settings().get("text") == 14)
         shot("settings-end")
@@ -1241,6 +1241,58 @@ try:
         expect("the x closes it", app.poll() is not None)
         app = start("--agents", "2")
         time.sleep(1)
+    elif WHAT == "glow":
+        def cpu():
+            with open(f"/proc/{app.pid}/stat") as f:
+                parts = f.read().rsplit(")", 1)[1].split()
+            return (int(parts[11]) + int(parts[12])) / os.sysconf("SC_CLK_TCK") * 1000
+
+        def status(agent, word):
+            session = f"{os.listdir(f'{home}/data/aide/worktrees')[0]}-{agent}"
+            with open(f"{home}/run/aide/{session}.status", "w") as f:
+                f.write(word + "\n")
+
+        def cost(times, *keys):
+            at = cpu()
+            for _ in range(times):
+                for k in keys:
+                    key(k)
+                    time.sleep(0.35)
+            return (cpu() - at) / times / len(keys)
+
+        def run(name, *options):
+            global app
+            app = start("--agents", "4", *options)
+            time.sleep(2)
+            shot(f"glow-{name}")
+            print(f"     {cost(10, 'Alt_L+2', 'Alt_L+1'):.1f} ms of work for going to another agent, {name}")
+            print(f"     {cost(5, 'Alt_L+Up', 'Escape'):.1f} ms for going to the prompt and back, {name}")
+            time.sleep(1)
+            at = cpu()
+            time.sleep(3)
+            used = (cpu() - at) / 30
+            expect(f"nothing is drawn at rest, {name} ({used:.1f}%)", used < 0.5)
+
+        with open(f"{home}/off.toml", "w") as f:
+            f.write("glow = false\nmotion = false\n")
+        run("off", "--settings", f"{home}/off.toml")
+        app.terminate()
+        app.wait()
+        run("on")
+        status("delta", "working")
+        status("charlie", "waiting")
+        time.sleep(1.5)
+        shot("glow-waiting")  # Charlie in yellow, Delta's light shining.
+        with open(copy("alpha") + "/a.txt", "w") as f:
+            f.write("a")
+        subprocess.run(["git", "-C", copy("alpha"), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", copy("alpha"), "commit", "-q", "-m", "A new dot"], env=env, check=True)
+        for n in range(8):
+            subprocess.run(["import", "-window", "root", f"target/check-glow-pop{n}.png"], env=env)
+            time.sleep(0.05)
+        key("Alt_L+Up")
+        subprocess.run(["import", "-window", "root", "target/check-glow-glide.png"], env=env)
+        shot("glow-prompt")
     elif WHAT == "setup":
         from hidden_screen import windows
 

@@ -55,6 +55,10 @@ Started from the desktop's menu, or outside a project, it asks which project to 
 Paste its folder into the master prompt, as a path or copied from a file manager. AIDE asks `Set project to NAME? [Y/n]`: Enter or y goes there,
 n leaves the text alone. Agents of the project before keep running, and are there when you come back.
 
+### Glow
+The part of the window that takes your keys glows. A yellow glow is an agent that needs you. In Settings, under Window, you can turn off the glow or
+only its motion.
+
 ### Links
 Hold Ctrl and click a web link in a terminal to open it in your browser.
 

@@ -1,16 +1,18 @@
 //! The window's contents: backgrounds, frames, and widgets at given places. It also decides who
 //! gets each key: only the part of the window that has the focus.
 
+use crate::glow::{self, Ring, Rings};
 use crate::places::Places;
+use crate::ui;
 use iced::advanced::image::{FilterMethod, Handle, Image, Renderer as _};
 use iced::advanced::renderer::Quad;
-use iced::advanced::widget::{Operation, Tree, Widget};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
 use iced::keyboard::{
     self, Modifiers,
     key::{Code, Physical},
 };
 use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, layout, mouse, overlay, renderer};
-use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector};
+use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spot {
@@ -44,6 +46,9 @@ pub struct Screen<'a, M> {
     /// From the back to the front.
     pub backdrops: [Vec<(Rectangle, Handle)>; 3],
     pub frames: Vec<Frame>,
+    pub rings: Vec<Ring>,
+    /// 0 or 1.
+    pub workspace: usize,
     /// Those of `Places::fixed`, then the corners.
     pub children: Vec<Element<'a, M>>,
     /// Keys the app takes before anyone else sees them.
@@ -91,12 +96,22 @@ impl<M> Screen<'_, M> {
 }
 
 impl<M> Widget<M, Theme, Renderer> for Screen<'_, M> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Rings>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Rings::default())
+    }
+
     fn children(&self) -> Vec<Tree> {
         self.children.iter().map(Tree::new).collect()
     }
 
     fn diff(&mut self, tree: &mut Tree) {
         tree.diff_children(&mut self.children);
+        let window = Size::new(self.places.bar.width, self.places.timeline.y + self.places.timeline.height);
+        tree.state.downcast_mut::<Rings>().aim(&self.rings, window, self.workspace);
     }
 
     fn size(&self) -> Size<Length> {
@@ -136,6 +151,11 @@ impl<M> Widget<M, Theme, Renderer> for Screen<'_, M> {
     ) {
         let overlay = self.overlay.is_some();
         match event {
+            Event::Window(window::Event::RedrawRequested(now)) => {
+                if tree.state.downcast_mut::<Rings>().step(*now) {
+                    shell.request_redraw_at(*now + glow::FRAME);
+                }
+            }
             Event::Keyboard(keyboard::Event::KeyPressed { physical_key, modifiers, repeat, .. }) => {
                 if overlay && *physical_key == Physical::Code(Code::Escape) && modifiers.is_empty() {
                     // Not for the agent, which would stop working.
@@ -249,6 +269,7 @@ impl<M> Widget<M, Theme, Renderer> for Screen<'_, M> {
                 }
             }
         });
+        r.with_layer(bounds, |r| tree.state.downcast_ref::<Rings>().draw(r, self.dpi, ui::ROUND, bounds));
         if let Some(picture) = &self.overlay {
             r.with_layer(bounds, |r| place_picture(r, picture, bounds, self.dpi, bounds));
         }

@@ -26,6 +26,11 @@ style = "aide"
 # Use your desktop's title bar and edges. Shows the next time AIDE opens.
 #: system_frame = true
 
+# The glow around what has the keys and around an agent that needs you, and whether
+# it glides from one to the next. New dots on the timeline pop in too.
+#: glow = false
+#: motion = false
+
 # How many agents to open in a new project, 1 to 4.
 #: agents = 4
 

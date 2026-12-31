@@ -130,11 +130,11 @@ fn inside(c: Rgb) -> Rgb {
     style::mix(style::mix(now.ground, now.ink, 0.03), c, 0.22)
 }
 
-pub fn on_canvas(frame: &mut canvas::Frame, h: &History, states: [State; 4], view: Area) {
+pub fn on_canvas(frame: &mut canvas::Frame, h: &History, states: [State; 4], view: Area, new: &[(usize, f32)]) {
     let dpi = view.dpi as f32;
     frame.scale(1.0 / dpi);
     let color = |[r, g, b]: Rgb, a: f32| iced::Color::from_rgba8(r, g, b, a);
-    for shape in shapes(h, states, view) {
+    for shape in shapes(h, states, view, new) {
         match shape {
             Shape::Level { x0, x1, y, width, color: c, alpha } => {
                 let size = iced::Size::new((x1 - x0).max(0.0), width);
@@ -153,6 +153,9 @@ pub fn on_canvas(frame: &mut canvas::Frame, h: &History, states: [State; 4], vie
                 });
                 let stroke = canvas::Stroke::default().with_width(width);
                 frame.stroke(&path, stroke.with_color(color(c, alpha)));
+            }
+            Shape::Halo { x, y, r, color: c, alpha } => {
+                frame.fill(&canvas::Path::circle([x, y].into(), r), color(c, alpha));
             }
             Shape::Dot { x, y, r, color: c, alpha, solid } => {
                 let path = canvas::Path::circle([x, y].into(), r);
