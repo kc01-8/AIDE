@@ -55,6 +55,11 @@ Rules for everything built here:
   exception is Ctrl+~, because desktops keep Alt+~. Users can choose others in the settings, always with Alt, Ctrl or Super. Ask
   `keys::now()`; never write a key into code or a message.
 - **Colours come from `style::now()`,** never from constants. A style is only a file, so code must work with any of them.
+- **The first start is a start page with more on it** (`App.setup`): no settings file was there. The project found in the current folder is
+  held back as the first choice, so that nothing runs yet. Check scripts write a settings file first to get past it.
+- **A paste in the master prompt is a change of more than one letter** (`workspace::added`). Only then is the line looked up as a folder.
+- **Links are only opened if they are `http` or `https`** (`links.rs`), because any program can mark any address as one. Claude Code marks its own
+  because `FORCE_HYPERLINK` is in the settings it is started with, so one broken over two lines opens whole.
 - **AIDE can be without a window.** `App.window` is None in the tray, and nothing is painted then. `close_window` and `show_window` are the only
   places that close and open it. On Wayland a window cannot raise itself, so `show_window` replaces one that is behind others.
 - **The tray decides whether closing may hide the window** (`App.in_tray`): if the desktop's tray goes away, the window comes back.

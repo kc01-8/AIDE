@@ -26,6 +26,9 @@ style = "aide"
 # Use your desktop's title bar and edges. Shows the next time AIDE opens.
 #: system_frame = true
 
+# How many agents to open in a new project, 1 to 4.
+#: agents = 4
+
 # Without an icon in the tray, closing the window ends AIDE. Agents keep running either way.
 #: tray = false
 

@@ -13,6 +13,15 @@
 
 ---
 
+## 2026-12-31 — Startup setup, setting the project, links
+- **The first start asks what you want:** project, how many agents and which names, style and keys. Nothing runs before Start.
+- **AIDE is in the desktop's menu,** and starts without a project: it asks for one. `aide` outside a project does the same.
+- **Paste a folder into the master prompt** and it asks `Set project to NAME? [Y/n]`. Enter or y goes there, n leaves the text.
+- "In a new project" in Settings (`agents = 4`) sets how many agents one starts with.
+- **Ctrl and a click open a link in a terminal,** underlined while Ctrl is held. Only `http` and `https`.
+- Fixed: news after a change of workspace could go to the one that was left.
+- Code: `terminal/src/links.rs`, `App::setup_page`, `App::open_project`, `workspace::folder`, `check.py setup`.
+
 ## 2026-12-31 — Tray
 - **Closing the window puts AIDE in the tray,** and agents keep working. Click the icon to bring the window back or put it away. Its menu goes
   to an agent, stops all, or quits. The icon gets a yellow light when an agent needs you.

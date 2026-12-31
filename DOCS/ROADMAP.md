@@ -42,8 +42,9 @@ starting, claim what you take, and don't duplicate.
 | Test results beside Accept | 🚧 to check | kc / main |  |
 | Two workspaces | 🚧 to check | kc / main | Load when used, unload if left without an agent |
 | Tray | 🚧 to check | kc / main | Closing the window sends it to the tray |
-| Startup setup | 🚧 | kc / main | On the first start: how many agents, their names, style and keys |
-| Clickable links in terminals | 🚧 | kc / main |  |
+| Startup setup | 🚧 to check | kc / main | On the first start: project, agents, style and keys |
+| Paste a folder into the master prompt to set the project | 🚧 to check | kc / main | Asks [Y/n] first |
+| Clickable links in terminals | 🚧 to check | kc / main | Ctrl and a click |
 | Glow and motion | 🚧 | kc / main | The rest of the Septabee look |
 | More of Claude Customizer's widgets | 🔲 | — | Scenes, companion, notifications, hover help, disk graphs |
 | Laptop to PC over SSH | 🧊 | — | Not tested with `shpool` |

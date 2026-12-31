@@ -87,6 +87,11 @@ def key(combo):
     sync(0.03)
 
 
+def hold(name, down):
+    T.XTestFakeKeyEvent(d, X.XKeysymToKeycode(d, X.XStringToKeysym(name.encode())), down, 0)
+    sync(0.05)
+
+
 def write(text):
     for c in text:
         key({" ": "space", "-": "minus", ".": "period", "/": "slash", "=": "equal", ">": "Shift_L+greater", "$": "Shift_L+dollar", ":": "Shift_L+colon",

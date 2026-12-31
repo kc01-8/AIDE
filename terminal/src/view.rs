@@ -2,6 +2,7 @@
 
 use crate::colors;
 use crate::keys;
+use crate::links::{self, Link};
 use crate::measure::Stats;
 use crate::paint::{Look, Painter, Piece};
 use crate::session::{Grid, Session};
@@ -63,6 +64,8 @@ struct State {
     cursor: Cell<(usize, usize)>,
     /// The row that `close_gap` moved to the top.
     gap: Cell<Option<usize>>,
+    /// The link under the mouse, while Ctrl is held.
+    link: Option<Link>,
 }
 
 /// Blanks the rows with Claude Code's drawing and version, wherever they have been scrolled to.
@@ -142,6 +145,19 @@ impl<M: Clone> Terminal<'_, M> {
         ((((x as usize).min(size.columns - 1)), y.min(size.lines - 1)), side)
     }
 
+    /// Looks whether the mouse is on a link that a click would open.
+    fn find_link(&self, s: &mut State, bounds: Rectangle, cursor: mouse::Cursor) -> bool {
+        let over = cursor.position_over(bounds).filter(|_| s.mods.control() && s.focused);
+        let link = over.and_then(|p| {
+            let (at, _) = self.locate(s, bounds, p);
+            let term = self.session.term.lock();
+            links::at(&term, Spot::new(Line(at.1 as i32 - term.grid().display_offset() as i32), Column(at.0)))
+        });
+        let changed = s.link != link;
+        s.link = link;
+        changed
+    }
+
     fn mode(&self) -> TermMode {
         *self.session.term.lock().mode()
     }
@@ -208,6 +224,10 @@ impl<M: Clone> Terminal<'_, M> {
                 cursor: None,
                 marks: cell.zerowidth().unwrap_or_default().to_vec(),
             };
+            if s.link.as_ref().is_some_and(|l| l.contains(cell.point)) {
+                look.under = Some(fg);
+                look.flags |= Flags::UNDERLINE;
+            }
             if cell.point == cursor.point && cursor.shape != CursorShape::Hidden {
                 look.cursor = Some(if focused { cursor.shape } else { CursorShape::HollowBlock });
                 if look.cursor == Some(CursorShape::Block) {
@@ -319,6 +339,7 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Terminal<'_, M> {
             picture: Cell::new(0),
             cursor: Cell::new((0, 0)),
             gap: Cell::new(None),
+            link: None,
         })
     }
 
@@ -364,6 +385,19 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Terminal<'_, M> {
             }
             shell.request_redraw();
         }
+        // What is under the mouse also changes when the program writes.
+        let look = match event {
+            Event::Keyboard(keyboard::Event::ModifiersChanged(mods)) => {
+                s.mods = *mods;
+                true
+            }
+            Event::Mouse(_) => s.mods.control() || s.link.is_some(),
+            Event::Window(window::Event::RedrawRequested(_) | window::Event::Unfocused) => s.link.is_some(),
+            _ => false,
+        };
+        if look && self.find_link(s, bounds, cursor) {
+            shell.request_redraw();
+        }
         match event {
             Event::Window(window::Event::RedrawRequested(_)) => {
                 if focused {
@@ -377,7 +411,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Terminal<'_, M> {
                     });
                 }
             }
-            Event::Keyboard(keyboard::Event::ModifiersChanged(mods)) => s.mods = *mods,
             Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, text, modifiers, .. }) => {
                 s.mods = *modifiers;
                 if self.active
@@ -464,13 +497,15 @@ impl<M: Clone> Widget<M, Theme, Renderer> for Terminal<'_, M> {
 
     fn mouse_interaction(
         &self,
-        _: &Tree,
+        tree: &Tree,
         layout: Layout<'_>,
         cursor: mouse::Cursor,
         _: &Rectangle,
         _: &Renderer,
     ) -> mouse::Interaction {
-        if cursor.is_over(layout.bounds()) {
+        if tree.state.downcast_ref::<State>().link.is_some() {
+            mouse::Interaction::Pointer
+        } else if cursor.is_over(layout.bounds()) {
             mouse::Interaction::Text
         } else {
             mouse::Interaction::None
@@ -505,6 +540,10 @@ impl<M: Clone> Terminal<'_, M> {
                 shell.capture_event();
                 if let Some(message) = &self.on_press {
                     shell.publish(message.clone());
+                }
+                if *button == mouse::Button::Left && let Some(link) = &s.link {
+                    links::open(link.url.clone());
+                    return;
                 }
                 if theirs {
                     if let Some(n) = number(button) {

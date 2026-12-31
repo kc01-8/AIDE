@@ -6,4 +6,3 @@ Exec=aide %f
 Icon=aide
 StartupWMClass=aide
 Categories=Development;
-NoDisplay=true

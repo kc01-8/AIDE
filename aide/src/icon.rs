@@ -29,10 +29,9 @@ pub fn install() -> Result<Vec<PathBuf>, String> {
         '"' | '`' | '$' | '\\' => vec!['\\', c],
         c => vec![c],
     }).collect();
-    // Not in the menu: the app needs to be told which project to open.
     let entry = format!(
         "[Desktop Entry]\nType=Application\nName=AIDE\nComment=Direct up to four Claude Code agents\n\
-         Exec=\"{program}\" %f\nIcon={APP}\nStartupWMClass={APP}\nCategories=Development;\nNoDisplay=true\n"
+         Exec=\"{program}\" %f\nIcon={APP}\nStartupWMClass={APP}\nCategories=Development;\n"
     );
     let files = [
         (data.join(format!("icons/hicolor/scalable/apps/{APP}.svg")), DRAWING.as_bytes()),

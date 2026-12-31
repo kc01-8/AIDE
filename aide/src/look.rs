@@ -28,6 +28,8 @@ pub struct Settings {
     /// Has an icon there, where the app stays when the window closes.
     pub tray: bool,
     pub layout: Layout,
+    /// How many to open in a project that is new to the app.
+    pub agents: usize,
     /// The agent style. Names and colours below go before those in it.
     pub team: String,
     pub names: Names,
@@ -56,6 +58,7 @@ impl Default for Settings {
             system_frame: false,
             tray: true,
             layout: Default::default(),
+            agents: 4,
             team: "default".into(),
             names: Default::default(),
             colors: Default::default(),

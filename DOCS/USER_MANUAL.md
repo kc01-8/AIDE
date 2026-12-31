@@ -47,6 +47,17 @@ Selecting, copying and scrolling work as in Part IV.
 
 `aide --install-icon`, once, gives AIDE its icon in the taskbar.
 
+### The first start
+AIDE asks for a project, how many agents you want and what they are called, a style, and keys. Start opens them. It is all in Settings too.
+Started from the desktop's menu, or outside a project, it asks which project to open.
+
+### Changing the project
+Paste its folder into the master prompt, as a path or copied from a file manager. AIDE asks `Set project to NAME? [Y/n]`: Enter or y goes there,
+n leaves the text alone. Agents of the project before keep running, and are there when you come back.
+
+### Links
+Hold Ctrl and click a web link in a terminal to open it in your browser.
+
 ### Closing the window
 AIDE stays in the tray, and agents go on. Click the icon to show the window or put it away, or right-click it for the agents, Stop all and Quit.
 Quitting leaves agents running too. A yellow light on the icon means an agent needs you. To have the window's x end AIDE instead, turn off

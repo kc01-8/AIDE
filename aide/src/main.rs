@@ -155,6 +155,8 @@ struct App {
     /// Counts openings, so that late news about an ended agent is not taken for the next one's.
     runs: u32,
     spot: Spot,
+    /// The first start, until a project is open.
+    setup: bool,
     plan: Plan,
     extras: Extras,
     specs: Arc<Specs>,
@@ -215,7 +217,11 @@ enum Message {
     Folder(String),
     /// Opens a project from the list there. Without a number, the one that is marked.
     Open(Option<usize>),
+    Mark(usize),
     Chosen(Result<Project, String>, Option<usize>),
+    /// Whether a pasted line names a folder, and its project.
+    Offered(String, Option<Result<Project, String>>),
+    Moving(Result<Project, String>),
     Window(window::Id, window::Event),
     Scale(f32),
     Frame(frame::Act),
@@ -279,7 +285,8 @@ enum Message {
 }
 
 struct Options {
-    folder: PathBuf,
+    /// None for the one it is started in.
+    folder: Option<PathBuf>,
     program: Vec<String>,
     agents: Option<usize>,
     settings: Option<PathBuf>,
@@ -291,7 +298,7 @@ struct Options {
 
 fn options() -> Result<Options, String> {
     let mut o = Options {
-        folder: ".".into(),
+        folder: None,
         program: Vec::new(),
         agents: None,
         settings: None,
@@ -336,7 +343,7 @@ fn options() -> Result<Options, String> {
             }
             "--" => o.program = args.by_ref().collect(),
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}\n\n{USAGE}")),
-            _ => o.folder = arg.into(),
+            _ => o.folder = Some(arg.into()),
         }
     }
     Ok(o)
@@ -395,15 +402,19 @@ fn main() -> iced::Result {
     }
     terminal::prepare();
     let o = options().unwrap_or_else(|e| fail(&e));
-    let project = match &o.bench {
+    let folder = o.folder.clone().unwrap_or(".".into());
+    let mut project = match &o.bench {
         Some(_) => None,
-        None => Some(Project::find(&o.folder).unwrap_or_else(|e| fail(&e))),
+        // Started from a menu, say. It asks for one then.
+        None if o.folder.is_none() => Project::find(&folder).ok(),
+        None => Some(Project::find(&folder).unwrap_or_else(|e| fail(&e))),
     };
     // Measuring shows a history too, if there is one.
     let history = o.bench.as_ref().and_then(|_| {
-        let project = Project::find(&o.folder).ok()?;
+        let project = Project::find(&folder).ok()?;
         history::load(&project, [true; 4]).ok().map(Arc::new)
     });
+    let new = o.settings.is_none() && settings_path().is_ok_and(|f| !f.exists());
     let file = o.settings.map_or_else(settings_file, Ok).unwrap_or_else(|e| fail(&e));
     let loaded = Loaded::from(&file);
     let settings = loaded.settings.clone().unwrap_or_default();
@@ -417,6 +428,15 @@ fn main() -> iced::Result {
 
     let own_frame = !settings.system_frame;
     let mut here = Space::new(0, 0);
+    let setup = new && o.agents.is_none() && o.bench.is_none();
+    if setup || project.is_none() {
+        here.start.recent = workspace::recent(0);
+    }
+    if setup && let Some(project) = project.take() {
+        here.start.recent.retain(|p| p != project.root());
+        here.start.recent.insert(0, project.root().to_owned());
+    }
+    let asks = project.is_none() && o.bench.is_none();
     (here.project, here.commits, here.history) = (project, history.clone(), history);
     let mut app = App {
         here,
@@ -425,7 +445,8 @@ fn main() -> iced::Result {
         behind: false,
         program: o.program,
         runs: 0,
-        spot: Spot::Agent,
+        spot: if asks { Spot::Start } else { Spot::Agent },
+        setup,
         plan: Plan::default(),
         extras: Extras::default(),
         specs: Arc::default(),
@@ -602,7 +623,7 @@ impl Message {
         use Message::*;
         match self {
             Found(..) | Ready(..) | Terminal(..) | Accepted(..) | Discarded(..) | Changes(..) | Deliver(..) | States(..) | Usage(..)
-            | Board(..) | Steps(..) | Counted(..) | Moved | History(..) | Look(..) | Work(..) | Chosen(..) => In(serial, Box::new(self)),
+            | Board(..) | Steps(..) | Counted(..) | Moved | History(..) | Look(..) | Work(..) | Chosen(..) | Offered(..) | Moving(..) => In(serial, Box::new(self)),
             other => other,
         }
     }
@@ -783,24 +804,24 @@ impl App {
         }
         let mut tasks = Vec::new();
         if self.here.project.is_some() {
-            tasks.push(self.enter(agents, 4, None));
-            if self.program.is_empty() {
-                tasks.push(away(Plan::ask, Message::Plan));
-            }
-            let remembered = || {
-                let text = view_file().and_then(|f| std::fs::read_to_string(f).map_err(|e| e.to_string()));
-                let text = text.unwrap_or_default();
-                let mut words = text.split_whitespace();
-                let extras = Extras { panel: words.next() != Some("-"), ..Extras::default() };
-                let mut names = words.map(|w| Some(w.to_owned()).filter(|w| w != "-"));
-                let picks: [Option<String>; 9] = std::array::from_fn(|_| names.next().flatten());
-                (extras, picks)
-            };
-            let (tx, rx) = iced::futures::channel::mpsc::unbounded();
-            self.master = master::installed().then(|| master::start(move |news| drop(tx.unbounded_send(Message::Master(news)))));
-            tasks.push(Task::run(rx, |m| m));
-            tasks.push(away(remembered, |(extras, picks)| Message::Remembered(extras, picks)));
+            tasks.push(self.enter(agents, self.agents_at_first(), None));
         }
+        if self.program.is_empty() {
+            tasks.push(away(Plan::ask, Message::Plan));
+        }
+        let remembered = || {
+            let text = view_file().and_then(|f| std::fs::read_to_string(f).map_err(|e| e.to_string()));
+            let text = text.unwrap_or_default();
+            let mut words = text.split_whitespace();
+            let extras = Extras { panel: words.next() != Some("-"), ..Extras::default() };
+            let mut names = words.map(|w| Some(w.to_owned()).filter(|w| w != "-"));
+            let picks: [Option<String>; 9] = std::array::from_fn(|_| names.next().flatten());
+            (extras, picks)
+        };
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        self.master = master::installed().then(|| master::start(move |news| drop(tx.unbounded_send(Message::Master(news)))));
+        tasks.push(Task::run(rx, |m| m));
+        tasks.push(away(remembered, |(extras, picks)| Message::Remembered(extras, picks)));
         // Watches the settings, and writes what is changed on their page.
         let file = self.settings_file.clone();
         let (tx, rx) = iced::futures::channel::mpsc::unbounded();
@@ -925,6 +946,11 @@ impl App {
         places::arrange(self.size, open, self.here.full.then_some(self.here.focus), extras)
     }
 
+    /// How many agents a new project starts with.
+    fn agents_at_first(&self) -> usize {
+        self.settings.agents.clamp(1, 4)
+    }
+
     /// Whether this workspace has no project yet.
     fn asks_project(&self) -> bool {
         self.here.project.is_none() && self.bench.is_none()
@@ -959,17 +985,18 @@ impl App {
             Message::In(serial, message) => (serial, *message),
             message => (self.here.serial, message),
         };
-        let task = if serial == self.here.serial {
-            self.handle(message)
+        // What was done can have put another workspace in its place.
+        let (task, serial) = if serial == self.here.serial {
+            (self.handle(message), self.here.serial)
         } else if let Some(mut other) = self.other.take_if(|o| o.serial == serial) {
             std::mem::swap(&mut self.here, &mut other);
             self.behind = true;
-            let task = self.handle(message);
+            let done = (self.handle(message), self.here.serial);
             self.behind = false;
             std::mem::swap(&mut self.here, &mut other);
             // Its last agent may just have ended.
             self.other = Some(other).filter(|o| o.place == 0 || !o.is_unused());
-            task
+            done
         } else {
             // It is not there any more.
             return Task::none();
@@ -986,14 +1013,18 @@ impl App {
             Message::Folder(typed) => {
                 self.here.start = workspace::Start { typed, at: 0, wrong: None, ..std::mem::take(&mut self.here.start) };
             }
+            Message::Mark(at) => self.here.start.at = at,
             Message::Open(at) => return self.choose_project(at.unwrap_or(self.here.start.at), None),
-            Message::Chosen(Ok(project), agent) if self.here.project.is_none() => {
-                self.here.project = Some(project);
-                self.here.focus = agent.unwrap_or(0);
-                let enter = self.enter(None, usize::from(agent.is_none()), agent);
-                return Task::batch([enter, self.go(Spot::Agent), self.paint()]);
-            }
+            Message::Chosen(Ok(project), agent) if self.here.project.is_none() => return self.open_project(project, agent),
             Message::Chosen(Ok(_), _) => {}
+            Message::Offered(line, Some(found)) if self.here.prompt == line => {
+                let same = |p: &Project| self.here.project.as_ref().is_some_and(|here| here.root() == p.root());
+                let found = found.and_then(|p| if same(&p) { Err(format!("{} is open here already", p.name)) } else { Ok(p) });
+                self.here.offer = Some((line, found));
+            }
+            Message::Offered(..) => {}
+            Message::Moving(Ok(project)) => return self.open_project(project, None),
+            Message::Moving(Err(why)) => self.here.notice = Some(why),
             Message::Chosen(Err(why), _) => self.here.start.wrong = Some(why),
             // One that was closed can still have news.
             Message::Window(id, _) if self.window != Some(id) => return Task::none(),
@@ -1017,7 +1048,15 @@ impl App {
                     _ => {}
                 }
             }
-            Message::Scale(dpi) => self.dpi = Some(dpi),
+            Message::Scale(dpi) => {
+                self.dpi = Some(dpi);
+                // A new window has no cursor yet.
+                return match self.spot {
+                    Spot::Start => operation::focus(workspace::FOLDER),
+                    Spot::Prompt => operation::focus(PROMPT),
+                    _ => Task::none(),
+                };
+            }
             Message::Maximized(yes) => self.maximized = yes,
             Message::Frame(act) => {
                 let Some(id) = self.window else { return Task::none() };
@@ -1372,7 +1411,7 @@ impl App {
             let agent = match act {
                 Act::Agent(i) => Some(i),
                 Act::More => Some(0),
-                Act::Workspace(_) | Act::Keys | Act::StopAll => None,
+                Act::Workspace(_) | Act::Keys | Act::StopAll | Act::Prompt => None,
                 _ => return Task::none(),
             };
             if agent.is_some() {
@@ -1593,6 +1632,25 @@ impl App {
     }
 
     fn type_in(&mut self, line: String) -> Task<Message> {
+        if let Some((folder, found)) = &self.here.offer {
+            // The answer to the question about it.
+            match line.strip_prefix(folder.as_str()) {
+                Some("y" | "Y") if found.is_ok() => return self.take_offer(),
+                Some("n" | "N") if found.is_ok() => {
+                    let folder = folder.clone();
+                    self.here.offer = None;
+                    return Task::batch([self.take_line(folder), operation::move_cursor_to_end(PROMPT)]);
+                }
+                _ => self.here.offer = None,
+            }
+        }
+        // More than a key adds, so it was pasted.
+        let pasted = workspace::added(&self.here.prompt, &line) > 1;
+        let look = if pasted { self.look_for_folder(line.clone()) } else { Task::none() };
+        Task::batch([look, self.take_line(line)])
+    }
+
+    fn take_line(&mut self, line: String) -> Task<Message> {
         self.here.prompt = line;
         self.here.notice = None;
         if self.here.prompt.trim().is_empty() {
@@ -1620,6 +1678,16 @@ impl App {
     }
 
     fn submit(&mut self) -> Task<Message> {
+        match &self.here.offer {
+            Some((_, Ok(_))) => return self.take_offer(),
+            // It says why not. A folder alone is nothing to tell an agent.
+            Some(_) => return Task::none(),
+            None => {}
+        }
+        if self.asks_project() {
+            self.here.notice = Some("Open a project first".into());
+            return Task::none();
+        }
         let line = self.here.prompt.trim().to_owned();
         let order = self.order();
         if order.is_none() && order::read(&line, &self.aimed()).is_none() {
@@ -1782,7 +1850,7 @@ impl App {
         let spot = match self.extras.page {
             Some(Page::Settings) if spot == Spot::Graphs => Spot::Settings,
             // Nothing else has anything in it yet.
-            _ if self.asks_project() && !matches!(spot, Spot::Settings | Spot::Capture) => Spot::Start,
+            _ if self.asks_project() && !matches!(spot, Spot::Settings | Spot::Capture | Spot::Prompt) => Spot::Start,
             _ => spot,
         };
         let before = std::mem::replace(&mut self.spot, spot);
@@ -2232,6 +2300,7 @@ impl App {
         let page = match self.extras.page {
             Some(Page::Graphs) => self.graphs_page(dpi),
             Some(Page::Settings) => self.settings_page(),
+            _ if self.asks_project() && self.setup => self.setup_page(),
             _ if self.asks_project() => self.start_page(),
             _ => space().into(),
         };
@@ -2361,7 +2430,7 @@ impl App {
         let suggestion = self.suggestion().map(|(_, words)| words).unwrap_or_default();
         let input = text_input(&suggestion, &self.here.prompt)
             .id(PROMPT)
-            .on_input_maybe((!self.asks_project()).then_some(Message::Prompt))
+            .on_input(Message::Prompt)
             .on_submit(Message::Submit)
             .size(14)
             .padding(0)
@@ -2375,7 +2444,14 @@ impl App {
             });
         let mut line = row![text(">").size(16).color(style::accent()), input].spacing(10).align_y(MIDDLE);
         let waiting = (0..4).find(|&i| self.is_open(i) && self.here.states[i] == State::Waiting);
-        if let Some(order) = self.order() {
+        if let Some((_, Err(why))) = &self.here.offer {
+            line = line.push(text(why.as_str()).size(12).color(style::ink()).wrapping(text::Wrapping::None));
+        } else if let Some((_, Ok(project))) = &self.here.offer {
+            let busy: Vec<_> = (0..4).filter(|&i| self.is_open(i) && self.here.states[i].busy()).map(agent::name).collect();
+            let going = if busy.is_empty() { String::new() } else { format!(" Still working here: {}.", busy.join(", ")) };
+            let question = format!("Set project to {}?{going} [Y/n]", project.name);
+            line = line.push(text(question).size(12).color(style::attention()).wrapping(text::Wrapping::None));
+        } else if let Some(order) = self.order().filter(|_| !self.asks_project()) {
             let mut what: String = order.verb().chars().take(60).collect();
             if what.len() < order.verb().len() {
                 what.push('…');

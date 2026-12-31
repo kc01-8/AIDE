@@ -4,6 +4,7 @@ mod boxes;
 pub mod colors;
 pub mod keep;
 mod keys;
+mod links;
 pub mod measure;
 mod paint;
 pub mod session;

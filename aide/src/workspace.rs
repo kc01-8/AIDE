@@ -65,6 +65,9 @@ pub struct Space {
     /// Was sent something from the prompt, so it is not a fresh agent any more.
     pub told: [bool; 4],
     pub notice: Option<String>,
+    /// The project whose folder was pasted, after that line. The user is asked whether to go there. Or
+    /// why that cannot be.
+    pub offer: Option<(String, Result<Project, String>)>,
     /// Has the claims compared with the Git server now rather than later.
     pub sync: Option<std::sync::mpsc::Sender<()>>,
     pub start: Start,
@@ -116,6 +119,7 @@ impl Space {
             finished: [0; 4],
             told: [false; 4],
             notice: None,
+            offer: None,
             sync: None,
             start: Start::default(),
         }
@@ -168,6 +172,38 @@ pub fn recent(place: usize) -> Vec<PathBuf> {
     all
 }
 
+/// The folder that a pasted line names: as a path, in quotes, or the way file managers copy it.
+pub fn folder(line: &str) -> Option<PathBuf> {
+    let line = line.trim().trim_matches(['"', '\'']);
+    let path = match (line.strip_prefix("file://"), line.strip_prefix('~')) {
+        (Some(address), _) => PathBuf::from(decoded(address)),
+        (_, Some(rest)) if rest.is_empty() || rest.starts_with('/') => std::env::home_dir()?.join(rest.trim_start_matches('/')),
+        _ => PathBuf::from(line),
+    };
+    (path.is_absolute() && path.is_dir()).then_some(path)
+}
+
+/// How many letters one change put into a line.
+pub fn added(before: &str, now: &str) -> usize {
+    let same = before.chars().zip(now.chars()).take_while(|(a, b)| a == b).count();
+    let rest = |line: &str| line.chars().rev().take(line.chars().count() - same).collect::<Vec<_>>();
+    let (before, now) = (rest(before), rest(now));
+    now.len() - before.iter().zip(&now).take_while(|(a, b)| a == b).count()
+}
+
+/// Without the %20 and so on of a web address.
+fn decoded(address: &str) -> String {
+    let (mut out, mut rest) = (Vec::new(), address.as_bytes());
+    while let [first, after @ ..] = rest {
+        let code = after.get(..2).filter(|_| *first == b'%').and_then(|c| std::str::from_utf8(c).ok());
+        match code.and_then(|c| u8::from_str_radix(c, 16).ok()) {
+            Some(byte) => (out.push(byte), rest = &after[2..]).1,
+            None => (out.push(*first), rest = after).1,
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
 /// Puts a project at the top of that list.
 pub fn used(place: usize, root: &Path) -> Result<(), String> {
     let file = list()?;
@@ -180,6 +216,11 @@ pub fn used(place: usize, root: &Path) -> Result<(), String> {
 impl App {
     /// Asks which project this workspace is for.
     pub(super) fn start_page(&self) -> Element<'_, Message> {
+        let page = column![text("Open a project").size(16).font(ui::bold()).color(style::ink()), self.project_list()].spacing(12);
+        container(page).center_x(Length::Fill).padding(iced::Padding { top: 70.0, ..Default::default() }).into()
+    }
+
+    pub(super) fn project_list(&self) -> Element<'_, Message> {
         let start = &self.here.start;
         let home = std::env::home_dir().unwrap_or_default();
         let short = |path: &Path| match path.strip_prefix(&home) {
@@ -194,13 +235,13 @@ impl App {
             let on = i == start.at;
             let line = row![words(name), text(folder).size(12).color(style::quiet()).wrapping(text::Wrapping::None)].spacing(12).align_y(MIDDLE);
             let line = container(line).width(400).clip(true);
-            list = list.push(ui::button_in(line, style::accent(), if on { Kind::On } else { Kind::Bare }).on_press(Message::Open(Some(i))));
+            list = list.push(ui::button_in(line, style::accent(), if on { Kind::On } else { Kind::Bare }).on_press(if self.setup { Message::Mark(i) } else { Message::Open(Some(i)) }));
         }
-        let mut page = column![text("Open a project").size(16).font(ui::bold()).color(style::ink()), field, list].spacing(12);
+        let mut page = column![field, list].spacing(12);
         if let Some(why) = &start.wrong {
             page = page.push(text(why).size(12).color(style::attention()));
         }
-        container(page).center_x(Length::Fill).padding(iced::Padding { top: 70.0, ..Default::default() }).into()
+        page.into()
     }
 
     /// Goes to the other workspace, or comes back. One that is left unused is not kept.
@@ -239,15 +280,83 @@ impl App {
     /// Opens the chosen project, with the agents it had last time and also `agent`.
     pub(super) fn choose_project(&mut self, at: usize, agent: Option<usize>) -> iced::Task<Message> {
         let Some(folder) = self.here.start.choices().into_iter().nth(at) else { return iced::Task::none() };
+        let ready = self.ready();
+        crate::away(move || ready(Project::find(&folder)?), move |found| Message::Chosen(found, agent))
+    }
+
+    /// Whether a project can be opened in this workspace, and with which set of agents.
+    fn ready(&self) -> impl FnOnce(Project) -> Result<Project, String> + Send + use<> {
         let other = self.other.as_ref().and_then(|o| o.project.as_ref()).map(|p| p.root().to_owned());
-        let find = move || {
-            let mut project = Project::find(&folder)?;
+        move |mut project| {
             project.second = other.is_some_and(|o| o == project.root());
             match instance::show(&project) {
                 true => Err(format!("{} is open in another window", project.name)),
                 false => Ok(project),
             }
+        }
+    }
+
+    /// Looks whether a line that was pasted is a project's folder.
+    pub(super) fn look_for_folder(&self, line: String) -> iced::Task<Message> {
+        let find = move || {
+            let found = folder(&line).map(|f| Project::find(&f));
+            (line, found)
         };
-        crate::away(find, move |found| Message::Chosen(found, agent))
+        crate::away(find, |(line, found)| Message::Offered(line, found))
+    }
+
+    /// Has this workspace go to the project that was offered. Its agents so far keep running.
+    pub(super) fn take_offer(&mut self) -> iced::Task<Message> {
+        let Some((_, Ok(project))) = self.here.offer.take() else { return iced::Task::none() };
+        self.here.prompt.clear();
+        let ready = self.ready();
+        crate::away(move || ready(project), Message::Moving)
+    }
+
+    /// Opens a project here, in place of the one that was.
+    pub(super) fn open_project(&mut self, project: Project, agent: Option<usize>) -> iced::Task<Message> {
+        self.setup = false;
+        if self.here.project.is_some() {
+            self.serials += 1;
+            self.here = Space::new(self.serials, self.here.place);
+        }
+        self.here.project = Some(project);
+        self.here.focus = agent.unwrap_or(0);
+        self.version += 1;
+        self.sheet = None;
+        let usual = match (agent, self.here.place) {
+            (Some(_), _) => 0,
+            (None, 0) => self.agents_at_first(),
+            (None, _) => 1,
+        };
+        let enter = self.enter(None, usual, agent);
+        iced::Task::batch([enter, self.go(crate::Spot::Agent), self.paint()])
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_what_is_new_counts_as_typed() {
+        for (before, now, count) in [("", "/tmp", 4), ("ab", "abc", 1), ("ac", "abc", 1), ("abc", "ab", 0), ("/a/b", "/c/d", 3), ("aa", "aaa", 1), ("x", "x", 0)] {
+            assert_eq!(added(before, now), count, "{before} {now}");
+        }
+    }
+
+    #[test]
+    fn a_pasted_folder_is_found_in_every_form() {
+        let dir = std::env::temp_dir().join(format!("aide folder {}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.to_str().unwrap();
+        for line in [path.to_owned(), format!("  {path}\n"), format!("'{path}'"), format!("file://{}", path.replace(' ', "%20"))] {
+            assert_eq!(folder(&line).as_deref(), Some(&*dir), "{line}");
+        }
+        for line in ["", "tmp", "run all tests", "/no/such/folder", "~someone", "https://a.b/c"] {
+            assert_eq!(folder(line), None, "{line}");
+        }
+        std::fs::remove_dir(&dir).unwrap();
+        assert_eq!(decoded("/a%2Fb%zz%"), "/a/b%zz%");
     }
 }

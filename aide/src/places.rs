@@ -113,7 +113,8 @@ pub fn arrange(size: Size, open: [bool; 4], full: Option<usize>, extras: Extras)
     let prompt = Rectangle::new(Point::new(GAP, bar.height), Size::new(inner, PROMPT));
     // A small window keeps its agents and gives up the timeline.
     let below = (size.height - TIMELINE - GAP).max(0.0);
-    let small = size.height < 2.0 * TIMELINE + BAR + PROMPT;
+    // Before there is a project it would be empty.
+    let small = size.height < 2.0 * TIMELINE + BAR + PROMPT || extras.page == Some(Page::Start);
     let timeline = match small {
         true => Rectangle::default(),
         false => Rectangle::new(Point::new(GAP, below), Size::new(inner, TIMELINE)),

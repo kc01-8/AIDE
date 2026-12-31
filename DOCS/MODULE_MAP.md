@@ -132,6 +132,7 @@
 
 ### src/workspace.rs — `Space`, everything that belongs to one workspace. `NAMES`, `recent(place)`, `used(place, root)`
 `App::visit(place)` switches, and drops an unused one. `App::start_page()` asks for a project (`Start`), `App::choose_project(at, agent)` opens it.
+`folder(line)` is the folder a pasted line names, `added(before, now)` how much was typed. `App::open_project` puts a project in the place of the one on show.
 
 ### src/merge.rs — merges documents line by line, as Git's merge driver: `files(base, ours, theirs) -> bool`, `FLAG`
 
@@ -182,6 +183,7 @@
 - `.send(bytes)`, `.paste(text)`, `.letters()` (the screen without spaces), `.resize(Grid)`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
 - `Proxy` — event listener that limits wake-ups. `Grid { columns, lines, cell }`.
 
+### src/links.rs — `at(term, point)` is the web link there, `open(url)` shows it in the browser
 ### src/view.rs — the Iced widget
 - `Terminal { session, stats, font, size, dpi, plain, active, on_press, reserved }` — drawing, keys, input methods, selection,
   mouse, wheel. Only the `active` one takes keys. `plain` hides Claude Code's logo

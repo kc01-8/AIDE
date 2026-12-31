@@ -226,7 +226,42 @@ impl App {
             pick("Portrait first", 3, "three", Shape::Portrait),
             pick("Landscape on bottom", 3, "three", Shape::Landscape),
         ];
-        column![line("Two agents", LABEL, two.spacing(6)), line("Three agents", LABEL, three.spacing(6))].spacing(8).into()
+        column![
+            line("Two agents", LABEL, two.spacing(6)),
+            line("Three agents", LABEL, three.spacing(6)),
+            line("In a new project", LABEL, self.how_many()),
+        ]
+        .spacing(8)
+        .into()
+    }
+
+    /// How many agents a new project starts with.
+    fn how_many(&self) -> Element<'_, Message> {
+        let pick = |n: i64| choice(n.to_string(), self.agents_at_first() as i64 == n, Message::Change(vec![Change::new(&["agents"], n)]));
+        row((1..=4).map(pick)).spacing(6).into()
+    }
+
+    /// The first start: what most people want to choose before anything runs.
+    pub(super) fn setup_page(&self) -> Element<'_, Message> {
+        let teams = self.teams.iter().map(|t| self.team_card(t)).collect();
+        let agents = column![line("How many", LABEL, self.how_many()), wrapped(teams)].spacing(12);
+        let start = ui::button_in(words("Start").font(ui::bold()), style::accent(), Kind::Main).padding([8, 26]);
+        let ready = !self.here.start.choices().is_empty();
+        let mut page = column![
+            section("Project", self.project_list()),
+            section("Agents", agents),
+            section("Style", self.styles()),
+            section("Keys", self.schemas()),
+        ];
+        if !master::installed() && self.program.is_empty() {
+            page = page.push(wrong("Claude Code is not installed yet. Its agents need it: claude.com/claude-code"));
+        }
+        let page = container(page.spacing(26).width(Length::Fill).max_width(960)).padding([18, 22]).center_x(Length::Fill);
+        let start = row![start.on_press_maybe(ready.then_some(Message::Open(None))), note("All of this is also in Settings.")];
+        let start = column![start.spacing(14).align_y(MIDDLE)].width(Length::Fill).max_width(960);
+        let start = container(start).padding([12, 22]).center_x(Length::Fill);
+        // Below what scrolls, so that it is there in a small window too.
+        column![ui::scroll(page).height(Length::Fill), start].into()
     }
 
     fn claims(&self) -> Element<'_, Message> {
@@ -283,12 +318,16 @@ impl App {
         column![model.height(30), suggest.height(30)].spacing(4).into()
     }
 
-    fn key_list(&self) -> Element<'_, Message> {
+    fn schemas(&self) -> Element<'_, Message> {
         let now = self.settings.keys.get("schema").map_or("alt", String::as_str);
-        let schemas = SCHEMAS.iter().map(|(name, words, _)| {
+        let one = |(name, words, _): &(&'static str, &'static str, _)| {
             let change = vec![Change::none(&["keys"]), Change::new(&["keys", "schema"], *name)];
             choice(*words, now == *name, Message::Change(change))
-        });
+        };
+        wrapped(SCHEMAS.iter().map(one).collect())
+    }
+
+    fn key_list(&self) -> Element<'_, Message> {
         let one = |act: Act| {
             let waits = self.draft.capture == Some(act);
             let inside: Element<_> = match waits {
@@ -307,7 +346,7 @@ impl App {
             }
             line.height(30).into()
         };
-        column![wrapped(schemas.collect()), column(Act::ALL.map(one)).spacing(2)].spacing(12).into()
+        column![self.schemas(), column(Act::ALL.map(one)).spacing(2)].spacing(12).into()
     }
 
     fn terminals(&self) -> Element<'_, Message> {

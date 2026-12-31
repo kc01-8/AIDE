@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|spaces|tray|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|spaces|tray|setup|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
 """
-import json, os, shutil, subprocess, sys, tempfile, time
+import json, os, shlex, shutil, subprocess, sys, tempfile, time, tomllib
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, "../tools")
@@ -17,7 +17,7 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82", "tray": ":81"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82", "tray": ":81", "setup": ":80"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
 SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "spaces") else "1200x760"
 if WHAT == "settings":
@@ -102,6 +102,10 @@ if WHAT == "tray":
     from hidden_tray import Tray
     tray = Tray(home)
     env["DBUS_SESSION_BUS_ADDRESS"] = tray.address
+if WHAT != "setup":
+    # Without one it would be the first start.
+    os.mkdir(f"{home}/config/aide")
+    shutil.copy("settings.example.toml", f"{home}/config/aide/settings.toml")
 os.mkdir(repo)
 git("init", "-q", "-b", "main")
 git("commit", "-q", "--allow-empty", "-m", "start")
@@ -184,7 +188,7 @@ try:
 
         for n in range(6):
             git("commit", "-q", "--allow-empty", "-m", f"Step {n + 1} of the shop")
-        os.makedirs(f"{home}/config/aide")
+        os.makedirs(f"{home}/config/aide", exist_ok=True)
         with open(f"{home}/config/aide/settings.toml", "w") as f:
             f.write('master = "off"\n')
         app = start()
@@ -294,6 +298,24 @@ try:
         write("echo four > d.txt\n")
         time.sleep(0.4)
         expect("keys go back to the agents", os.path.exists(copy("delta") + "/d.txt"))
+        # A link opens with Ctrl held, and only then.
+        with open(f"{home}/bin/xdg-open", "w") as f:
+            f.write(f"#!/bin/sh\necho \"$1\" >> {home}/opened\n")
+        os.chmod(f"{home}/bin/xdg-open", 0o755)
+        key("Alt_L+1")
+        write("clear\n")
+        write("echo see http://localhost/some/page.\n")
+        time.sleep(0.4)
+        click(120, 128)
+        expect("a click alone opens nothing", not os.path.exists(f"{home}/opened"))
+        hidden_screen.hold("Control_L", True)
+        move(122, 128)
+        shot("use-link")  # Underlined.
+        click(120, 128)
+        hidden_screen.hold("Control_L", False)
+        time.sleep(0.4)
+        opened = open(f"{home}/opened").read() if os.path.exists(f"{home}/opened") else ""
+        expect(f"Ctrl and a click open the link ({opened.strip()})", opened == "http://localhost/some/page\n")
     elif WHAT == "timeline":
         os.makedirs(f"{repo}/DOCS")
         with open(f"{repo}/DOCS/CHANGELOG.md", "w") as f:
@@ -630,7 +652,7 @@ try:
         def has(agent, name):
             return os.path.exists(f"{copy(agent)}/{name}")
 
-        os.makedirs(f"{home}/config/aide")
+        os.makedirs(f"{home}/config/aide", exist_ok=True)
         # The command "commit" sends "Commit your changes.", which the shell in place of Claude Code can run too.
         with open(f"{home}/bin/Commit", "w") as f:
             f.write("#!/bin/sh\necho noted >> noted.txt\n")
@@ -909,7 +931,6 @@ try:
             time.sleep(0.3)
 
         def settings():
-            import tomllib
             with open(f"{home}/config/aide/settings.toml", "rb") as f:
                 return tomllib.load(f)
 
@@ -969,23 +990,23 @@ try:
         expect("a layout for two and three agents", settings().get("layout") == {"two": "landscape", "three": "landscape"})
         scroll(7)
         shot("settings-master")
-        click(276, 416)
+        click(276, 452)
         time.sleep(0.6)
         expect("a color for docs on the timeline", "docs" in settings().get("actions", {}))
-        click(448, 577)
+        click(448, 614)
         time.sleep(0.6)
         expect("another model for the master prompt", settings().get("master") == "haiku")
-        click(370, 611)
+        click(370, 648)
         time.sleep(0.6)
         expect("a switch turns something off", settings().get("suggestions") is False)
         scroll(3)
         shot("settings-keys-list")
-        click(275, 683)
+        click(275, 715)
         key("Alt_L+2")
         time.sleep(0.4)
         shot("settings-taken")  # Builder everywhere, and Alt+2 is taken.
         expect("a key that does something else is refused", "keys" not in settings())
-        click(275, 683)
+        click(275, 715)
         key("Alt_L+x")
         time.sleep(0.7)
         expect("a key of its own for Alpha", settings().get("keys") == {"alpha": "Alt+X"})
@@ -1220,6 +1241,97 @@ try:
         expect("the x closes it", app.poll() is not None)
         app = start("--agents", "2")
         time.sleep(1)
+    elif WHAT == "setup":
+        from hidden_screen import windows
+
+        def click(x, y):
+            move(x, y)
+            time.sleep(0.2)
+            button(1, 1)
+            button(1, 0)
+            time.sleep(0.6)
+
+        def settings():
+            with open(f"{home}/config/aide/settings.toml", "rb") as f:
+                return tomllib.load(f)
+
+        def copies():
+            place = f"{home}/data/aide/worktrees"
+            return sorted(name for folder in os.listdir(place) for name in os.listdir(f"{place}/{folder}")) if os.path.exists(place) else []
+
+        def paste(text):
+            """Through a terminal, as there is no other program to copy from."""
+            with open(copy("alpha") + "/p", "w") as f:
+                f.write(text + "\n")
+            key("Alt_L+1")
+            write("clear\n")
+            time.sleep(0.2)
+            write("cat p\n")
+            time.sleep(0.4)
+            move(100, 153)
+            time.sleep(0.5)
+            for _ in range(3):
+                button(1, 1)
+                button(1, 0)
+            key("Control_L+Shift_L+c")
+            key("Alt_L+Up")
+            key("Control_L+a")
+            key("BackSpace")
+            key("Control_L+v")
+            time.sleep(0.8)
+
+        app = start()
+        time.sleep(1)
+        shot("setup")
+        expect("nothing runs before Start", copies() == [])
+        click(372, 272)
+        click(232, 388)
+        shot("setup-chosen")
+        click(160, 730)
+        time.sleep(1.5)
+        shot("setup-started")
+        expect(f"Start opens as many as were chosen {copies()}", copies() == ["alpha", "bravo"])
+        expect("and keeps what was", (settings().get("agents"), settings().get("team")) == (2, "roles"))
+
+        # A folder in the master prompt.
+        bakery = f"{home}/bakery"
+        subprocess.run(["git", "clone", "-q", repo, bakery], check=True)
+        paste(repo)
+        shot("setup-same")  # It is open here already.
+        os.mkdir(f"{home}/plain")
+        paste(f"{home}/plain")
+        shot("setup-plain")  # Not a Git project.
+        paste(bakery)
+        shot("setup-asks")  # Set project to bakery? [Y/n]
+        write("n")
+        time.sleep(0.5)
+        shot("setup-no")  # Only the folder is left.
+        expect("no leaves the project", len(os.listdir(f"{home}/data/aide/worktrees")) == 1)
+        paste(bakery)
+        write("y")
+        time.sleep(2)
+        shot("setup-yes")
+        both = os.listdir(f"{home}/data/aide/worktrees")
+        baked = [f for f in both if f.startswith("bakery")]
+        expect("yes sets it", len(both) == 2 and baked)
+        write("echo here > here.txt\n")
+        time.sleep(0.4)
+        expect("and its agent has the keys", baked and os.path.exists(f"{home}/data/aide/worktrees/{baked[0]}/alpha/here.txt"))
+        out = subprocess.run(["pgrep", "-af", f"shpool .*{home}/run/aide/.* attach"], capture_output=True, text=True).stdout
+        expect("nothing is attached to the ones before", "shop-" not in out)
+        app.terminate()
+        app.wait()
+
+        # From a menu there is no project.
+        app = hidden_screen.start(env, "sh", "-c", f"cd {home} && exec {shlex.quote(os.path.abspath(PROGRAM))} --size {SIZE} -- bash --norc")
+        time.sleep(1)
+        shot("setup-menu")  # The two projects, and no setup.
+        write("shop")
+        key("Return")
+        time.sleep(2)
+        shot("setup-from-menu")
+        expect("it opens the project that was picked", app.poll() is None and "shop-" in subprocess.run(
+            ["pgrep", "-af", f"shpool .*{home}/run/aide/.* attach"], capture_output=True, text=True).stdout)
     elif WHAT == "tray":
         from hidden_screen import windows
         w = int(SIZE.split("x")[0])

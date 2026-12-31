@@ -123,6 +123,8 @@ fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Opti
     }
     let off: serde_json::Map<_, _> = off.iter().map(|name| (name.clone(), json!(false))).collect();
     json!({
+        // Has it mark its links, so that one it breaks over two lines still opens as a whole.
+        "env": {"FORCE_HYPERLINK": "1"},
         "disableAgentView": true,
         "spinnerTipsEnabled": false,
         "enabledPlugins": off,
