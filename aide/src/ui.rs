@@ -108,6 +108,31 @@ pub fn stepper<'a>(value: String, less: Option<Message>, more: Option<Message>) 
     container(all).padding(1).style(look).into()
 }
 
+/// A part of 100, with its number. Shows at once, and is kept when it is let go.
+pub fn percent<'a>(least: f32, now: f32, slide: impl Fn(f32) -> Message + 'a, kept: Message) -> Element<'a, Message> {
+    use iced::widget::slider::{self, Status};
+    let look = |_: &Theme, status| {
+        let (accent, ink) = (style::accent(), style::ink());
+        let held = matches!(status, Status::Dragged | Status::Hovered);
+        slider::Style {
+            rail: slider::Rail {
+                backgrounds: (accent.scale_alpha(0.85).into(), ink.scale_alpha(0.16).into()),
+                width: 4.0,
+                border: Border { radius: 2.0.into(), ..Border::default() },
+            },
+            handle: slider::Handle {
+                shape: slider::HandleShape::Circle { radius: 7.0 },
+                background: if held { ink } else { accent }.into(),
+                border_width: 0.0,
+                border_color: Color::TRANSPARENT,
+            },
+            breakpoint: slider::Breakpoint { color: Color::TRANSPARENT },
+        }
+    };
+    let bar = iced::widget::slider(least..=100.0, now, slide).on_release(kept).step(1.0f32).width(220).height(22).style(look);
+    row![bar, words(format!("{now:.0}%"))].spacing(12).align_y(MIDDLE).into()
+}
+
 pub fn switch<'a>(on: bool, press: impl Fn(bool) -> Message + 'a) -> Element<'a, Message> {
     let look = move |_: &Theme, status| {
         let hovered = matches!(status, toggler::Status::Hovered { .. });
@@ -172,7 +197,7 @@ impl<M> canvas::Program<M> for Undo {
 
     fn draw(&self, _: &(), r: &Renderer, _: &Theme, area: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(r, area.size());
-        let stroke = canvas::Stroke::default().with_color(style::ink()).with_width(1.5);
+        let stroke = canvas::Stroke::default().with_color(style::ink().scale_alpha(style::clear()[0])).with_width(1.5);
         // Back to the left, and around.
         let turn = canvas::Path::new(|p| {
             p.move_to(Point::new(2.0, 5.0));

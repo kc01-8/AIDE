@@ -208,6 +208,21 @@ fn whole_pixels(area: Rectangle) -> Rectangle {
     }
 }
 
+// AIDE: how much of shapes and of text shows, from 0 to 1. Applied when they are recorded, so that a
+// change is repainted like any other.
+static CLEAR: [std::sync::atomic::AtomicU32; 2] =
+    [const { std::sync::atomic::AtomicU32::new(1.0f32.to_bits()) }; 2];
+
+pub fn set_clear(shapes: f32, text: f32) {
+    for (now, new) in CLEAR.iter().zip([shapes, text]) {
+        now.store(new.to_bits(), std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+fn clear(i: usize) -> f32 {
+    f32::from_bits(CLEAR[i].load(std::sync::atomic::Ordering::Relaxed))
+}
+
 impl core::Renderer for Renderer {
     fn start_layer(&mut self, bounds: Rectangle) {
         self.layers.push_clip(bounds);
@@ -227,11 +242,16 @@ impl core::Renderer for Renderer {
 
     fn fill_quad(
         &mut self,
-        quad: renderer::Quad,
+        mut quad: renderer::Quad,
         background: impl Into<Background>,
     ) {
+        // AIDE
+        let shapes = clear(0);
+        quad.border.color = quad.border.color.scale_alpha(shapes);
+        quad.shadow.color = quad.shadow.color.scale_alpha(shapes);
+        let background = background.into().scale_alpha(shapes);
         let (layer, transformation) = self.layers.current_mut();
-        layer.draw_quad(quad, background.into(), transformation);
+        layer.draw_quad(quad, background, transformation);
     }
 
     fn reset(&mut self, new_bounds: Rectangle) {
@@ -285,6 +305,7 @@ impl core::text::Renderer for Renderer {
         color: Color,
         clip_bounds: Rectangle,
     ) {
+        let color = color.scale_alpha(clear(1)); // AIDE
         let (layer, transformation) = self.layers.current_mut();
         layer.draw_paragraph(
             text,
@@ -302,6 +323,7 @@ impl core::text::Renderer for Renderer {
         color: Color,
         clip_bounds: Rectangle,
     ) {
+        let color = color.scale_alpha(clear(1)); // AIDE
         let (layer, transformation) = self.layers.current_mut();
         layer.draw_editor(editor, position, color, clip_bounds, transformation);
     }
@@ -313,6 +335,7 @@ impl core::text::Renderer for Renderer {
         color: Color,
         clip_bounds: Rectangle,
     ) {
+        let color = color.scale_alpha(clear(1)); // AIDE
         let (layer, transformation) = self.layers.current_mut();
         layer.draw_text(text, position, color, clip_bounds, transformation);
     }

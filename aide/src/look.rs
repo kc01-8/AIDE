@@ -46,6 +46,9 @@ pub struct Settings {
     pub suggestions: bool,
     /// Whether agents claim their work in the roadmap first, and who sees that.
     pub claims: crate::claim::Mode,
+    /// How much of buttons, panels and lines shows, and of all text.
+    pub ui_opacity: f32,
+    pub text_opacity: f32,
     pub background: Backdrop,
     pub workspace: Workspaces,
     pub segment: Segments,
@@ -73,6 +76,8 @@ impl Default for Settings {
             master: "sonnet".into(),
             suggestions: true,
             claims: Default::default(),
+            ui_opacity: 1.0,
+            text_opacity: 1.0,
             background: Default::default(),
             workspace: Default::default(),
             segment: Default::default(),
@@ -173,13 +178,13 @@ pub struct Agents {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Backdrop {
-    image: Option<PathBuf>,
+    pub image: Option<PathBuf>,
     /// The style's background unless the user says something else.
-    color: Option<Rgb>,
+    pub color: Option<Rgb>,
     /// How much it hides what is behind it.
     pub opacity: f32,
     /// How strongly the colour covers the image.
-    dim: f32,
+    pub dim: f32,
 }
 
 impl Default for Backdrop {
@@ -188,8 +193,9 @@ impl Default for Backdrop {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Area {
+    #[default]
     App,
     Workspace,
     Bar,
@@ -216,6 +222,21 @@ impl Area {
         Self::Agent(2),
         Self::Agent(3),
     ];
+
+    /// The tables it is in, in the settings.
+    pub fn table(self, place: usize) -> Vec<&'static str> {
+        match self {
+            Self::App => vec!["background"],
+            Self::Workspace => vec!["workspace", ["blue", "violet"][place]],
+            Self::Bar => vec!["segment", "bar"],
+            Self::Prompt => vec!["segment", "prompt"],
+            Self::Timeline => vec!["segment", "timeline"],
+            Self::Usage => vec!["segment", "usage"],
+            Self::Panel => vec!["segment", "panel"],
+            Self::Graphs => vec!["segment", "graphs"],
+            Self::Agent(i) => vec!["agent", ["alpha", "bravo", "charlie", "delta"][i]],
+        }
+    }
 }
 
 impl Settings {
@@ -241,6 +262,9 @@ impl Settings {
         }
         if s.text.is_some_and(|t| !TEXT.contains(&t)) {
             return Err("settings: text goes from 6 to 40 points".into());
+        }
+        if !(0.0..=1.0).contains(&s.ui_opacity) || !(FAINTEST..=1.0).contains(&s.text_opacity) {
+            return Err(format!("settings: ui_opacity goes from 0 to 1, and text_opacity from {FAINTEST} to 1"));
         }
         for b in s.backdrops() {
             if !(0.0..=1.0).contains(&b.opacity) || !(0.0..=1.0).contains(&b.dim) {
@@ -296,6 +320,23 @@ impl Settings {
             Area::Agent(2) => self.agent.charlie.as_ref(),
             Area::Agent(_) => self.agent.delta.as_ref(),
         }
+    }
+
+    /// What the user set there, to change it.
+    pub fn own(&mut self, area: Area, place: usize) -> &mut Backdrop {
+        let (segment, agent) = (&mut self.segment, &mut self.agent);
+        let own = match area {
+            Area::App => return &mut self.background,
+            Area::Workspace => [&mut self.workspace.blue, &mut self.workspace.violet].into_iter().nth(place),
+            Area::Bar => Some(&mut segment.bar),
+            Area::Prompt => Some(&mut segment.prompt),
+            Area::Timeline => Some(&mut segment.timeline),
+            Area::Usage => Some(&mut segment.usage),
+            Area::Panel => Some(&mut segment.panel),
+            Area::Graphs => Some(&mut segment.graphs),
+            Area::Agent(i) => [&mut agent.alpha, &mut agent.bravo, &mut agent.charlie, &mut agent.delta].into_iter().nth(i),
+        };
+        own.map_or(&mut self.background, |own| own.get_or_insert_default())
     }
 
     pub fn clear(&self) -> iced::Color {
@@ -366,6 +407,9 @@ fn round_off(pixels: &mut [u8], (w, h): (u32, u32), radius: f32) {
         }
     }
 }
+
+/// Text that cannot be seen could not be brought back either.
+pub const FAINTEST: f32 = 0.2;
 
 pub const TEXT: std::ops::RangeInclusive<f32> = 6.0..=40.0;
 

@@ -140,6 +140,8 @@
 
 ### commands.toml — the commands for agents: `name` and `send` (the exact text)
 
+### src/dialog.rs — `image() -> Result<Option<PathBuf>, String>`: the desktop's file dialog, through its portal. Waits for the user
+
 ### src/crew.rs — how agent 1 works with the others: `run(args)` is the `crew` command in its session, `call(text, answer) -> Option<Call>` reads it in the app, `Ask { Show, Send, Read, News }`, `task(line)`, `guide(..)`, `refused(text)`, `LEAD`
 ### crew.md, crew-git.md, crew-plain.md — what `crew` alone prints: the agents now, the commands, how to plan
 
@@ -245,6 +247,9 @@
 
 ### hidden_screen.py — `display(name, size)`, `start(env, *command)`, `key("Alt_L+2")`, `resize(w, h)`, `write`, `move`, `button`, `shot(env, name)`, `listen()`, `asked()` (requests to the desktop)
 
+### demo.py — `[CLIP.gif]`: records the README's clip on a hidden display. Run it again after a visible change
+### demo_agent.py — the scripted agent in it. Writes the status, usage and session record that AIDE reads from a real one
+### portal.py — `COMMAND...`: stands in for the desktop's file dialog, for the test `asks_the_portal`
 ### capture.py — `PICTURE WxH COMMAND... [+ COMMAND...]`: a picture of programs on a virtual KDE Wayland desktop
 
 ## session-test/

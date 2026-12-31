@@ -1110,6 +1110,52 @@ try:
         time.sleep(0.8)
         shot("settings-open")
         expect("nothing is written before something is chosen", settings() == {"style": "aide"})
+        path = f"{home}/config/aide/settings.toml"
+        with open(path) as f:
+            before = f.read()
+        subprocess.run(["magick", "-size", "800x500", "gradient:#c05030-#3050c0", f"{home}/config/aide/wall.png"], check=True)
+
+        def drag(x, to, y):
+            move(x, y)
+            button(1, 1)
+            for part in range(1, 6):
+                move(x + (to - x) * part // 5, y)
+            held = settings()
+            button(1, 0)
+            time.sleep(0.8)
+            return held
+
+        held = drag(440, 340, 447)
+        ui = settings().get("ui_opacity", 1)
+        expect(f"a slider for the UI elements, written when it is let go: {ui}", 0.4 < ui < 0.6 and "ui_opacity" not in held)
+        drag(440, 200, 481)
+        expect("one for text, which stays readable", settings().get("text_opacity") == 0.2)
+        drag(247, 420, 481)
+        shot("settings-faint")  # Fainter boxes and lines, and letters almost as before.
+        click(784, 524)
+        click(400, 559)
+        write("wall.png\n")
+        time.sleep(1)
+        click(309, 595)
+        time.sleep(1)
+        drag(440, 400, 665)
+        own = settings().get("agent", {}).get("alpha", {})
+        expect(f"an image, a color and an opacity for one agent: {own}", own.get("image") == "wall.png" and "color" in own and own.get("opacity", 1) < 1)
+        shot("settings-ground")
+        key("Escape")
+        time.sleep(0.6)
+        shot("settings-ground-agents")  # Behind Alpha.
+        with open(path, "w") as f:
+            f.write(before)
+        time.sleep(1.2)
+        key("Alt_L+Up")
+        write("settings\n")
+        time.sleep(0.6)
+        move(640, 500)
+        for _ in range(4):  # As high as that section, so that the rest is where it was.
+            button(5, 1)
+            button(5, 0)
+        time.sleep(0.5)
         click(120, 514)
         write("builder")
         time.sleep(0.6)
@@ -1147,7 +1193,7 @@ try:
         # One more line of agent styles than at the start.
         click(430, 638)
         time.sleep(0.6)
-        click(500, 674)
+        click(430, 674)
         time.sleep(0.6)
         expect("a layout for two and three agents", settings().get("layout") == {"two": "landscape", "three": "landscape"})
         scroll(7)

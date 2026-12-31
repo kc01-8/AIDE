@@ -80,6 +80,7 @@ impl Words {
 
     /// `size` is in real pixels. The piece's position is relative to the text's top left.
     pub fn get(&mut self, words: &str, size: f32, color: Rgb, alpha: f32) -> Option<Piece> {
+        let alpha = alpha * style::clear()[1];
         let key = (words.to_owned(), (alpha * 100.0) as u8, color);
         if !self.ready.contains_key(&key) {
             if self.budget == 0 {
@@ -131,9 +132,10 @@ fn inside(c: Rgb) -> Rgb {
 }
 
 pub fn on_canvas(frame: &mut canvas::Frame, h: &History, states: [State; 4], view: Area, new: &[(usize, f32)]) {
+    let clear = style::clear()[0];
     let dpi = view.dpi as f32;
     frame.scale(1.0 / dpi);
-    let color = |[r, g, b]: Rgb, a: f32| iced::Color::from_rgba8(r, g, b, a);
+    let color = |[r, g, b]: Rgb, a: f32| iced::Color::from_rgba8(r, g, b, a * clear);
     for shape in shapes(h, states, view, new) {
         match shape {
             Shape::Level { x0, x1, y, width, color: c, alpha } => {

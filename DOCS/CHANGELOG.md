@@ -13,6 +13,19 @@
 
 ---
 
+## 2026-12-31 — README with a clip of everything
+- **New README:** logo, name, subtitle, and one clip in `assets/demo.gif`, recorded by `tools/demo.py` with scripted agents in a made-up project.
+- **In narrow windows an agent's bar fits:** the test result is a green or red dot, and "changed" is left out. Buttons used to run over the edge.
+- **Signs that are also emoji are drawn as text** when they have one cell, such as the star Claude Code turns while it works.
+- Code: new `tools/demo.py`, `tools/demo_agent.py`; `Painter::letter`, `SIGNS`.
+
+## 2026-12-31 — Backgrounds and transparency in Settings
+- **A section in Settings:** separate sliders for the window, the UI elements and the text, and an image, a color and an opacity for the whole app,
+  all agents, each agent, and each part of the window. "Choose…" opens the desktop's file dialog.
+- **New settings `ui_opacity` and `text_opacity`.** They reach everything, also the terminals, the timeline and the graphs.
+- Three agents: the choices are called Portrait and Landscape, as for two.
+- Code: new `aide/src/dialog.rs`, `style::see_through`, `colors::set_clear`, `Settings::own`, `Area::table`, `tools/portal.py`; `set_clear` in `vendor/`.
+
 ## 2026-12-31 — Agent 1 leads
 - **Lines to plan, discuss, delegate or research go to agent 1,** which works with the others: it gives them work, hears when they are done
   or need you, reads their answers, and hands out what comes next. It cannot accept, discard, stop or open anything.

@@ -6,6 +6,7 @@ mod charts;
 mod claim;
 mod commands;
 mod crew;
+mod dialog;
 mod docs;
 mod facts;
 mod frame;
@@ -55,7 +56,7 @@ use master::{About, Job, News, Said, Seen};
 use places::{Extras, Page, Places};
 use project::Project;
 use screen::Spot;
-use settings_page::Draft;
+use settings_page::{Draft, Slide};
 use workspace::Space;
 use steps::{Coming, Follower, Step, Tested};
 use team::Team;
@@ -291,6 +292,16 @@ enum Message {
     Change(Vec<Change>),
     Name(usize, String),
     Hex(usize, String),
+    /// Shows the background of this part on the settings page.
+    Ground(Area),
+    /// A path, and whether it is all of it.
+    GroundImage(String, bool),
+    GroundHex(String),
+    PickImage,
+    ImagePicked(Area, Result<Option<PathBuf>, String>),
+    /// A slider moves, and is let go.
+    Slide(Slide, f32),
+    Slid(Slide),
     Capture(Act),
     Captured(Physical, Modifiers),
     /// Back to the agent style's name and color.
@@ -1378,6 +1389,9 @@ impl App {
                 if changes.iter().any(|c| c.path[0] == "colors" || c.path[0] == "actions") {
                     self.draft.hex = Default::default();
                 }
+                if changes.iter().any(|c| c.path.last().is_some_and(|p| p == "color" || p == "image")) {
+                    (self.draft.image, self.draft.ground) = (None, String::new());
+                }
                 if changes.iter().any(|c| c.path[0] == "team") {
                     self.draft.names = Default::default();
                     self.draft.bad_name = None;
@@ -1395,6 +1409,65 @@ impl App {
                 if let Ok(color) = style::Rgb::try_from(self.draft.hex[i].clone()) {
                     self.change(vec![Change::new(&settings_page::color_of(i), style::hex(color.0))]);
                 }
+            }
+            Message::Ground(area) => {
+                self.end_capture();
+                self.draft.area = area;
+                (self.draft.image, self.draft.ground) = (None, String::new());
+            }
+            Message::GroundImage(typed, done) => {
+                let path = [self.ground(), vec!["image"]].concat();
+                if done {
+                    self.draft.image = None;
+                    let typed = typed.trim();
+                    self.change(vec![if typed.is_empty() { Change::none(&path) } else { Change::new(&path, typed) }]);
+                } else {
+                    self.draft.image = Some(typed);
+                }
+            }
+            Message::GroundHex(hex) => {
+                self.end_capture();
+                self.draft.ground = hex.trim().to_owned();
+                if let Ok(color) = style::Rgb::try_from(self.draft.ground.clone()) {
+                    self.change(vec![Change::new(&[self.ground(), vec!["color"]].concat(), style::hex(color.0))]);
+                }
+            }
+            Message::PickImage => {
+                self.end_capture();
+                let area = self.draft.area;
+                return away(dialog::image, move |found| Message::ImagePicked(area, found));
+            }
+            Message::ImagePicked(_, Ok(None)) => {}
+            Message::ImagePicked(area, Ok(Some(file))) => {
+                self.draft.image = None;
+                let path = [area.table(self.here.place), vec!["image"]].concat();
+                self.change(vec![Change::new(&path, file.to_string_lossy().into_owned())]);
+            }
+            Message::ImagePicked(_, Err(why)) => self.here.notice = Some(why),
+            Message::Slide(what, to) => {
+                let (area, place) = (self.draft.area, self.here.place);
+                match what {
+                    Slide::Window => self.settings.background.opacity = to,
+                    Slide::Shapes => self.settings.ui_opacity = to,
+                    Slide::Text => self.settings.text_opacity = to,
+                    Slide::Opacity => self.settings.own(area, place).opacity = to,
+                    Slide::Dim => self.settings.own(area, place).dim = to,
+                }
+                style::see_through(self.settings.ui_opacity, self.settings.text_opacity);
+                return self.paint();
+            }
+            Message::Slid(what) => {
+                let (area, place) = (self.draft.area, self.here.place);
+                let ground = |key| [self.ground(), vec![key]].concat();
+                let own = if area == Area::App { Some(&self.settings.background) } else { self.settings.at(area, place) };
+                let (path, now) = match what {
+                    Slide::Window => (vec!["background", "opacity"], self.settings.background.opacity),
+                    Slide::Shapes => (vec!["ui_opacity"], self.settings.ui_opacity),
+                    Slide::Text => (vec!["text_opacity"], self.settings.text_opacity),
+                    Slide::Opacity => (ground("opacity"), own.map_or(1.0, |b| b.opacity)),
+                    Slide::Dim => (ground("dim"), own.map_or(1.0, |b| b.dim)),
+                };
+                self.change(vec![Change::new(&path, (f64::from(now) * 100.0).round() / 100.0)]);
             }
             Message::Capture(act) => {
                 self.draft.bad_key = None;
@@ -1628,6 +1701,7 @@ impl App {
         let own = self.settings.colors.all();
         let colors = std::array::from_fn(|i| own[i].or(self.team.colors[i]));
         style::wear(&self.look, colors, self.settings.actions.all());
+        style::see_through(self.settings.ui_opacity, self.settings.text_opacity);
         self.theme = theme();
         let own = self.settings.names.all();
         let names = std::array::from_fn(|i| own[i].unwrap_or(&self.team.names[i]));
@@ -1699,6 +1773,11 @@ impl App {
         if let Some(to) = &self.changes {
             let _ = to.send(changes);
         }
+    }
+
+    /// The settings of the part whose background is on show.
+    fn ground(&self) -> Vec<&'static str> {
+        self.draft.area.table(self.here.place)
     }
 
     fn end_capture(&mut self) {
@@ -2549,7 +2628,7 @@ impl App {
                 charts::Card { title: g.title.clone(), form: g.form, hue: g.color, graph }
             };
             let cards = self.nine().iter().map(|g| g.map(card)).collect();
-            let wanted = charts::Wanted { size: places.page.size(), dpi, look: self.look.clone(), cards };
+            let wanted = charts::Wanted { size: places.page.size(), dpi, look: self.look.clone(), clear: self.settings.ui_opacity, cards };
             if self.sheet.as_ref().is_none_or(|sheet| sheet.wanted != wanted) {
                 self.painting_sheet = true;
                 tasks.push(away(move || Arc::new(charts::paint(wanted)), Message::Sheet));
@@ -2954,7 +3033,11 @@ impl App {
             }
             strip = strip.push(container(about).clip(true).width(Length::Fill));
             if self.here.work[i].any() || changes.is_some() {
-                let label = if changes.is_some() { "Back to agent".into() } else { self.here.work[i].words() };
+                // A narrow window has no room for all of it, and the buttons matter most.
+                let narrow = self.places().corners[i].width < 620.0;
+                let work = self.here.work[i].words();
+                let work = if narrow { work.replace(" changed", "") } else { work };
+                let label = if changes.is_some() { "Back to agent".into() } else { work };
                 let look = Message::Give(Order::Changes(i));
                 let label = text(label).size(12).wrapping(text::Wrapping::None);
                 let may = |m| self.may_move(i).then_some(m);
@@ -2967,7 +3050,10 @@ impl App {
                     Tested::Old => Some(("Changed since tests", style::quiet())),
                     Tested::Never => Some(("Not tested", style::quiet())),
                 };
-                if let Some((words, color)) = tests {
+                if let Some((words, color)) = tests.filter(|_| narrow) {
+                    let ran = matches!(words, "Tests passed" | "Tests failed");
+                    strip = strip.push_maybe(ran.then(|| lamp(color, true)));
+                } else if let Some((words, color)) = tests {
                     strip = strip.push(text(words).size(12).color(color).wrapping(text::Wrapping::None));
                 }
                 strip = strip
@@ -2991,7 +3077,7 @@ impl App {
             on_press: Some(Message::Focus(i)),
             reserved,
         };
-        let strip = container(strip).padding([0, 8]).center_y(STRIP).width(Length::Fill).style(move |_| {
+        let strip = container(strip).padding([0, 8]).center_y(STRIP).width(Length::Fill).clip(true).style(move |_| {
             let border = Border { radius: iced::border::top(ui::ROUND), ..Border::default() };
             container::Style { background: Some(color.scale_alpha(0.07).into()), border, ..Default::default() }
         });

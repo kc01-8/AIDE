@@ -42,6 +42,8 @@ pub struct Wanted {
     pub size: Size,
     pub dpi: f32,
     pub look: Look,
+    /// How much of the shapes shows.
+    pub clear: f32,
     pub cards: Vec<Option<Card>>,
 }
 
@@ -88,7 +90,7 @@ pub fn paint(wanted: Wanted) -> Page {
     let mut bytes = Vec::with_capacity(p.map.data().len());
     for pixel in p.map.pixels() {
         let c = pixel.demultiply();
-        bytes.extend([c.red(), c.green(), c.blue(), c.alpha()]);
+        bytes.extend([c.red(), c.green(), c.blue(), (f32::from(c.alpha()) * wanted.clear).round() as u8]);
     }
     let picture = Handle::from_rgba(p.map.width(), p.map.height(), bytes);
     let words = p.words;
@@ -783,7 +785,7 @@ mod tests {
         for key in ["midnight", "slate", "vaporwave", "nyan", "doge", "lsd", "shroomz"] {
             let look = looks.iter().find(|l| l.key == key).unwrap().clone();
             for size in [Size::new(900.0, 600.0), Size::new(60.0, 40.0)] {
-                let page = paint(Wanted { size, dpi: 1.25, look: look.clone(), cards: cards.clone() });
+                let page = paint(Wanted { size, dpi: 1.25, look: look.clone(), clear: 1.0, cards: cards.clone() });
                 assert!(page.words.iter().all(|w| w.x.is_finite() && w.y.is_finite()), "{key}");
             }
         }

@@ -72,7 +72,7 @@ struct State {
     words: RefCell<Words>,
     /// The finished shapes, reused until something moves or changes.
     drawn: canvas::Cache,
-    drawn_at: std::cell::Cell<(u8, f32)>,
+    drawn_at: std::cell::Cell<(u8, f32, [f32; 2])>,
     labels: RefCell<Labels>,
     /// Frames are being asked for, and whether the last one moved.
     animating: bool,
@@ -403,7 +403,8 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
             }
             fill(r, now, bounds.y, 1.0, bounds.height, ink(0.6));
 
-            if s.drawn_at.replace((s.picture, self.dpi)) != (s.picture, self.dpi) {
+            let drawn = (s.picture, self.dpi, style::clear());
+            if s.drawn_at.replace(drawn) != drawn {
                 s.drawn.clear();
             }
             let new: Vec<_> = s.new.iter().filter_map(|((time, label), since)| {

@@ -282,6 +282,16 @@ pub fn wear(look: &Look, agents: [Option<Rgb8>; 4], acts: [Option<Dot>; 5]) {
     colors::set(look.palette());
 }
 
+/// How much of shapes and of text shows, from 0 to 1, in all of the window.
+pub fn see_through(shapes: f32, text: f32) {
+    colors::set_clear(shapes, text);
+    iced_tiny_skia::set_clear(shapes, text);
+}
+
+pub fn clear() -> [f32; 2] {
+    colors::clear().map(|c| f32::from(c) / 255.0)
+}
+
 pub fn ink() -> Color {
     color(now().ink)
 }

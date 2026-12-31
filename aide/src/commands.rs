@@ -130,7 +130,7 @@ mod tests {
         assert_eq!(sends("Set effort to xhigh").as_deref(), Some("/effort xhigh"));
         assert_eq!(sends("switch model to opus").as_deref(), Some("/model opus"));
         assert_eq!(sends("model claude-opus-5-6[1m]").as_deref(), Some("/model claude-opus-5-6[1m]"));
-        for no in ["effort", "effort much", "model x", "model claude-x;ls", "the model opus", "effort high now"] {
+        for no in ["effort", "effort much", "model x", "model claude-x;ls", "my model opus", "effort high now"] {
             assert_eq!(sends(no), None, "{no}");
         }
     }

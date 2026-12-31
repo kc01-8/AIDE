@@ -219,7 +219,8 @@ The Settings button is at the top right. Everything shows at once and is written
 | Master prompt | Which Claude model reads it, or none, and suggestions |
 | Keys | Four sets of keys, and a key of your choice for anything. Click one, then press the new one. Escape keeps the old one |
 | Terminals | Text size and font |
-| Window | System title bar and borders, opacity, and blur. The last two need Wayland |
+| Backgrounds and transparency | Opacity of the window, the UI elements and the text, blur, and a background for each part. Window opacity and blur need Wayland |
+| Window | System title bar and borders, tray, glow and motion |
 | Files | Opens the settings, the graphs, and the folders with your styles and agents |
 
 **An agent style** is one small file too, in `~/.config/aide/agents/`: four names and four colors.
@@ -251,7 +252,11 @@ address. Your agents have their own colors, and everyone else gets one from the 
 
 ### Backgrounds and transparency
 
-Backgrounds are set in `~/.config/aide/settings.toml`: Settings, Settings and backgrounds. Changes show when you save it.
+Settings, Backgrounds and transparency has three sliders: the window, which lets your desktop show through and needs Wayland, the UI
+elements, and the text. Below them, choose a part of the window and give it an image, a color and an opacity of its own.
+
+The same is in `~/.config/aide/settings.toml`: Settings, Files, Settings. Changes show when you save it. The sliders are `opacity` under
+`[background]`, `ui_opacity` and `text_opacity`.
 
 | Section | Covers |
 |---|---|

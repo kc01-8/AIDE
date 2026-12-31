@@ -8,6 +8,8 @@ description = "Direct up to four Claude Code agents, side by side"
 [dependencies]
 # System76's Iced, pinned. Change the revision here and in vendor/iced_tiny_skia together.
 iced = { git = "https://github.com/pop-os/iced", rev = "b9cb124c830a7c4a62a0c78f2ef2e85a23491904", default-features = false, features = ["tiny-skia", "winit", "canvas", "image-without-codecs", "advanced", "wayland", "x11", "thread-pool", "crisp"] }
+# Only to set how see-through things are.
+iced_tiny_skia = { git = "https://github.com/pop-os/iced", rev = "b9cb124c830a7c4a62a0c78f2ef2e85a23491904", default-features = false }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 # The tray icon. 0.4 was days old when this was chosen.
 ksni = { version = "0.3.7", default-features = false, features = ["async-io", "blocking"] }
@@ -17,6 +19,8 @@ serde = { version = "1", features = ["derive"] }
 terminal = { path = "../terminal" }
 tiny-skia = "0.11"
 toml = "1"
+# The desktop's own file dialog. `ksni` brings it anyway.
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
 # Changes the settings file without touching the user's own comments. Same project as `toml`.
 toml_edit = "0.25"
 

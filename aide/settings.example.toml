@@ -20,6 +20,11 @@ style = "aide"
 #: font = "JetBrains Mono"
 #: text = 13
 
+# How much of the buttons, panels and lines shows, and of all text, from 0 to 1. Text
+# goes down to 0.2. The window itself is "opacity" under [background].
+#: ui_opacity = 0.7
+#: text_opacity = 0.9
+
 # Blur the desktop behind a see-through window, if your desktop can.
 #: blur = true
 

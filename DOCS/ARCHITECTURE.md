@@ -68,6 +68,10 @@ Rules for everything built here:
 - **AIDE can be without a window.** `App.window` is None in the tray, and nothing is painted then. `close_window` and `show_window` are the only
   places that close and open it. On Wayland a window cannot raise itself, so `show_window` replaces one that is behind others.
 - **The tray decides whether closing may hide the window** (`App.in_tray`): if the desktop's tray goes away, the window comes back.
+- **How see-through shapes and text are is one pair of numbers,** set by `style::see_through`. The renderer in `vendor/` applies them to boxes
+  and letters as they are recorded. Whatever paints its own picture has to apply them itself and paint again when they change: terminal
+  rows, the timeline's words and shapes, the graphs, and small icons. Use `style::clear()` in anything new of that kind.
+- **A slider changes `App.settings` at once and the file when it is let go** (`Message::Slide`, `Slid`), or every step would be a write.
 - **Each open project has a socket `SESSION.window`** in the runtime folder, for `instance.rs`.
 - **Agent 1 leads through that socket** (`crew.rs`). Its session runs the script `crew` in the runtime folder, which asks the window. The
   window decides: only agent 1, only free agents, no text that starts with `/`, `!` or `#`, and nothing that is the user's to do. A message

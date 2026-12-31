@@ -11,6 +11,7 @@ The CPU renderer from System76's Iced, `tiny_skia/` in https://github.com/pop-os
   went through a mask as large as the window. Only shapes and pictures that are turned or see-through still do.
 - **Repainting:** areas are rounded out to whole pixels, and become one when they cover much of the space around them.
 - **Text:** lines start on whole pixels, and the font tool is kept between frames.
+- **See-through:** `set_clear(shapes, text)` makes all boxes and all letters fainter.
 - **Loading:** raw pixels are converted directly instead of through an image buffer.
 
 The changes are marked `AIDE` in `src/raster.rs`, `engine.rs`, `lib.rs`, `text.rs` and `window/compositor.rs`.

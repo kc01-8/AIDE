@@ -41,11 +41,14 @@ struct Glyph {
     data: Vec<u8>,
 }
 
+/// Fonts with signs in one colour, for those that are emoji too.
+const SIGNS: [&str; 6] = ["DejaVu Sans Mono", "DejaVu Sans", "Noto Sans Symbols 2", "Noto Sans Symbols", "FreeMono", "Symbola"];
+
 pub struct Painter {
     font: Option<String>,
     size: f32,
     pub cell: (usize, usize),
-    glyphs: HashMap<(char, bool, bool), Vec<Glyph>>,
+    glyphs: HashMap<(char, bool, bool, bool), Vec<Glyph>>,
     rows: HashMap<u64, (Piece, u64)>,
     swash: cosmic_text::SwashCache,
     blank: Handle,
@@ -71,7 +74,7 @@ impl Painter {
             clock: 0,
             drawn: 0,
         };
-        let width = painter.shape("MMMMMMMMMM", false, false, |buffer, _, _| {
+        let width = painter.shape("MMMMMMMMMM", None, false, false, |buffer, _, _| {
             buffer.layout_runs().next().map_or(size * 6.0, |run| run.line_w)
         });
         painter.cell.0 = (width / 10.0).round().max(1.0) as usize;
@@ -81,6 +84,7 @@ impl Painter {
     fn shape<T>(
         &mut self,
         text: &str,
+        family: Option<&str>,
         bold: bool,
         italic: bool,
         read: impl FnOnce(
@@ -93,7 +97,7 @@ impl Painter {
         let mut fonts = font_system().write().expect("font system");
         let fonts = fonts.raw();
         let mut attrs =
-            Attrs::new().family(self.font.as_deref().map_or(Family::Monospace, Family::Name));
+            Attrs::new().family(family.or(self.font.as_deref()).map_or(Family::Monospace, Family::Name));
         if bold {
             attrs = attrs.weight(Weight::BOLD);
         }
@@ -107,36 +111,48 @@ impl Painter {
         read(&buffer, fonts, &mut self.swash)
     }
 
-    fn glyph(&mut self, c: char, bold: bool, italic: bool) -> &[Glyph] {
-        let key = (c, bold, italic);
+    /// `wide` is whether it has two cells.
+    fn glyph(&mut self, c: char, bold: bool, italic: bool, wide: bool) -> &[Glyph] {
+        let key = (c, bold, italic, wide);
         if !self.glyphs.contains_key(&key) {
             let (w, h) = self.cell;
             let drawn = if let Some(data) = boxes::draw(c, w, h) {
                 vec![Glyph { x: 0, y: 0, w, colored: false, data }]
             } else {
-                self.shape(&c.to_string(), bold, italic, |buffer, fonts, swash| {
-                    let mut out = Vec::new();
-                    for run in buffer.layout_runs() {
-                        for g in run.glyphs {
-                            let at = g.physical((0.0, 0.0), 1.0);
-                            let Some(image) = swash.get_image_uncached(fonts, at.cache_key) else {
-                                continue;
-                            };
-                            out.push(Glyph {
-                                x: at.x + image.placement.left,
-                                y: run.line_y.round() as i32 + at.y - image.placement.top,
-                                w: image.placement.width as usize,
-                                colored: image.content == cosmic_text::SwashContent::Color,
-                                data: image.data,
-                            });
-                        }
-                    }
-                    out
-                })
+                let mut drawn = self.letter(c, None, bold, italic);
+                // Emoji have two cells. In one, this is a sign that only the emoji font was asked for, such as
+                // the star that Claude Code turns while it works.
+                if !wide && drawn.iter().any(|g| g.colored) {
+                    let plain = SIGNS.iter().map(|font| self.letter(c, Some(font), bold, italic));
+                    drawn = plain.into_iter().find(|d| !d.is_empty() && d.iter().all(|g| !g.colored)).unwrap_or(drawn);
+                }
+                drawn
             };
             self.glyphs.insert(key, drawn);
         }
         &self.glyphs[&key]
+    }
+
+    fn letter(&mut self, c: char, family: Option<&str>, bold: bool, italic: bool) -> Vec<Glyph> {
+        self.shape(&c.to_string(), family, bold, italic, |buffer, fonts, swash| {
+            let mut out = Vec::new();
+            for run in buffer.layout_runs() {
+                for g in run.glyphs {
+                    let at = g.physical((0.0, 0.0), 1.0);
+                    let Some(image) = swash.get_image_uncached(fonts, at.cache_key) else {
+                        continue;
+                    };
+                    out.push(Glyph {
+                        x: at.x + image.placement.left,
+                        y: run.line_y.round() as i32 + at.y - image.placement.top,
+                        w: image.placement.width as usize,
+                        colored: image.content == cosmic_text::SwashContent::Color,
+                        data: image.data,
+                    });
+                }
+            }
+            out
+        })
     }
 
     pub fn next_frame(&mut self) {
@@ -152,6 +168,7 @@ impl Painter {
         looks.hash(&mut hasher);
         // Some cursors are drawn in it.
         colors::now().foreground.hash(&mut hasher);
+        colors::clear().hash(&mut hasher);
         let key = hasher.finish();
         if let Some((piece, used)) = self.rows.get_mut(&key) {
             *used = self.clock;
@@ -169,7 +186,8 @@ impl Painter {
         let mut pixels = std::mem::take(&mut self.scratch);
         pixels.clear();
         pixels.resize(width * h, [0; 4]);
-        let mut row = Row { pixels, width, h };
+        let clear = colors::clear();
+        let mut row = Row { pixels, width, h, alpha: clear[0], text: clear[1] };
         // All backgrounds first: a letter may lean over into the next cell.
         let mut start = 0;
         for same in looks.chunk_by(|a, b| a.bg == b.bg) {
@@ -178,13 +196,15 @@ impl Painter {
             }
             start += same.len();
         }
+        // Lines and cursors go with the letters.
+        row.alpha = clear[1];
         for (i, look) in looks.iter().enumerate() {
             let left = i * w;
             let (bold, italic) =
                 (look.flags.contains(Flags::BOLD), look.flags.contains(Flags::ITALIC));
             for &c in std::iter::once(&look.c).chain(&look.marks) {
                 if c != ' ' && !look.flags.contains(Flags::WIDE_CHAR_SPACER) {
-                    for glyph in self.glyph(c, bold, italic) {
+                    for glyph in self.glyph(c, bold, italic, look.flags.contains(Flags::WIDE_CHAR)) {
                         row.stamp(glyph, left as i32, look.fg);
                     }
                 }
@@ -232,12 +252,15 @@ struct Row {
     pixels: Vec<[u8; 4]>,
     width: usize,
     h: usize,
+    /// Of what `fill` makes, and of letters.
+    alpha: u8,
+    text: u8,
 }
 
 impl Row {
     fn fill(&mut self, x: usize, y: usize, w: usize, h: usize, [r, g, b]: Rgb8) {
         for y in y..(y + h).min(self.h) {
-            self.pixels[y * self.width + x..][..w].fill([r, g, b, 255]);
+            self.pixels[y * self.width + x..][..w].fill([r, g, b, self.alpha]);
         }
     }
 
@@ -251,6 +274,8 @@ impl Row {
             return;
         }
         let first = (x + from as i32) as usize;
+        let text = u16::from(self.text);
+        let faint = |a: u8| (u16::from(a) * text / 255) as u8;
         for (y, line) in glyph.data.chunks_exact(glyph.w * depth).enumerate() {
             let y = glyph.y + y as i32;
             if y < 0 || y >= self.h as i32 {
@@ -260,11 +285,11 @@ impl Row {
             if glyph.colored {
                 let source = &line.as_chunks::<4>().0[from..to];
                 for (at, &[r, g, b, a]) in target.iter_mut().zip(source) {
-                    mix(at, [r, g, b], a);
+                    mix(at, [r, g, b], faint(a));
                 }
             } else {
                 for (at, &a) in target.iter_mut().zip(&line[from..to]) {
-                    mix(at, fg, a);
+                    mix(at, fg, faint(a));
                 }
             }
         }

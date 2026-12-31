@@ -2,7 +2,7 @@
 //! once that has been read again.
 
 use crate::keys::{self, Act, SCHEMAS};
-use crate::look::{Change, TEXT};
+use crate::look::{Area, Backdrop, Change, FAINTEST, TEXT};
 use crate::press::{Face, Press, Status};
 use crate::style::{self, Dot, Fill, Look, Rgb8};
 use crate::claim::Mode;
@@ -28,6 +28,22 @@ pub struct Draft {
     pub capture: Option<Act>,
     pub bad_key: Option<(Act, String)>,
     pub fonts: Vec<String>,
+    /// Whose background is on show, with a color that is being typed.
+    pub area: Area,
+    pub ground: String,
+    /// The path of an image that is being typed.
+    pub image: Option<String>,
+}
+
+/// What the sliders set.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Slide {
+    Window,
+    Shapes,
+    Text,
+    /// Of the part that is on show.
+    Opacity,
+    Dim,
 }
 
 const COLOR_KEYS: [&str; 4] = ["alpha", "bravo", "charlie", "delta"];
@@ -122,7 +138,7 @@ impl<M> canvas::Program<M> for Icon {
         for &at in self.0 {
             let part = places::slot(ICON, 2.0, at);
             let shape = canvas::Path::rounded_rectangle(part.position(), part.size(), 2.0.into());
-            frame.fill(&shape, self.1);
+            frame.fill(&shape, self.1.scale_alpha(style::clear()[0]));
         }
         vec![frame.into_geometry()]
     }
@@ -132,6 +148,7 @@ impl App {
     pub(super) fn settings_page(&self) -> Element<'_, Message> {
         let page = column![
             section("Style", self.styles()),
+            section("Backgrounds and transparency", self.backgrounds()),
             section("Agents", self.agents()),
             section("Layout", self.layout()),
             section("Timeline dots", self.dots()),
@@ -152,6 +169,72 @@ impl App {
         let own = ui::button_in(own, style::ink(), Kind::Plain).width(SAMPLE.0).height(SAMPLE.1).padding(0);
         all.push(own.on_press(Message::OwnStyle).into());
         wrapped(all)
+    }
+
+    fn backgrounds(&self) -> Element<'_, Message> {
+        let s = &self.settings;
+        // A slider keeps room for its handle, so its label is narrower.
+        let slide = |what: Slide, least: f32, now: f32| {
+            ui::percent(least * 100.0, (now * 100.0).round(), move |v| Message::Slide(what, v / 100.0), Message::Slid(what))
+        };
+        let mut all = column![].spacing(4);
+        if wayland() {
+            all = all.push(line("Window opacity", LABEL - 12.0, slide(Slide::Window, 0.0, s.background.opacity)).height(30));
+        }
+        all = all.push(line("UI elements opacity", LABEL - 12.0, slide(Slide::Shapes, 0.0, s.ui_opacity)).height(30));
+        all = all.push(line("Text opacity", LABEL - 12.0, slide(Slide::Text, FAINTEST, s.text_opacity)).height(30));
+        if wayland() {
+            let blur = switch(s.blur, |on| Message::Change(vec![Change::new(&["blur"], on)]));
+            all = all.push(line("Blur behind the window", LABEL, blur).height(30));
+        }
+        let area = self.draft.area;
+        let parts = Area::ALL.map(|a| {
+            let name = match a {
+                Area::App => "Whole app",
+                Area::Workspace => "All agents",
+                Area::Bar => "Top bar",
+                Area::Prompt => "Master prompt",
+                Area::Timeline => "Timeline",
+                Area::Usage => "Usage",
+                Area::Panel => "Roadmap",
+                Area::Graphs => "Graphs",
+                Area::Agent(i) => agent::name(i),
+            };
+            choice(name, a == area, Message::Ground(a))
+        });
+        let table = area.table(self.here.place);
+        let path = |key: &'static str| [&table[..], &[key]].concat();
+        let own = if area == Area::App { Some(&s.background) } else { s.at(area, self.here.place) };
+        let usual = Backdrop::default();
+        let now = own.unwrap_or(&usual);
+        let undo = |key| ui::undo(Message::Change(vec![Change::none(&path(key))]));
+
+        let set = now.image.as_ref().map(|i| i.display().to_string()).unwrap_or_default();
+        let shown = self.draft.image.as_ref().unwrap_or(&set);
+        let image = field(shown, "None", 330.0, |typed| Message::GroundImage(typed, false));
+        let image = image.on_submit(Message::GroundImage(shown.clone(), true));
+        let mut image = line("Image", LABEL, image).push(push("Choose…", Kind::Plain, Message::PickImage));
+        if now.image.is_some() {
+            image = image.push(undo("image"));
+        }
+        let [_, _, yellow, blue, magenta, cyan] = self.look.hues;
+        let ground = self.look.background;
+        let mut colors = row![swatch(ground, now.color.is_none(), true, Message::Change(vec![Change::none(&path("color"))]))].spacing(2);
+        for c in [[0; 3], style::mix(ground, blue, 0.25), style::mix(ground, magenta, 0.25), style::mix(ground, cyan, 0.25), style::mix(ground, yellow, 0.25), self.look.text] {
+            let on = now.color.is_some_and(|own| own.0 == c);
+            colors = colors.push(swatch(c, on, false, Message::Change(vec![Change::new(&path("color"), style::hex(c))])));
+        }
+        let hint = style::hex(now.color.map_or(ground, |c| c.0));
+        let color = line("Color", LABEL, colors).push(field(&self.draft.ground, &hint, 86.0, Message::GroundHex));
+        let mut part = column![wrapped(parts.into()), image.height(30), color.height(30)].spacing(6);
+        if now.image.is_some() {
+            part = part.push(line("Color over the image", LABEL - 12.0, slide(Slide::Dim, 0.0, now.dim)).height(30));
+        }
+        // The app's own is the window's.
+        if area != Area::App {
+            part = part.push(line("Opacity", LABEL - 12.0, slide(Slide::Opacity, 0.0, now.opacity)).height(30));
+        }
+        column![all, part].spacing(14).into()
     }
 
     fn agents(&self) -> Element<'_, Message> {
@@ -223,8 +306,8 @@ impl App {
         };
         let two = row![pick("Portrait", 2, "two", Shape::Portrait), pick("Landscape", 2, "two", Shape::Landscape)];
         let three = row![
-            pick("Portrait first", 3, "three", Shape::Portrait),
-            pick("Landscape on bottom", 3, "three", Shape::Landscape),
+            pick("Portrait", 3, "three", Shape::Portrait),
+            pick("Landscape", 3, "three", Shape::Landscape),
         ];
         column![
             line("Two agents", LABEL, two.spacing(6)),
@@ -378,23 +461,13 @@ impl App {
         let tray = turn("Stay in the tray when closed", "tray", self.settings.tray);
         let glow = turn("Glow", "glow", self.settings.glow);
         let motion = turn("Motion", "motion", self.settings.motion);
-        let mut all = column![title, tray, glow, motion].spacing(4);
-        if wayland() {
-            let now = (self.settings.background.opacity * 100.0).round();
-            let step = |by: f32| {
-                let to = (now + by).clamp(10.0, 100.0);
-                (to != now).then(|| Message::Change(vec![Change::new(&["background", "opacity"], f64::from(to) / 100.0)]))
-            };
-            all = all.push(line("Opacity", LONG, ui::stepper(format!("{now}%"), step(-5.0), step(5.0))).height(30));
-            all = all.push(turn("Blur what is behind the window", "blur", self.settings.blur));
-        }
-        all.into()
+        column![title, tray, glow, motion].spacing(4).into()
     }
 
     fn files(&self) -> Element<'_, Message> {
         let open = |words, name| push(words, Kind::Plain, Message::OpenFile(name));
         wrapped(vec![
-            open("Settings and backgrounds", "settings.toml"),
+            open("Settings", "settings.toml"),
             open("Graphs", "graphs.toml"),
             open("Your styles", "styles"),
             open("Your agents", "agents"),

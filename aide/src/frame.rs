@@ -22,7 +22,7 @@ impl<M> canvas::Program<M> for Mark {
 
     fn draw(&self, _: &(), r: &Renderer, _: &Theme, area: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
         let mut frame = canvas::Frame::new(r, area.size());
-        let stroke = canvas::Stroke::default().with_color(style::ink()).with_width(1.2);
+        let stroke = canvas::Stroke::default().with_color(style::ink().scale_alpha(style::clear()[0])).with_width(1.2);
         let (w, h) = (area.width, area.height);
         let mut line = |a: (f32, f32), b: (f32, f32)| {
             frame.stroke(&canvas::Path::line(Point::new(a.0, a.1), Point::new(b.0, b.1)), stroke);

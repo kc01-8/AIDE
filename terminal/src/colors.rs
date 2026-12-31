@@ -3,6 +3,7 @@
 use alacritty_terminal::term::color::Colors;
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicU8, Ordering};
 
 pub type Rgb8 = [u8; 3];
 
@@ -41,6 +42,20 @@ pub const PLAIN: Palette = Palette {
 };
 
 static NOW: RwLock<Palette> = RwLock::new(PLAIN);
+
+/// How much of coloured cells and of letters shows, to 255.
+static CLEAR: [AtomicU8; 2] = [const { AtomicU8::new(255) }; 2];
+
+/// From 0 to 1.
+pub fn set_clear(shapes: f32, text: f32) {
+    for (now, new) in CLEAR.iter().zip([shapes, text]) {
+        now.store((new.clamp(0.0, 1.0) * 255.0).round() as u8, Ordering::Relaxed);
+    }
+}
+
+pub fn clear() -> [u8; 2] {
+    CLEAR.each_ref().map(|c| c.load(Ordering::Relaxed))
+}
 
 pub fn now() -> Palette {
     *NOW.read().unwrap_or_else(|e| e.into_inner())
