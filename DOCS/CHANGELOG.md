@@ -13,6 +13,13 @@
 
 ---
 
+## 2026-12-31 — Matrix graphs are made of falling code
+- **The Matrix style has a fill of its own,** `code`: bars, areas and pies of falling letters with shining edges, and faint rain behind each
+  graph. The rain moves on when the graphs change, so it costs nothing at rest. Any style can use it.
+- **The README's clip shows more styles:** calm ones over the agents, and Nyan Cat, Shroomz, Matrix, 80s Corpo and Growing World over the graphs.
+- `assets/social.png` is the picture for links to the project. It is set by hand on GitHub: Settings, General, Social preview.
+- Code: new `aide/src/code_rain.rs`, `Fill::Code`.
+
 ## 2026-12-31 — README with a clip of everything
 - **New README:** logo, name, subtitle, and one clip in `assets/demo.gif`, recorded by `tools/demo.py` with scripted agents in a made-up project.
 - **In narrow windows an agent's bar fits:** the test result is a green or red dot, and "changed" is left out. Buttons used to run over the edge.

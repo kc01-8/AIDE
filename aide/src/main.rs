@@ -4,6 +4,7 @@ mod agent;
 mod board;
 mod charts;
 mod claim;
+mod code_rain;
 mod commands;
 mod crew;
 mod dialog;

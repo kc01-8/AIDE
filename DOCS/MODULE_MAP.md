@@ -142,6 +142,8 @@
 
 ### src/dialog.rs — `image() -> Result<Option<PathBuf>, String>`: the desktop's file dialog, through its portal. Waits for the user
 
+### src/code_rain.rs — the falling letters of the `code` fill: `CELL`, `dots(column, row, step)`, `light(column, row, step)`, `sparse(column)`
+
 ### src/crew.rs — how agent 1 works with the others: `run(args)` is the `crew` command in its session, `call(text, answer) -> Option<Call>` reads it in the app, `Ask { Show, Send, Read, News }`, `task(line)`, `guide(..)`, `refused(text)`, `LEAD`
 ### crew.md, crew-git.md, crew-plain.md — what `crew` alone prints: the agents now, the commands, how to plan
 

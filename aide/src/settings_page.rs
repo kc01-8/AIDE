@@ -488,6 +488,7 @@ pub fn own_style(look: &Look, name: &str) -> String {
         Fill::Spots => "spots",
         Fill::Swirl => "swirl",
         Fill::Mushrooms => "mushrooms",
+        Fill::Code => "code",
     };
     // The comments of our own style explain each part.
     let mut text = String::new();

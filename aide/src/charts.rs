@@ -1,10 +1,12 @@
 //! Paints the page of graphs in the look of Claude Customizer's: a picture of all shapes, and the words
 //! that go on it. Slow for the wilder styles, so it happens off the drawing thread.
 
+use crate::code_rain::{self, CELL};
 use crate::facts::{Form, Graph, short};
 use crate::style::{Fill, Hue, Look, Rgb8, mix};
 use iced::advanced::image::Handle;
 use iced::{Rectangle, Size};
+use std::sync::atomic::{AtomicU32, Ordering};
 use tiny_skia::*;
 
 pub const GAP: f32 = 6.0;
@@ -80,6 +82,8 @@ pub fn paint(wanted: Wanted) -> Page {
         look,
         waves: None,
         dots: None,
+        // The rain falls on when a graph changes, and only then: nothing is painted for its sake.
+        step: (STEP.fetch_add(1, Ordering::Relaxed) % 100_000) as i32,
         words: Vec::new(),
     };
     for (n, card) in wanted.cards.iter().enumerate() {
@@ -97,6 +101,8 @@ pub fn paint(wanted: Wanted) -> Page {
     Page { picture, words, wanted }
 }
 
+static STEP: AtomicU32 = AtomicU32::new(0);
+
 struct Painter<'a> {
     map: Pixmap,
     size: Size,
@@ -113,6 +119,8 @@ struct Painter<'a> {
     waves: Option<Pixmap>,
     /// White spots that repeat, in real pixels.
     dots: Option<Pixmap>,
+    /// How far the falling code is.
+    step: i32,
     words: Vec<Words>,
 }
 
@@ -328,6 +336,70 @@ impl Painter<'_> {
         self.waves = waves;
     }
 
+    /// Falling code in the cells of an area that are inside, by their corners. `shift` moves the cells.
+    fn code(&mut self, area: Rectangle, shift: (f32, f32), hue: Rgb8, bright: f32, inside: impl Fn(Rectangle) -> bool) {
+        let dpi = self.scale.sx;
+        // Dots are whole pixels, or the letters blur.
+        let dot = dpi.round().max(1.0);
+        let head = mix(hue, [255; 3], 0.72);
+        let (w, h) = CELL;
+        // Cells are counted from the page's corner, so that streams run on from one shape to the next.
+        for column in (area.x / w).floor() as i32 - 1..=((area.x + area.width) / w) as i32 {
+            if bright < 0.5 && !code_rain::sparse(column) {
+                continue;
+            }
+            for row in (area.y / h).floor() as i32 - 1..=((area.y + area.height) / h) as i32 {
+                let cell = Rectangle { x: column as f32 * w + shift.0, y: row as f32 * h + shift.1, width: w, height: h };
+                if !inside(cell) {
+                    continue;
+                }
+                let light = code_rain::light(column, row, self.step);
+                let paint = Paint { anti_alias: false, ..solid(if light == 1.0 { head } else { hue }, (0.16 + 0.84 * light) * bright) };
+                let (x, y) = (((cell.x + 1.0) * dpi).round(), ((cell.y + 1.0) * dpi).round());
+                for (dx, dy, long) in code_rain::dots(column, row, self.step) {
+                    let run = Rect::from_xywh(x + f32::from(dx) * dot, y + f32::from(dy) * dot, f32::from(long) * dot, dot);
+                    if let Some(run) = run {
+                        self.map.fill_rect(run, &paint, Transform::identity(), None);
+                    }
+                }
+            }
+        }
+    }
+
+    /// A line that shines.
+    fn neon(&mut self, line: &Path, hue: Rgb8, width: f32) {
+        for (more, alpha) in [(7.0, 0.09), (4.0, 0.16), (1.6, 0.3)] {
+            self.stroke(line, &solid(hue, alpha), width + more);
+        }
+        self.stroke(line, &solid(mix(hue, [255; 3], 0.25), 1.0), width);
+    }
+
+    /// A bar of falling code, brightest at its value.
+    fn code_bar(&mut self, area: Rectangle, hue: Rgb8, across: bool) {
+        let (x1, y1) = (area.x + area.width, area.y + area.height);
+        let (value, foot) = if across { ((x1, 0.0), (area.x, 0.0)) } else { ((0.0, area.y), (0.0, y1)) };
+        let Some(shape) = rounded(area, [0.0; 4]) else { return };
+        let narrow = area.width.min(area.height) < CELL.0 + 1.0;
+        // Too thin for letters: light alone.
+        let (from, to) = if narrow { (0.95, 0.25) } else { (0.42, 0.1) };
+        self.fill_path(&shape, &run(value, foot, vec![(0.0, hue, from), (1.0, hue, to)]), None);
+        if !narrow {
+            let fits = |c: Rectangle| c.x + 1.0 >= area.x && c.x + 6.0 <= x1 && c.y + 1.0 >= area.y && c.y + 8.0 <= y1;
+            // As many whole cells as there is room for, in the middle.
+            let middle = |from: f32, long: f32, cell: f32| (from + (long % cell) / 2.0).rem_euclid(cell);
+            let shift = if across { (0.0, middle(area.y, area.height, CELL.1)) } else { (middle(area.x, area.width, CELL.0), 0.0) };
+            self.code(area, shift, hue, 1.0, fits);
+        }
+        let tip = path(|p| {
+            let (from, to) = if across { ((x1, area.y), (x1, y1)) } else { ((area.x, area.y), (x1, area.y)) };
+            p.move_to(from.0, from.1);
+            p.line_to(to.0, to.1);
+        });
+        if let Some(tip) = tip {
+            self.neon(&tip, hue, 1.6);
+        }
+    }
+
     fn partner(&self, hue: Rgb8) -> Rgb8 {
         let [red, green, yellow, blue, magenta, cyan] = self.look.hues;
         let pairs = [(green, cyan), (blue, magenta), (cyan, blue), (magenta, cyan), (yellow, red), (red, yellow)];
@@ -339,7 +411,7 @@ impl Painter<'_> {
         // From the value to the foot of the bar.
         let (value, foot) = if across { ((x1, 0.0), (area.x, 0.0)) } else { ((0.0, area.y), (0.0, y1)) };
         match self.fill {
-            Fill::Flat => self.fill_path(shape, &solid(hue, 1.0), None),
+            Fill::Flat | Fill::Code => self.fill_path(shape, &solid(hue, 1.0), None),
             Fill::Spots => self.spots(shape, Some(hue)),
             Fill::Swirl => self.swirl(shape),
             Fill::Shaded | Fill::Mushrooms => {
@@ -365,6 +437,9 @@ impl Painter<'_> {
     fn bar(&mut self, area: Rectangle, hue: Rgb8, across: bool) {
         if self.fill == Fill::Mushrooms && area.width > 3.0 && area.height > 3.0 {
             return self.mushroom(area, hue, across);
+        }
+        if self.fill == Fill::Code {
+            return self.code_bar(area, hue, across);
         }
         let by = 5f32.min((area.width.min(area.height) - 1.0) / 2.0).max(0.0);
         let by = if across { [0.0, by, by, 0.0] } else { [by, by, 0.0, 0.0] };
@@ -441,6 +516,10 @@ impl Painter<'_> {
             if self.outlines {
                 self.stroke(&edge, &solid(mix(self.ground, self.ink, 0.15), 1.0), 1.0);
             }
+        }
+        if self.fill == Fill::Code {
+            let (x1, y1) = (area.x + area.width - 3.0, area.y + area.height - 3.0);
+            self.code(area, (0.0, 0.0), hue, 0.13, |c| c.x > area.x + 2.0 && c.y > area.y + 2.0 && c.x + c.width < x1 && c.y + c.height < y1);
         }
         let y = area.y + 15.0;
         let right = area.x + area.width - 11.0;
@@ -577,6 +656,30 @@ impl Painter<'_> {
                 self.crossed(flowers(whole, middle, 15.0), &solid([255, 250, 240], 0.3), mask.as_ref());
                 stroke = Some(mix(hue, [255; 3], 0.35));
             }
+            Fill::Code => {
+                self.fill_path(&below, &run((0.0, whole.y), (0.0, foot), vec![(0.0, hue, 0.3), (1.0, hue, 0.05)]), None);
+                // Under the line where it is lowest above the cell.
+                let height = |x: f32| {
+                    let at = ((x - left) / (right - left) * (points.len() - 1) as f32).clamp(0.0, (points.len() - 1) as f32);
+                    let (a, b) = (points[at as usize], points[(at as usize + 1).min(points.len() - 1)]);
+                    a.1 + (b.1 - a.1) * at.fract()
+                };
+                let inside = |c: Rectangle| {
+                    let top = height(c.x).max(height(c.x + c.width));
+                    c.x >= left && c.x + 6.0 <= right && c.y + 1.0 >= top && c.y + 8.0 <= foot
+                };
+                self.code(whole, (0.0, 0.0), hue, 0.9, inside);
+                if let Some(line) = path(|p| along(p, 0.0)) {
+                    self.neon(&line, hue, 1.8);
+                }
+                let &(x, y) = points.last().expect("there are two or more");
+                for (reach, color, alpha) in [(9.0, hue, 0.16), (6.0, hue, 0.3), (3.4, mix(hue, [255; 3], 0.75), 1.0)] {
+                    if let Some(dot) = PathBuilder::from_circle(x, y, reach) {
+                        self.fill_path(&dot, &solid(color, alpha), None);
+                    }
+                }
+                stroke = None;
+            }
             _ => {
                 self.coat(&below, whole, hue, false);
                 stroke = stroke.filter(|_| self.fill == Fill::Fade);
@@ -687,7 +790,7 @@ impl Painter<'_> {
         let shapes: Vec<_> = cuts.iter().map(|&c| slice(c)).collect();
         for (shape, &color) in shapes.iter().zip(&colors) {
             if let Some(shape) = shape {
-                self.fill_path(shape, &solid(color, 1.0), None);
+                self.fill_path(shape, &solid(color, if self.fill == Fill::Code { 0.24 } else { 1.0 }), None);
             }
         }
         let disc = PathBuilder::from_circle(x, y, radius);
@@ -698,6 +801,21 @@ impl Painter<'_> {
                 let mask = self.mask(disc);
                 self.crossed(flowers(whole, (x, y), radius / 3.0), &solid([255, 250, 240], 0.42), mask.as_ref());
                 self.crossed(flowers(whole, (x, y), radius), &solid(self.ground, 0.3), mask.as_ref());
+            }
+            (Fill::Code, Some(disc)) => {
+                for (&(from, to), &color) in cuts.iter().zip(&colors) {
+                    let inside = |c: Rectangle| {
+                        let turn = |x1: f32, y1: f32| {
+                            let turn = (y1 - y).atan2(x1 - x);
+                            if turn < -std::f32::consts::FRAC_PI_2 { turn + std::f32::consts::TAU } else { turn }
+                        };
+                        let far = [(c.x, c.y), (c.x + c.width, c.y), (c.x, c.y + c.height), (c.x + c.width, c.y + c.height)];
+                        let here = turn(c.center_x(), c.center_y());
+                        here >= from && here < to && far.iter().all(|f| (f.0 - x).hypot(f.1 - y) < radius)
+                    };
+                    self.code(whole, (0.0, 0.0), color, 1.0, inside);
+                }
+                self.neon(disc, self.look.hues[1], 1.4);
             }
             (Fill::Swirl, _) => {
                 // The same shards in each twelfth of the circle.
@@ -782,12 +900,34 @@ mod tests {
             .map(|(form, graph)| Some(Card { title: "A title".into(), form, hue: Hue::Magenta, graph }))
             .collect();
         let (looks, _) = crate::style::load(std::path::Path::new("/nowhere"));
-        for key in ["midnight", "slate", "vaporwave", "nyan", "doge", "lsd", "shroomz"] {
+        for key in ["midnight", "slate", "vaporwave", "nyan", "doge", "lsd", "shroomz", "matrix"] {
             let look = looks.iter().find(|l| l.key == key).unwrap().clone();
             for size in [Size::new(900.0, 600.0), Size::new(60.0, 40.0)] {
                 let page = paint(Wanted { size, dpi: 1.25, look: look.clone(), clear: 1.0, cards: cards.clone() });
                 assert!(page.words.iter().all(|w| w.x.is_finite() && w.y.is_finite()), "{key}");
             }
+        }
+    }
+
+    /// How long a page takes in each style: `cargo test --release paint_time -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn paint_time() {
+        let items: Vec<_> = (0..6).map(|i| (format!("part {i}"), (9 - i) as f64)).collect();
+        let values = (0..30).map(|i| 5.0 + (i * 7 % 11) as f64).collect();
+        let columns = Graph::Columns { note: "x".into(), values, ticks: Default::default() };
+        let items = Graph::Items { note: "x".into(), items };
+        let four = [(Form::Line, &columns), (Form::Upright, &columns), (Form::Bars, &items), (Form::Pie, &items)];
+        let cards: Vec<_> = (0..9)
+            .map(|i| Some(Card { title: "A title".into(), form: four[i % 4].0, hue: Hue::Cyan, graph: Some(four[i % 4].1.clone()) }))
+            .collect();
+        let (looks, _) = crate::style::load(std::path::Path::new("/nowhere"));
+        for look in looks.iter().filter(|l| ["aide", "matrix", "shroomz", "lsd"].contains(&l.key.as_str())) {
+            let start = std::time::Instant::now();
+            for _ in 0..10 {
+                paint(Wanted { size: Size::new(1500.0, 800.0), dpi: 1.0, look: look.clone(), clear: 1.0, cards: cards.clone() });
+            }
+            println!("{:8} {:.1} ms", look.key, start.elapsed().as_secs_f64() * 100.0);
         }
     }
 

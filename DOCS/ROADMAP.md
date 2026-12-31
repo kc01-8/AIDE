@@ -59,6 +59,7 @@ starting, claim what you take, and don't duplicate.
 | Effort beside the model, and `model` and `effort` from the master prompt | 🚧 to check | kc / main | `effort high on bravo` |
 | Holding ↑ or ↓ keeps moving through the graph list | 🚧 to check | kc / main | |
 | README with logo, subtitle and one GIF of everything | 🚧 to check | kc / main | Agents at work, adding and removing them, live graphs, styles |
+| Matrix style: graph effects of its own; more styles in the clip | 🚧 to check | kc / main | Clip: five loud styles over the graphs, calm ones over the agents |
 | First page: projects by when they were last open | 🚧 to check | kc / main | Today, yesterday, last week and so on; empty ones hidden |
 | Claude Code's trust question once, not in each agent | 🚧 to check | kc / main | The others open after the answer |
 | Glow and motion | 🚧 to check | kc / main | Focus glow that glides, a yellow one that closes in, dots that pop in. Off switches in Settings |

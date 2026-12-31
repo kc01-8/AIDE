@@ -78,11 +78,11 @@ with open(f"{repo}/DOCS/CHANGELOG.md", "w") as f:
     days = [time.strftime("%Y-%m-%d", time.gmtime(now - 86400 * d)) for d in (1, 3, 4, 9, 15, 16, 24, 33)]
     f.write("# Changes\n" + "".join(f"\n## {d} — {w}\n- Done.\n" for d, w in zip(days, WORDS)))
 git("init", "-q", "-b", "main")
-for n in range(46):
+for n in range(120):
     for path in random.sample(FILES, random.randint(1, 3)):
         grow(path, random.randint(6, 40))
     git("add", "-A")
-    ago = 86400 * 40 * (1 - n / 46) ** 1.4 + random.randint(600, 9000)
+    ago = 86400 * 40 * (1 - n / 120) ** 1.1 + random.randint(600, 9000)
     git("commit", "-q", "-m", WORDS[n % len(WORDS)], at=now - ago - 1500, who=random.choice(["Sam", "Sam", "Robin", "Kim"]))
 
 # ------------------------------------------------------------------ the recording
@@ -135,24 +135,28 @@ try:
         time.sleep(0.25)
     rest(False)
     time.sleep(0.8)
-    # The graphs, while the project grows.
+    # Calm styles over the agents. The file is looked at twice a second.
+    mark(1.7)
+    for name in ("midnight", "blackout", "matrix", "gruvbox", "abyss", "forest", "slate", "aide"):
+        style(name)
+        time.sleep(0.9)
+    # The graphs, while the project grows, and the loud styles over them.
     key("Alt_L+g")
     mark(1.6)
-    ends = time.time() + 6.5
     n = 0
-    while time.time() < ends:
-        for path in random.sample(FILES, 3):
-            grow(path, random.randint(30, 160))
-        git("add", "-A")
-        git("commit", "-q", "-m", WORDS[n % len(WORDS)], who=random.choice(["Sam", "Robin", "Kim"]))
-        n += 1
-        time.sleep(0.12)
-    key("Alt_L+g")
-    # Styles. The file is looked at twice a second.
-    mark(2.2)
-    for name in ("tokyo", "gruvbox", "vaporwave", "matrix", "dracula", "sunrise", "nord", "hotdog", "catppuccin", "world", "corpo", "aide"):
+    for name, long in (("aide", 3.0), ("nyan", 2.4), ("shroomz", 2.4), ("matrix", 3.2), ("corpo", 2.4), ("world", 2.4)):
         style(name)
-        time.sleep(0.72)
+        ends = time.time() + long
+        while time.time() < ends:
+            for path in random.sample(FILES, 3):
+                grow(path, random.randint(8, 40))
+            git("add", "-A")
+            git("commit", "-q", "-m", WORDS[n % len(WORDS)], who=random.choice(["Sam", "Robin", "Kim"]))
+            n += 1
+            time.sleep(0.22)
+    style("aide")
+    key("Alt_L+g")
+    time.sleep(0.5)
     # The timeline alone, then the keys with the logo.
     mark(1.2)
     key("Alt_L+Down")
@@ -182,7 +186,7 @@ for (start, speed), end in zip(marks, [m[0] for m in marks[1:]] + [ended]):
     a, b = start - began + offset, end - began + offset
     parts.append(f"[0:v]trim={a:.3f}:{b:.3f},setpts=(PTS-STARTPTS)/{speed}[v{len(parts)}]")
 joined = "".join(f"[v{n}]" for n in range(len(parts)))
-graph = ";".join(parts) + f";{joined}concat=n={len(parts)},fps={FPS},scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
+graph = ";".join(parts) + f";{joined}concat=n={len(parts)},fps={FPS},scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
 os.makedirs(os.path.dirname(CLIP), exist_ok=True)
 subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", raw, "-filter_complex", graph, "-loop", "0", CLIP], check=True)
 print(f"{CLIP}: {os.path.getsize(CLIP) / 1e6:.1f} MB, {sum((b - a[0]) / a[1] for a, b in zip(marks, [m[0] for m in marks[1:]] + [ended])):.1f} s")

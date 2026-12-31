@@ -43,6 +43,7 @@ pub enum Fill {
     Spots,
     Swirl,
     Mushrooms,
+    Code,
 }
 
 /// One of a style's colours, by its place in `Look::hues`.

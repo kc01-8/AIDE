@@ -20,7 +20,7 @@ cyan = "#5cd6e8"
 # Leave this out for cyan, magenta, yellow and blue. In the order of the corners.
 agents = ["#5cd6e8", "#f082d2", "#ffb44d", "#a882ff"]
 
-# How graphs are filled: shaded, flat, fade, rainbow, spots, swirl or mushrooms.
+# How graphs are filled: shaded, flat, fade, rainbow, spots, swirl, mushrooms or code.
 fill = "shaded"
 # Whether graphs stand on a lighter ground, and have an outline.
 raised = false

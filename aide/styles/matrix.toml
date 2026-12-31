@@ -9,6 +9,6 @@ blue = "#3fc48f"
 magenta = "#7dff9b"
 cyan = "#19e6a0"
 
-fill = "flat"
+fill = "code"
 raised = false
 outlines = true
