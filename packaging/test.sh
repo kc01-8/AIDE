@@ -7,7 +7,7 @@ export AIDE="${AIDE:-/usr/bin/aide}"
 "$AIDE" --version
 mkdir -p target
 failed=
-[ $# -gt 0 ] || set -- agents use commands crew widgets settings keys frame look timeline claims spaces tray setup glow anywhere scroll
+[ $# -gt 0 ] || set -- agents use commands crew widgets settings keys frame look timeline claims files spaces tray setup glow anywhere scroll
 for check; do
   echo "== $check"
   if ! out=$(timeout 180 python3 check.py "$check" 2>&1) || echo "$out" | grep -q '^FAIL'; then failed="$failed $check"; fi

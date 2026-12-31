@@ -551,6 +551,11 @@ fn needed(copy: &Path) -> bool {
     mode() != Mode::Off && known() && !Project::find(copy).is_ok_and(|p| !p.git || p.agent_in(copy).is_none())
 }
 
+/// Whether agent has to claim something before it may change anything.
+pub fn lacks(copy: &Path, project: &Project, agent: &str) -> bool {
+    needed(copy) && !all(project).iter().any(|c| c.is_of(agent))
+}
+
 /// The project and the agent's name, from a folder within its copy.
 fn whose(folder: &Path) -> Result<(Project, String, PathBuf), String> {
     let project = Project::find(folder)?;
@@ -619,7 +624,7 @@ fn reads(command: &str) -> bool {
             _ => parts.last_mut().unwrap().push(c),
         }
     }
-    let ours = [terminal::keep::claim_script(), terminal::keep::crew_script()].map(|f| f.map(|f| f.display().to_string()).unwrap_or_default());
+    let ours = [terminal::keep::claim_script(), terminal::keep::crew_script(), terminal::keep::show_script()].map(|f| f.map(|f| f.display().to_string()).unwrap_or_default());
     let reads = |part: &str| {
         let words: Vec<&str> = part.split_whitespace().collect();
         let has = |bad: &[&str]| words.iter().any(|w| bad.iter().any(|b| w.starts_with(b)));
@@ -673,6 +678,9 @@ pub fn run(args: &[String]) -> Option<i32> {
             let copy = Path::new(copy);
             if needed(copy) && let Ok((project, agent, _)) = whose(copy) {
                 println!("{}", brief(&project, &agent));
+            }
+            if let Some(words) = crate::in_use::briefing(copy) {
+                println!("{words}");
             }
             let session = std::env::var("SHPOOL_SESSION_NAME").unwrap_or_default();
             if Project::agent_of(&session) == Some(crate::crew::LEAD) {

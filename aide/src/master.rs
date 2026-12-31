@@ -412,6 +412,10 @@ fn one(part: &Value, line: &str, all: &mut Vec<Said>) -> Result<(), String> {
         }
         "stop" => all.push(Said::Do(Order::Stop(if who.is_empty() { (0..4).collect() } else { who }))),
         "open" => all.push(Said::Do(Order::Open(who))),
+        "file" => match part["file"].as_str().map(str::trim).filter(|f| !f.is_empty()) {
+            Some(file) => all.push(Said::Do(Order::File(who.first().copied(), file.to_owned()))),
+            None => return Err("Which file?".into()),
+        },
         "full" => all.push(Said::Do(Order::Full(who[0]))),
         "changes" => all.push(Said::Do(Order::Changes(who[0]))),
         "accept" => all.extend(each(Order::Accept)),

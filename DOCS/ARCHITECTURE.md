@@ -96,6 +96,16 @@ Rules for everything built here:
   until the server has that merge, or others would begin again. `.git/aide-place` tells this clone's claims from others'.
 - **Everything about claims that uses the network is in `claim::net`:** it asks for no password, gives up after 25 s, and skips the
   project's own hooks.
+- **Files in use** (`in_use.rs`) are names in `SESSION.files` in the runtime folder, the last changed one at the end. They are not in `DOCS/`,
+  because the agents' copies would see each other's lists only after a merge. A `PreToolUse` hook on edits runs `aide --using`, which adds the
+  file or refuses it with exit code 2. A busy agent's file is always refused; one that waits to be accepted, or that is newer in the project,
+  once per file (`SESSION.told`). `DOCS/*.md` are left out.
+- **The lists follow Git:** `Project::work` calls `in_use::refresh`, which takes off what has no changes, but never while the agent is busy,
+  since the hook runs before the edit. Changes made through the shell get in there too, so they show but are not prevented.
+- **The setup command comes from the user's settings only,** never from the project: a cloned project could otherwise run anything. It waits in
+  `$XDG_DATA_HOME/aide/setup/SESSION.sh` and removes itself once it went well.
+- **Nothing on the screen is ever run.** `editor::open` gives text files (no zero byte in the first 8000) to the editor, a fixed list of other
+  kinds to `xdg-open`, and refuses the rest. `xdg-open` with any file could start a program.
 - **The settings file belongs to the user.** Only `look::change` writes to it, and keeps comments and everything else. All of it
   goes through the watcher thread, one change after another, and shows once the file has been read again (`Message::Loaded`).
 - **Commands in `graphs.toml` run as the user.** They come only from the user's own settings folder, never from a project. Each
@@ -172,6 +182,9 @@ lock → `Painter::row` turns each row into an image, or finds it already drawn 
 Input goes back through `keys::encode`, `keys::paste` or `keys::mouse` → `Session::send`.
 
 ---
+
+Edits: the hook's `aide --using` writes `SESSION.files` → the watcher thread reads all four every 0.5 s → `Message::Using` → Alt+E and the
+timeline's overlaps (`in_use::overlaps`). `SessionStart` runs `aide --hello`, which tells an agent its name, ports and how to show a file.
 
 ## 6. Storage & external services
 

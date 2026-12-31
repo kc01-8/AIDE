@@ -19,6 +19,8 @@ pub enum Order {
     Roadmap,
     Keys,
     Which(&'static str),
+    /// A file for the user's editor, from the copy of that agent, or of the one in use.
+    File(Option<usize>, String),
     /// For agent 1 to work out with the others.
     Lead(String),
 }
@@ -105,7 +107,7 @@ pub fn exact(line: &str, to: &To) -> Option<Order> {
     if line.starts_with('/') {
         return Some(Order::Tell(to.here.clone(), line.to_owned()));
     }
-    if let Some(order) = known(line, to) {
+    if let Some(order) = known(line, to).or_else(|| file(line)) {
         return Some(order);
     }
     if let Some((who, message)) = addressed(line) {
@@ -167,6 +169,23 @@ fn known(line: &str, to: &To) -> Option<Order> {
         return Some(order);
     }
     Some(Order::Run(who?, commands::find(&short.join(" "))?))
+}
+
+/// "open src/main.rs:20", "show main.rs from bravo". A name with more words around it is a message.
+fn file(line: &str) -> Option<Order> {
+    let mut words = line.split_whitespace();
+    if !matches!(words.next()?.to_lowercase().as_str(), "open" | "show" | "edit") {
+        return None;
+    }
+    let name = words.next()?.trim_matches(['"', '\'', '`']).trim_end_matches(['.', '?', '!', ',']);
+    let rest: Vec<&str> = words.collect();
+    let who = match rest[..] {
+        [] => None,
+        ["from" | "of" | "in" | "on", who] => Some(agent_word(&who.to_lowercase())?),
+        _ => return None,
+    };
+    let named = name.contains(['.', '/']) && name.contains(char::is_alphanumeric) && !name.contains("://");
+    named.then(|| Order::File(who, name.to_owned()))
 }
 
 fn page_word(word: &str) -> bool {
@@ -253,6 +272,7 @@ impl Order {
             Self::Keys => "keys",
             Self::Roadmap => "roadmap",
             Self::Which(what) => what,
+            Self::File(..) => "open in your editor",
             Self::Lead(_) => "leads",
         }
     }
@@ -261,6 +281,7 @@ impl Order {
         match self {
             Self::Tell(who, _) | Self::Run(who, _) | Self::Stop(who) | Self::Open(who) => who,
             Self::Full(i) | Self::Changes(i) | Self::Accept(i) | Self::Discard(i) => std::slice::from_ref(i),
+            Self::File(who, _) => who.as_slice(),
             Self::Lead(_) => &[crate::crew::LEAD],
             Self::Graphs | Self::Settings | Self::Keys | Self::Roadmap | Self::Which(_) => &[],
         }
@@ -390,5 +411,15 @@ mod tests {
         agent::rename(crate::project::AGENTS);
         assert!(agent::bad_name("two words").is_some() && agent::bad_name("All").is_some());
         assert!(agent::bad_name("7").is_some() && agent::bad_name("Zoë-2").is_none());
+    }
+
+    #[test]
+    fn files_go_to_the_editor() {
+        let file = |who, name: &str| Some(Order::File(who, name.into()));
+        assert_eq!(super::file("open src/main.rs:20"), file(None, "src/main.rs:20"));
+        assert_eq!(super::file("show `main.rs` from bravo"), file(Some(1), "main.rs"));
+        for line in ["open delta", "open https://a.b", "open main.rs and fix it", "open ...", "open main.rs from nowhere", "read main.rs"] {
+            assert_eq!(super::file(line), None, "{line}");
+        }
     }
 }

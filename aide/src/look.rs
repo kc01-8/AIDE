@@ -44,6 +44,12 @@ pub struct Settings {
     /// The Claude model that reads the master prompt, or "off".
     pub master: String,
     pub suggestions: bool,
+    /// Whether the desktop says so when an agent needs the user or is done.
+    pub notifications: bool,
+    /// The command of the user's editor, if it is not the desktop's default.
+    pub editor: Option<String>,
+    /// A shell command for new copies of a project, by the project's folder.
+    pub setup: BTreeMap<String, String>,
     /// Whether agents claim their work in the roadmap first, and who sees that.
     pub claims: crate::claim::Mode,
     /// How much of buttons, panels and lines shows, and of all text.
@@ -75,6 +81,9 @@ impl Default for Settings {
             keys: Default::default(),
             master: "sonnet".into(),
             suggestions: true,
+            notifications: true,
+            editor: None,
+            setup: Default::default(),
             claims: Default::default(),
             ui_opacity: 1.0,
             text_opacity: 1.0,

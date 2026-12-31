@@ -46,11 +46,28 @@ The bar above each terminal also shows its model and effort, how full its contex
 In a Git project, each agent works in its own Git worktree on its own branch: `aide/alpha`, `aide/bravo` and so on.
 
 - The copies are in `~/.local/share/aide/worktrees/`. Nothing reaches your own branch until you accept it.
-- A new copy starts from your last commit. Changes you have not committed, and ignored files such as `.env`, are not in it.
+- A new copy starts from your last commit. Changes you have not committed are not in it.
 - Agents commit as you, with their own name behind yours, such as `Sam:Alpha`, and with your address.
 
 Without Git, or before the first commit, all agents work in the folder itself. Their changes are there at once, and there is nothing to
-accept or undo in AIDE, so give them different files. If the project gets Git later, agents that are open stay in the folder until they are closed.
+accept or undo in AIDE. If the project gets Git later, agents that are open stay in the folder until they are closed.
+
+##### Get a new copy ready to run
+- **Ignored files:** AIDE copies `.env` files into each new copy. To choose others, list them in `.worktreeinclude` in your project, one pattern
+  per line as in `.gitignore`. Claude Code reads the same file.
+- **A setup command,** such as `npm install`, runs once in each new copy before the agent starts. Set it for each project in Settings, New copies of
+  this project. If it fails, it runs again the next time.
+- **Ports:** each agent has five of its own, so that all of them can run your project at the same time. `$AIDE_PORT` is the first.
+
+#### Two agents, one file
+AIDE knows which files each agent is changing and checks before every edit.
+
+- A file that another agent is working on is refused. The agent does its other parts first, or tells you that it waits.
+- If the other agent is done but you have not accepted its work yet, or the file changed in your project meanwhile, the agent is told once and
+  then decides.
+- When two agents have still changed the same file, a yellow bar joins their lines on the timeline and names it.
+
+Documents in `DOCS/` are left out, because AIDE merges them line by line. Without Git, a file is free again when the agent stops working.
 
 #### Accept, send back or discard their work
 An agent with new work shows these once it has stopped working:
@@ -86,6 +103,17 @@ The terminals show Claude Code by itself. Add-ons that change its look are off h
 | Wheel, Shift+PageUp and PageDown | Scroll back |
 | Hold Shift with the mouse | Select even when the program uses the mouse |
 | Ctrl+click on a web link | Open it in your browser |
+| Ctrl+click on a file or folder | Open it in your editor or file manager, at the line that is named |
+
+#### Open files in your editor
+AIDE has no text editor. Files open in your default one, from the copy of the agent they belong to:
+
+- Ctrl+click a path in a terminal.
+- Alt+E opens the file the agent changed last, and Alt+Shift+E its folder.
+- `open cart.rs` in the master prompt, or `open cart.rs:20 from bravo`.
+- Tell an agent to show you a file.
+
+Settings, Files can name another editor. Pictures, PDFs, audio and video open in their own programs, and nothing is ever run.
 
 ### Master prompt
 
@@ -98,6 +126,7 @@ One line at the top of the window for all agents. Alt+Up goes there. On the righ
 | `tell bravo to use CSV`, `bravo, use CSV` | The same |
 | `the blue one: ...`, `tell purple to ...` | Send it to the agent with that color, if only one has it |
 | `stop everything`, `stop bravo` | Stop them. Their work is kept |
+| `open cart.rs`, `open cart.rs:20 from bravo` | Open a file in your editor |
 | `open delta`, `full alpha` | Open an agent, or show it full screen |
 | `changes alpha`, `accept alpha`, `discard alpha` | The same as the agent's own buttons |
 | `graphs`, `settings`, `roadmap`, `keys` | Open or close them |
@@ -115,6 +144,7 @@ Each command sends one exact text to the agent you are in. Add a name, a color o
 | `review` | `/code-review` |
 | `run all tests` | Run all tests. |
 | `fix tests` | Fix the failing tests. |
+| `run` | Run the project and tell me where to see it. If it needs a port, use $AIDE_PORT. |
 | `build` | Build the project. |
 | `commit` | Commit your changes. |
 | `update docs` | Update the docs. |
@@ -181,6 +211,8 @@ Larger dots are merges, tags and the tasks you gave. Small dots are the tools an
 | The agent's own color | Other files changed |
 
 Settings, Timeline dots changes these colors.
+
+A yellow bar between two agents means that both changed the same file.
 
 #### Move and zoom
 Drag or use the arrows to move, the wheel or `+` and `-` to zoom, and End to come back to Now.
@@ -289,6 +321,8 @@ of your choice: click it in Settings, then press the new one.
 | Show all shortcuts | Ctrl+~ | Ctrl+~ | Ctrl+~ | Ctrl+~ |
 | Add an agent | Alt+Plus | Alt+Plus | Ctrl+F9 | Ctrl+Shift+Plus |
 | Remove an agent | Alt+Minus | Alt+Minus | Ctrl+F10 | Ctrl+Shift+Minus |
+| Open the active file | Alt+E | Alt+E | Ctrl+F11 | Ctrl+Shift+E |
+| Open its folder | Alt+Shift+E | Alt+Shift+E | Ctrl+Shift+F11 | Ctrl+Shift+F |
 | Blue workspace | Alt+Left | Alt+H | Ctrl+Shift+F1 | Ctrl+Shift+Left |
 | Violet workspace | Alt+Right | Alt+L | Ctrl+Shift+F2 | Ctrl+Shift+Right |
 
@@ -301,6 +335,7 @@ The Settings button is at the top right. Changes show at once and are written to
 |---|---|
 | Style | The look of the whole app |
 | Agents | Names, colors and sets of both |
+| New copies of this project | A command to run in each agent's new copy |
 | Layout | Where two and three open agents go |
 | Timeline dots | What color means what |
 | Master prompt | Which Claude model reads it, or none, and suggestions |
@@ -308,8 +343,8 @@ The Settings button is at the top right. Changes show at once and are written to
 | Keys | The four sets, and keys of your own |
 | Terminals | Text size and font |
 | Backgrounds and transparency | Opacity, blur, and a background for each part |
-| Window | System title bar and borders, tray, glow and motion |
-| Files | Opens the settings, the graphs, and the folders with your styles and agents |
+| Window | System title bar and borders, tray, notifications, glow and motion |
+| Files | Your editor. Opens the settings, the graphs, and the folders with your styles and agents |
 
 ### Projects and window
 
@@ -337,6 +372,10 @@ A yellow light on the icon means an agent needs you.
 
 Quit ends every agent and closes AIDE. The next start opens the same agents, and `/resume` in Claude Code brings a conversation back, also after
 restarting the PC. To have the window's x end AIDE instead, turn off "Stay in the tray when closed" in Settings.
+
+#### Notifications
+While you are in another window, your desktop tells you when an agent needs you or has finished. Click the message to go to that agent. For work
+that agent 1 handed out, only agent 1 reports. Settings, Window turns this off.
 
 #### AIDE's own window frame
 Drag the free part of the bar to move the window, double-click it to maximize, and right-click it for your desktop's window menu. Drag the edges

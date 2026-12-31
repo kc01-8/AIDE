@@ -23,6 +23,7 @@ Answer only with JSON, one object per line, and one line for each thing to do:
 {"do":"run","command":"...","to":["{first}"]}   one of the commands below, which send a fixed text
 {"do":"stop","to":["{first}"]}   interrupt agents
 {"do":"open","to":["{first}"]}   open a closed agent, or go to one that is open
+{"do":"file","file":"src/main.rs:20","to":["{first}"]}   open a file from an agent's copy in the person's editor; leave out "to" for the agent in use
 {"do":"full","to":["{first}"]}   show one agent full screen
 {"do":"changes","to":["{first}"]}   show what an agent changed
 {"do":"accept","to":["{first}"]}   merge an agent's work into the project

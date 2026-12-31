@@ -64,6 +64,16 @@ starting, claim what you take, and don't duplicate.
 | First page: projects by when they were last open | 🚧 to check | kc / main | Today, yesterday, last week and so on; empty ones hidden |
 | Claude Code's trust question once, not in each agent | 🚧 to check | kc / main | The others open after the answer |
 | Glow and motion | 🚧 to check | kc / main | Focus glow that glides, a yellow one that closes in, dots that pop in. Off switches in Settings |
+| Open files in the default editor: Ctrl+click a path, `open FILE` in the master prompt | 🚧 to check | kc / main | From the right agent's copy. AIDE has no text editor of its own |
+| Alt+E opens the agent's active file in the editor, Alt+Shift+E its folder | 🚧 to check | kc / main | |
+| Set up each agent's copy: ignored files, a setup command, a port of its own | 🚧 to check | kc / main | Reads `.worktreeinclude`, as Claude Code does |
+| `run`, `run alpha and bravo` in the master prompt | 🚧 to check | kc / main | Starts the project from that agent's copy. No button |
+| Desktop notifications | 🚧 to check | kc / main | An agent needs you or has finished, while you are in another window |
+| Files in use: a short list per agent, checked before every edit | 🚧 to check | kc / main | Names only, emptied when not in use. Overlaps stand out on the timeline |
+| Comments on lines of the changes, sent back together | 🔲 | — | |
+| Pull requests and GitHub's checks | 🔲 | — | Checks as dots on the timeline; a failure goes to an agent in one step |
+| Go back to an earlier point | 🔲 | kc | To discuss |
+| Other agents: Codex, Gemini, Grok Build, open ones | 🔲 | — | After the app is complete |
 | More of Claude Customizer's widgets | 🔲 | — | Scenes, companion, notifications, hover help, disk graphs |
 | Laptop to PC over SSH | 🧊 | — | Not tested with `shpool` |
 | Pick the program for roles 1 to 5 | 🧊 | — | Agents 1 to 4 and the master prompt. After AIDE is complete with Claude. Gemini, Codex, Grok Build and open agents, each as stripped down as the Claude one |

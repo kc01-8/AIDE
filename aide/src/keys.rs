@@ -15,12 +15,15 @@ pub enum Act {
     Keys,
     More,
     Fewer,
+    /// The file the agent changed last, in the user's editor, and its folder.
+    File,
+    Folder,
     /// To the first or the second one.
     Workspace(usize),
 }
 
 impl Act {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::Agent(0),
         Self::Agent(1),
         Self::Agent(2),
@@ -33,6 +36,8 @@ impl Act {
         Self::Keys,
         Self::More,
         Self::Fewer,
+        Self::File,
+        Self::Folder,
         Self::Workspace(0),
         Self::Workspace(1),
     ];
@@ -48,6 +53,8 @@ impl Act {
             Self::Keys => "keys",
             Self::More => "add",
             Self::Fewer => "remove",
+            Self::File => "file",
+            Self::Folder => "folder",
             Self::Workspace(i) => ["blue", "violet"][i],
         }
     }
@@ -63,6 +70,8 @@ impl Act {
             Self::Keys => "Show all shortcuts",
             Self::More => "Add an agent",
             Self::Fewer => "Remove an agent",
+            Self::File => "Open the active file",
+            Self::Folder => "Open the folder",
             Self::Workspace(i) => ["Blue workspace", "Violet workspace"][i],
         }
         .into()
@@ -141,16 +150,16 @@ impl Combo {
 }
 
 /// Name in the settings, name for people, and what goes with the four agents, the prompt, the timeline,
-/// graphs, roadmap, stop all, the keys, one agent more or fewer, and the two workspaces. Desktops keep Alt+~ for themselves.
-pub const SCHEMAS: [(&str, &str, [&str; 14]); 4] = [
-    ("alt", "Alt and arrows", ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+Up", "Alt+Down", "Alt+G", "Alt+R", "Alt+Backspace", "Ctrl+~", "Alt+Plus", "Alt+Minus", "Alt+Left", "Alt+Right"]),
-    ("vim", "Alt and J K", ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+K", "Alt+J", "Alt+G", "Alt+R", "Alt+Backspace", "Ctrl+~", "Alt+Plus", "Alt+Minus", "Alt+H", "Alt+L"]),
-    ("function", "Function keys", ["Ctrl+F1", "Ctrl+F2", "Ctrl+F3", "Ctrl+F4", "Ctrl+F5", "Ctrl+F6", "Ctrl+F7", "Ctrl+F8", "Ctrl+F12", "Ctrl+~", "Ctrl+F9", "Ctrl+F10", "Ctrl+Shift+F1", "Ctrl+Shift+F2"]),
-    ("ctrl-shift", "Ctrl and Shift", ["Ctrl+Shift+1", "Ctrl+Shift+2", "Ctrl+Shift+3", "Ctrl+Shift+4", "Ctrl+Shift+Up", "Ctrl+Shift+Down", "Ctrl+Shift+G", "Ctrl+Shift+R", "Ctrl+Shift+Backspace", "Ctrl+~", "Ctrl+Shift+Plus", "Ctrl+Shift+Minus", "Ctrl+Shift+Left", "Ctrl+Shift+Right"]),
+/// graphs, roadmap, stop all, the keys, one agent more or fewer, the file, the folder, and the two workspaces. Desktops keep Alt+~ for themselves.
+pub const SCHEMAS: [(&str, &str, [&str; 16]); 4] = [
+    ("alt", "Alt and arrows", ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+Up", "Alt+Down", "Alt+G", "Alt+R", "Alt+Backspace", "Ctrl+~", "Alt+Plus", "Alt+Minus", "Alt+E", "Alt+Shift+E", "Alt+Left", "Alt+Right"]),
+    ("vim", "Alt and J K", ["Alt+1", "Alt+2", "Alt+3", "Alt+4", "Alt+K", "Alt+J", "Alt+G", "Alt+R", "Alt+Backspace", "Ctrl+~", "Alt+Plus", "Alt+Minus", "Alt+E", "Alt+Shift+E", "Alt+H", "Alt+L"]),
+    ("function", "Function keys", ["Ctrl+F1", "Ctrl+F2", "Ctrl+F3", "Ctrl+F4", "Ctrl+F5", "Ctrl+F6", "Ctrl+F7", "Ctrl+F8", "Ctrl+F12", "Ctrl+~", "Ctrl+F9", "Ctrl+F10", "Ctrl+F11", "Ctrl+Shift+F11", "Ctrl+Shift+F1", "Ctrl+Shift+F2"]),
+    ("ctrl-shift", "Ctrl and Shift", ["Ctrl+Shift+1", "Ctrl+Shift+2", "Ctrl+Shift+3", "Ctrl+Shift+4", "Ctrl+Shift+Up", "Ctrl+Shift+Down", "Ctrl+Shift+G", "Ctrl+Shift+R", "Ctrl+Shift+Backspace", "Ctrl+~", "Ctrl+Shift+Plus", "Ctrl+Shift+Minus", "Ctrl+Shift+E", "Ctrl+Shift+F", "Ctrl+Shift+Left", "Ctrl+Shift+Right"]),
 ];
 
 #[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Keys([Combo; 14]);
+pub struct Keys([Combo; 16]);
 
 impl Keys {
     /// `own` are the settings under [keys]: `schema`, and actions with a key of their own.
@@ -163,7 +172,7 @@ impl Keys {
         if let Some(odd) = own.keys().find(|k| *k != "schema" && !Act::ALL.iter().any(|a| a.key() == *k)) {
             return Err(format!("settings: \"{odd}\" under [keys] is not something keys can do"));
         }
-        let mut all = [Combo { mods: Modifiers::ALT, code: Code::F1 }; 14];
+        let mut all = [Combo { mods: Modifiers::ALT, code: Code::F1 }; 16];
         for (i, act) in Act::ALL.iter().enumerate() {
             let text = own.get(act.key()).map_or(schema.2[i], String::as_str);
             all[i] = Combo::parse(text).map_err(|why| format!("settings: the key for {}: {why}", act.key()))?;

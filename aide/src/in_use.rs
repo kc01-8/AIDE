@@ -1,0 +1,362 @@
+//! Which files each agent is changing. Claude Code asks here before every edit, so two agents do not
+//! change the same file at the same time. The lists hold names only, live outside the project, and
+//! lose what an agent has no changes in any more.
+//!
+//! They are not in the project, because each agent works in its own copy of that: the others would
+//! see the list only once the work was accepted.
+
+use crate::agent::{self, State};
+use crate::project::{AGENTS, Project};
+use crate::{claim, look, settings_path, team};
+use serde_json::Value;
+use std::collections::HashSet;
+use std::io::Read;
+use std::path::{Path, PathBuf};
+use terminal::{editor, keep};
+
+/// Documents are merged line by line, and all agents write in them.
+fn shared(file: &str) -> bool {
+    file.ends_with(".md") && (file.starts_with("DOCS/") || file.contains("/DOCS/"))
+}
+
+fn read(session: &str) -> Vec<String> {
+    let text = keep::using_file(session).ok().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    text.lines().filter(|l| !l.is_empty()).map(str::to_owned).collect()
+}
+
+fn write(session: &str, files: &[String]) {
+    if let Ok(file) = keep::using_file(session) {
+        let _ = std::fs::write(file, files.iter().map(|f| format!("{f}\n")).collect::<String>());
+    }
+}
+
+/// What an agent was told about already, and may do if it tries again.
+fn told(session: &str) -> Option<PathBuf> {
+    Some(keep::using_file(session).ok()?.with_extension("told"))
+}
+
+/// Has the agents ask one after the other.
+fn lock() -> Option<std::fs::File> {
+    let file = std::fs::File::create(keep::using_file("all").ok()?.with_extension("lock")).ok()?;
+    file.lock().ok().map(|()| file)
+}
+
+/// The files of the four agents, the last one changed at the end. Cheap: reads four small files.
+pub fn all(project: &Project) -> [Vec<String>; 4] {
+    std::array::from_fn(|i| read(&project.session_of(&project.agent(i))))
+}
+
+/// Two agents with changes in the same file.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Overlap {
+    pub agents: (usize, usize),
+    pub files: Vec<String>,
+}
+
+pub fn overlaps(all: &[Vec<String>; 4]) -> Vec<Overlap> {
+    let pairs = (0..4).flat_map(|a| (a + 1..4).map(move |b| (a, b)));
+    let both = |(a, b): (usize, usize)| all[a].iter().filter(|f| !shared(f) && all[b].contains(f)).cloned().collect();
+    pairs.map(|agents| Overlap { agents, files: both(agents) }).filter(|o| !o.files.is_empty()).collect()
+}
+
+/// Has the list say what Git says. An agent at work may be about to write a file that is on it already,
+/// so then nothing is taken off. Slow: runs git.
+pub fn refresh(project: &Project, i: usize, busy: bool) {
+    let session = project.session_of(&project.agent(i));
+    let Ok(copy) = project.place(i) else { return };
+    let branch = format!("HEAD...{}", project.branch(i));
+    let made = project.git(&["-c", "core.quotePath=false", "diff", "--name-only", &branch]);
+    let loose = Project::git_in(&copy, &["-c", "core.quotePath=false", "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]);
+    let (Ok(made), Ok(loose)) = (made, loose) else { return };
+    // The first line may have lost a space at its start.
+    let loose = loose.lines().filter_map(|l| Some(l.trim_start().split_once(' ')?.1.trim_start().rsplit(" -> ").next()?.trim_matches('"')));
+    let there: Vec<String> = made.lines().chain(loose).map(str::to_owned).collect();
+    let _lock = lock();
+    let old = read(&session);
+    let new = joined(&old, there, busy);
+    if new != old {
+        write(&session, &new);
+    }
+    if !busy && let Some(told) = told(&session) {
+        let _ = std::fs::remove_file(told);
+    }
+}
+
+/// The order they were changed in stays. Those nobody saw being changed go first.
+fn joined(old: &[String], there: Vec<String>, keep_all: bool) -> Vec<String> {
+    let known: HashSet<&String> = old.iter().collect();
+    let mut new: Vec<String> = Vec::new();
+    for file in there.iter().filter(|f| !known.contains(f)) {
+        if !new.contains(file) {
+            new.push(file.clone());
+        }
+    }
+    let stay = old.iter().filter(|f| keep_all || there.contains(f)).cloned();
+    new.extend(stay);
+    new
+}
+
+/// Agent's work is in the project, or was thrown away.
+pub fn clear(project: &Project, agent: &str) {
+    let session = project.session_of(agent);
+    let _lock = lock();
+    let files = [keep::using_file(&session).ok(), told(&session)];
+    files.into_iter().flatten().for_each(|f| drop(std::fs::remove_file(f)));
+}
+
+struct Other {
+    name: String,
+    busy: bool,
+    files: Vec<String>,
+    claims: String,
+}
+
+/// The other agents on this project, from both workspaces.
+fn others(project: &Project, me: &str) -> Vec<Other> {
+    let ids = ["", "-2"].into_iter().flat_map(|end| (0..4).map(move |i| (i, end)));
+    let ids = ids.map(|(i, end)| (i, end, format!("{}{end}", AGENTS[i].to_lowercase()))).filter(|(.., id)| id != me);
+    ids.filter_map(|(i, end, id)| {
+        let session = project.session_of(&id);
+        let files = read(&session);
+        let state = keep::status_file(&session).ok().and_then(|f| std::fs::read_to_string(f).ok());
+        let busy = state.is_some_and(|w| State::read(&w).busy());
+        // Without copies, what is done is there for everyone.
+        if files.is_empty() || !project.git && !busy {
+            return None;
+        }
+        let claims = keep::claims_file(&session).ok().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+        Some(Other { name: format!("{}{end}", agent::name(i)), busy, files, claims: claims.lines().collect::<Vec<_>>().join(", ") })
+    })
+    .collect()
+}
+
+/// Whether agent `me` may change `file` now. If not, why.
+fn begin(project: &Project, me: &str, copy: &Path, file: &str) -> Result<(), String> {
+    let session = project.session_of(me);
+    let _lock = lock();
+    let mut own = read(&session);
+    if !shared(file) {
+        let others = others(project, me);
+        let on = |busy| others.iter().find(|o| o.busy == busy && o.files.iter().any(|f| f == file));
+        if let Some(o) = on(true) {
+            let about = if o.claims.is_empty() { String::new() } else { format!(" for \"{}\"", o.claims) };
+            return Err(format!(
+                "Not now: {} is working on {file}{about}. Do the parts that do not need this file first, then try again. \
+                 If nothing else is left, stop and tell the person that you wait for {0}.",
+                o.name
+            ));
+        }
+        // The rest is worth knowing, but may be meant.
+        let why = match on(false) {
+            Some(o) => Some(format!("{} has changes in {file} that the person has not accepted yet", o.name)),
+            None => newer(project, copy, file).map(|branch| {
+                format!("{file} was changed in the project after your copy was made. Bring that in first, once your own changes are committed: git merge {branch}")
+            }),
+        };
+        if let (Some(why), Some(told)) = (why, told(&session)) {
+            let known = std::fs::read_to_string(&told).unwrap_or_default();
+            if !known.lines().any(|l| l == file) {
+                let _ = std::fs::write(&told, format!("{known}{file}\n"));
+                return Err(format!("{why}. If this cannot wait, keep the change small and try again: the next time it goes through."));
+            }
+        }
+    }
+    if own.last().is_none_or(|last| last != file) {
+        own.retain(|f| f != file);
+        own.push(file.to_owned());
+        write(&session, &own);
+    }
+    Ok(())
+}
+
+/// The project's branch, if that changed this file since the copy was last level with it.
+fn newer(project: &Project, copy: &Path, file: &str) -> Option<String> {
+    if !project.git {
+        return None;
+    }
+    let head = project.git(&["rev-parse", "HEAD"]).ok()?;
+    let changed = Project::git_in(copy, &["diff", "--name-only", &format!("HEAD...{head}"), "--", file]).ok()?;
+    let branch = project.git(&["branch", "--show-current"]).ok()?;
+    (!changed.is_empty() && !branch.is_empty()).then_some(branch)
+}
+
+/// The name of a file within `copy`, also of one that is still to be made.
+fn within(copy: &Path, file: &str) -> Option<String> {
+    let file = copy.join(file);
+    let mut folder = file.parent()?;
+    let mut rest = PathBuf::from(file.file_name()?);
+    let real = loop {
+        match folder.canonicalize() {
+            Ok(real) => break real,
+            Err(_) => {
+                rest = Path::new(folder.file_name()?).join(rest);
+                folder = folder.parent()?;
+            }
+        }
+    };
+    let name = real.join(rest).strip_prefix(copy.canonicalize().ok()?).ok()?.to_string_lossy().into_owned();
+    (!name.contains('\n') && !name.starts_with(".git/")).then_some(name)
+}
+
+/// What an agent hears about the others with each message.
+fn brief(project: &Project, me: &str) -> Option<String> {
+    let others = others(project, me);
+    let lines: Vec<String> = others
+        .iter()
+        .filter_map(|o| {
+            let files: Vec<&str> = o.files.iter().rev().filter(|f| !shared(f)).map(String::as_str).take(8).collect();
+            (!files.is_empty()).then(|| format!("{} ({}): {}", o.name, if o.busy { "working" } else { "waits to be accepted" }, files.join(", ")))
+        })
+        .collect();
+    (!lines.is_empty()).then(|| format!("Files the others are changing, so work elsewhere: {}", lines.join("; ")))
+}
+
+/// The agents are called what the user calls them, also in here.
+fn names() {
+    let Ok(file) = settings_path() else { return };
+    let settings = look::Settings::load(&file).unwrap_or_default();
+    editor::choose(settings.editor.clone());
+    let teams = team::load(&file.with_file_name("agents")).0;
+    let Some(team) = teams.iter().find(|t| t.key == settings.team) else { return };
+    let own = settings.names.all();
+    let names = std::array::from_fn(|i| own[i].unwrap_or(&team.names[i]));
+    if team::twice(&names).is_none() {
+        agent::rename(names);
+    }
+}
+
+/// This session's project and agent.
+fn whose(copy: &Path) -> Option<(Project, String, usize)> {
+    let session = std::env::var("SHPOOL_SESSION_NAME").ok()?;
+    let i = Project::agent_of(&session)?;
+    let project = Project::find(copy).ok()?.of_session(&session);
+    let me = [AGENTS[i].to_lowercase(), format!("{}-2", AGENTS[i].to_lowercase())].into_iter().find(|a| project.session_of(a) == session)?;
+    Some((project, me, i))
+}
+
+/// What an agent is told once, when its session begins.
+fn hello(project: &Project, me: &str, i: usize) -> String {
+    let copy = if project.git { format!(" You work in your own copy of it, on the branch aide/{me}.") } else { String::new() };
+    let port = project.port(i, me.ends_with("-2"));
+    let show = keep::show_script().map(|f| f.display().to_string()).unwrap_or_default();
+    format!(
+        "You are {}, one of up to four agents that work on this project for one person, in AIDE.{copy}\n\
+         - Servers: use the ports {port} to {} and no others, because the other agents run theirs too. $AIDE_PORT is the first.\n\
+         - To show the person a file in their own editor: {show} FILE:LINE\n\
+         - AIDE checks each edit, and refuses files that another agent is working on.",
+        agent::name(i),
+        port + 4
+    )
+}
+
+/// The same for the session this runs in.
+pub fn briefing(copy: &Path) -> Option<String> {
+    let (project, me, _) = whose(copy)?;
+    names();
+    brief(&project, &me)
+}
+
+/// The parts of this program that Claude Code and agents run. None if this is not one of them.
+pub fn run(args: &[String]) -> Option<i32> {
+    let words: Vec<&str> = args.iter().map(String::as_str).collect();
+    match words[..] {
+        // Before an edit. 2 stops it.
+        ["--using", copy] => {
+            let mut text = String::new();
+            let _ = std::io::stdin().read_to_string(&mut text);
+            let call: Value = serde_json::from_str(&text).unwrap_or_default();
+            let input = &call["tool_input"];
+            let copy = Path::new(copy);
+            let file = input["file_path"].as_str().or(input["notebook_path"].as_str()).and_then(|f| within(copy, f));
+            let (Some(file), Some((project, me, _))) = (file, whose(copy)) else { return Some(0) };
+            // Without a claim this edit is refused anyway.
+            if claim::lacks(copy, &project, &me) {
+                return Some(0);
+            }
+            names();
+            match begin(&project, &me, copy, &file) {
+                Ok(()) => Some(0),
+                Err(why) => {
+                    eprintln!("{why}");
+                    Some(2)
+                }
+            }
+        }
+        ["--hello", copy] => {
+            names();
+            if let Some((project, me, i)) = whose(Path::new(copy)) {
+                println!("{}", hello(&project, &me, i));
+            }
+            Some(0)
+        }
+        ["--show", ref file @ ..] if !file.is_empty() => {
+            names();
+            let text = file.join(" ");
+            let found = terminal::find_file(&text, Path::new(".")).ok_or(format!("There is no file {text}"));
+            Some(match found.and_then(|(file, line)| editor::open(&file, line)) {
+                Ok(()) => 0,
+                Err(why) => {
+                    eprintln!("{why}");
+                    1
+                }
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The file that `open NAME` means: a path, or a name that only one file has. Slow: runs git.
+pub fn find(folder: &Path, text: &str) -> Result<(PathBuf, Option<u32>), String> {
+    if let Some(found) = terminal::find_file(text, folder) {
+        return Ok(found);
+    }
+    let (name, line) = match text.split_once(':') {
+        Some((name, line)) => (name, line.split(':').next().and_then(|n| n.parse().ok())),
+        None => (text, None),
+    };
+    let all = Project::git_in(folder, &["-c", "core.quotePath=false", "ls-files", "--cached", "--others", "--exclude-standard"]).unwrap_or_default();
+    let end = format!("/{}", name.to_lowercase());
+    let found: Vec<&str> = all.lines().filter(|f| format!("/{}", f.to_lowercase()).ends_with(&end)).collect();
+    match found[..] {
+        [one] => Ok((folder.join(one), line)),
+        [] => Err(format!("There is no file {name}")),
+        _ => Err(format!("Which one: {}{}", found[..found.len().min(4)].join(", "), if found.len() > 4 { " ..." } else { "" })),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn list(files: &[&str]) -> Vec<String> {
+        files.iter().map(|f| f.to_string()).collect()
+    }
+
+    #[test]
+    fn overlaps_leave_out_documents() {
+        let all = [list(&["a.rs", "DOCS/ROADMAP.md"]), list(&["b.rs"]), list(&["DOCS/ROADMAP.md", "a.rs", "b.rs"]), vec![]];
+        let found: Vec<_> = overlaps(&all).into_iter().map(|o| (o.agents, o.files.join(" "))).collect();
+        assert_eq!(found, [((0, 2), "a.rs".into()), ((1, 2), "b.rs".into())]);
+        assert!(shared("game/DOCS/CHANGELOG.md") && !shared("README.md") && !shared("DOCS/a.rs"));
+    }
+
+    #[test]
+    fn lists_follow_git() {
+        let old = list(&["gone.rs", "b.rs", "a.rs"]);
+        let there = || list(&["a.rs", "b.rs", "sed.rs"]);
+        assert_eq!(joined(&old, there(), false), ["sed.rs", "b.rs", "a.rs"]);
+        assert_eq!(joined(&old, there(), true), ["sed.rs", "gone.rs", "b.rs", "a.rs"]);
+    }
+
+    #[test]
+    fn names_are_seen_from_the_copy() {
+        let copy = std::env::temp_dir().join(format!("aide-within-{}", std::process::id()));
+        std::fs::create_dir_all(copy.join("src")).unwrap();
+        let file = |f: &str| within(&copy, f);
+        assert_eq!(file(copy.join("src/new.rs").to_str().unwrap()).as_deref(), Some("src/new.rs"));
+        assert_eq!(file("a/b/c.rs").as_deref(), Some("a/b/c.rs"));
+        assert_eq!(file("src/../../other/x"), None);
+        assert_eq!(file("/etc/passwd"), None);
+        std::fs::remove_dir_all(&copy).unwrap();
+    }
+}

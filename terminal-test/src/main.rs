@@ -117,7 +117,7 @@ fn main() -> iced::Result {
     }
     let mut title = program.first().map_or("claude", |p| p).to_owned();
     if let Some(name) = &o.keep {
-        program = keep::command(name, program, o.folder.as_deref(), None, &[]).unwrap_or_else(|e| fail(&e));
+        program = keep::command(name, program, o.folder.as_deref(), None, None, &[]).unwrap_or_else(|e| fail(&e));
         title.clone_from(name);
     }
     if program.is_empty() {
@@ -238,6 +238,7 @@ fn view(app: &App) -> Element<'_, Message> {
         active: true,
         on_press: None,
         reserved: |_, _| false,
+        files: None,
     };
     container(terminal).padding(6).into()
 }

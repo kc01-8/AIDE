@@ -7,7 +7,8 @@ pub mod history;
 mod paint;
 mod scene;
 
-use crate::agent::State as Doing;
+use crate::agent::{self, State as Doing};
+use crate::in_use::Overlap;
 use crate::steps::Ahead;
 use crate::{glow, style};
 use camera::{Camera, LANE};
@@ -34,6 +35,8 @@ pub struct Timeline<'a> {
     pub notes: [String; 4],
     /// What each agent is likely to do next.
     pub ahead: [Vec<Ahead>; 4],
+    /// Agents with changes in the same files.
+    pub overlaps: Vec<Overlap>,
     /// What the project's roadmap has next.
     pub next: Vec<String>,
     pub dpi: f32,
@@ -89,7 +92,7 @@ struct State {
     new: Vec<(Mark, Instant)>,
 }
 
-type Shown = (u32, [Doing; 4], [String; 4], [Vec<Ahead>; 4], Vec<String>);
+type Shown = (u32, [Doing; 4], [String; 4], [Vec<Ahead>; 4], Vec<String>, Vec<Overlap>);
 
 /// Tells the same commit or step in another history.
 type Mark = (i64, String);
@@ -146,7 +149,7 @@ impl Labels {
 
 impl Timeline<'_> {
     fn shown(&self) -> Shown {
-        (self.version, self.states, self.notes.clone(), self.ahead.clone(), self.next.clone())
+        (self.version, self.states, self.notes.clone(), self.ahead.clone(), self.next.clone(), self.overlaps.clone())
     }
 }
 
@@ -472,6 +475,22 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
             let mut write = |r: &mut Renderer, content: &str, x: f32, y: f32, color, alpha: f32| {
                 fit(r, content, x, y, f32::INFINITY, false, color, alpha).map(|(_, to)| to)
             };
+            // A bar from one agent to the other, where both are now.
+            let at = |i: usize| h.branches.iter().find(|b| b.agent == Some(i)).map(|b| focus + ((b.lane as f64 - top) * row) as f32);
+            for (n, o) in self.overlaps.iter().enumerate() {
+                let (Some(a), Some(b)) = (at(o.agents.0), at(o.agents.1)) else { continue };
+                let x = x_of(h.end) - 2.0 - 7.0 * n as f32;
+                let warn = style::color(colors.attention);
+                fill(r, x - 3.0, a.min(b), 10.0, (a - b).abs(), Color { a: 0.2, ..warn });
+                fill(r, x, a.min(b), 4.0, (a - b).abs(), warn);
+                for y in [a, b] {
+                    let ring = Rectangle { x: x_of(h.end) - 9.0, y: y - 9.0, width: 18.0, height: 18.0 };
+                    if ring.y >= bounds.y && ring.y + ring.height <= bounds.y + bounds.height {
+                        let border = iced::Border { color: warn, width: 2.5, radius: 9.0.into() };
+                        r.fill_quad(renderer::Quad { bounds: ring, border, ..Default::default() }, Color::TRANSPARENT);
+                    }
+                }
+            }
             for b in h.branches.iter().filter(|b| b.agent.is_some() || b.lane == 0) {
                 let last = &h.commits[*b.commits.last().expect("lines have commits")];
                 let y = focus + ((b.lane as f64 - top) * row) as f32;
@@ -483,6 +502,25 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                     None => ("Your project", main),
                 };
                 let Some(mut x) = write(r, words, x_of(last.x) + 16.0, y - LABEL * 0.7, color, 1.0) else { continue };
+                for o in &self.overlaps {
+                    let other = match b.agent {
+                        Some(i) if i == o.agents.0 => o.agents.1,
+                        Some(i) if i == o.agents.1 => o.agents.0,
+                        _ => continue,
+                    };
+                    let files = match &o.files[..] {
+                        [one] => history::shorten(one.rsplit('/').next().unwrap_or(one)),
+                        more => format!("{} files", more.len()),
+                    };
+                    let words = format!("{files}: {} too", agent::name(other));
+                    let Some(to) = write(r, &words, x + 17.0, y - LABEL * 0.7, colors.attention, 1.0) else { break };
+                    let area = Rectangle { x: x + 10.0, y: y - LABEL * 0.7 - 2.0, width: to - x - 3.0, height: LABEL * 1.4 + 4.0 };
+                    if let Some(area) = area.intersection(&bounds) {
+                        let border = iced::Border { color: style::color(colors.attention), width: 1.0, radius: 5.0.into() };
+                        r.fill_quad(renderer::Quad { bounds: area, border, ..Default::default() }, Color { a: 0.18, ..style::color(colors.attention) });
+                    }
+                    x = to + 7.0;
+                }
                 // What is still to come, for as long as there is room.
                 let next = self.next.iter().map(|words| (words.as_str(), false));
                 let ahead = b.agent.map(|i| self.ahead[i].iter().map(|a| (a.words.as_str(), a.begun)));

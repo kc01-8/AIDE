@@ -42,6 +42,13 @@ style = "aide"
 # Without an icon in the tray, closing the window ends AIDE. Agents keep running either way.
 #: tray = false
 
+# Whether your desktop tells you that an agent needs you or has finished, while you are in
+# another window.
+#: notifications = false
+
+# The editor that files open in, if it is not your desktop's default one.
+#: editor = "kate"
+
 # The Claude model that reads what you type in the master prompt, unless it is an exact
 # command: "sonnet", "haiku" or another one. "off" sends such lines to a free agent as they are.
 #: master = "haiku"
@@ -83,7 +90,7 @@ style = "aide"
 # Keys. schema is alt, vim, function or ctrl-shift. The rest changes single
 # ones: alpha, bravo, charlie, delta, prompt, timeline, graphs, roadmap, stop,
 # add and remove (an agent), blue and violet (the workspaces), and keys, which shows
-# them all.
+# them all. file and folder open what the agent in front of you works on.
 #: [keys]
 #: schema = "vim"
 #: graphs = "Alt+Shift+G"
@@ -94,6 +101,10 @@ style = "aide"
 #: color = "#101216"
 #: dim = 0.7
 #: opacity = 0.9
+
+# What to run once in each new copy of a project, by the project's folder.
+#: [setup]
+#: "/home/me/webshop" = "npm install"
 
 # A workspace: all its agents together. The other one is workspace.violet.
 #: [workspace.blue]

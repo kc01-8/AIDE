@@ -15,11 +15,13 @@ mod graphs;
 mod hotkeys;
 mod glow;
 mod icon;
+mod in_use;
 mod instance;
 mod keys;
 mod look;
 mod master;
 mod merge;
+mod notify;
 mod order;
 mod places;
 mod press;
@@ -68,6 +70,7 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
+use terminal::editor;
 use terminal::measure::{self, Stats};
 use terminal::session::Event;
 use terminal::{Reply, Session, Terminal};
@@ -221,6 +224,8 @@ struct App {
     tray: Option<TrayIcon>,
     /// The desktop shows it, so the window may go.
     in_tray: bool,
+    /// Where to send what the desktop should tell the user.
+    notes: Option<std::sync::mpsc::Sender<notify::Note>>,
     maximized: bool,
     /// The window has no title bar of the desktop's.
     own_frame: bool,
@@ -275,6 +280,11 @@ enum Message {
     Plan(Plan),
     Board(Board),
     Steps([Vec<Step>; 4], [Coming; 4], [String; 4]),
+    Using([Vec<String>; 4]),
+    /// A file on an agent's screen was clicked.
+    ShowFile(PathBuf, Option<u32>),
+    Setup(String),
+    Editor(String),
     /// Every agent was ended, so that AIDE can go too.
     Ended(Result<(), String>),
     Counted(HashMap<String, Graph>),
@@ -430,7 +440,7 @@ fn main() -> iced::Result {
     if let Some(code) = claim::run(&args[1..]) {
         std::process::exit(code);
     }
-    if let Some(code) = crew::run(&args[1..]) {
+    if let Some(code) = crew::run(&args[1..]).or_else(|| in_use::run(&args[1..])) {
         std::process::exit(code);
     }
     if let [_, flag, what] = &args[..]
@@ -523,6 +533,7 @@ fn main() -> iced::Result {
         window: None,
         focused: false,
         tray: None,
+        notes: None,
         in_tray: false,
         maximized: false,
         own_frame,
@@ -607,6 +618,7 @@ impl Loaded {
 fn watch(project: &Project, on: impl Fn() -> bool, tell: impl Fn(Message)) {
     let (mut states, mut usage, mut branches) = (Default::default(), Usage::default(), 0);
     let mut documents = None;
+    let mut using = Default::default();
     let mut followers: [Follower; 4] = Default::default();
     let mut records: [Option<String>; 4] = Default::default();
     while on() {
@@ -614,6 +626,11 @@ fn watch(project: &Project, on: impl Fn() -> bool, tell: impl Fn(Message)) {
         if now != states {
             states = now;
             tell(Message::States(now));
+        }
+        let now = in_use::all(project);
+        if now != using {
+            using = now.clone();
+            tell(Message::Using(now));
         }
         let now = project.usage();
         if now != usage {
@@ -827,6 +844,49 @@ impl App {
             let _ = to.send(lines);
         }
         task
+    }
+
+    /// Has the desktop say that agent `i` needs the user or is done, unless they are looking at AIDE.
+    fn notify(&mut self, i: usize, before: State) -> Task<Message> {
+        let (state, at) = (self.here.states[i], (self.here.place, i));
+        let words = match state {
+            State::Waiting if before != State::Unknown => "needs you",
+            // Agent 1 hears about those it gave work, and is done itself later.
+            State::Finished if before.busy() && !self.here.led[i] => "has finished",
+            _ => {
+                self.close_note(at);
+                return Task::none();
+            }
+        };
+        if self.focused || self.quitting || !self.settings.notifications || self.bench.is_some() {
+            return Task::none();
+        }
+        let mut task = Task::none();
+        let to = self.notes.get_or_insert_with(|| {
+            let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+            task = Task::run(rx, Message::Tray);
+            notify::start(move |(place, i)| drop(tx.unbounded_send(tray::Act::Agent(place, i))))
+        });
+        let about = self.here.project.as_ref().map(|p| p.name.clone()).unwrap_or_default();
+        let _ = to.send(notify::Note::Show { at, title: format!("{} {words}", agent::name(i)), about, urgent: state == State::Waiting });
+        task
+    }
+
+    fn close_note(&self, at: notify::At) {
+        if let Some(to) = &self.notes {
+            let _ = to.send(notify::Note::Close(at));
+        }
+    }
+
+    /// Opens a file from the copy of an agent, or the project's own if that agent has none. Without a name, the folder.
+    fn show_file(&self, i: usize, name: String) -> Task<Message> {
+        let Some(project) = self.here.project.clone() else { return Task::none() };
+        let open = move || {
+            let copy = project.place(i).ok().filter(|p| p.is_dir()).unwrap_or(project.root().to_owned());
+            let (file, line) = if name.is_empty() { (copy, None) } else { in_use::find(&copy, &name)? };
+            editor::open(&file, line)
+        };
+        away(open, |r| Message::Said(r.err().unwrap_or_default()))
     }
 
     fn tray_act(&mut self, act: tray::Act) -> Task<Message> {
@@ -1063,7 +1123,8 @@ impl App {
         }
         self.here.corners[i] = Corner::Opening;
         let program = self.program.clone();
-        away(move || project.open(i, program), move |command| Message::Ready(i, command))
+        let setup = self.settings.setup.get(&project.root().display().to_string()).cloned();
+        away(move || project.open(i, program, setup.as_deref()), move |command| Message::Ready(i, command))
     }
 
     fn start(&mut self, i: usize, mut command: Vec<String>) -> Task<Message> {
@@ -1129,7 +1190,12 @@ impl App {
                     window::Event::CloseRequested => return self.close_window(),
                     // By force, or `window` would be empty.
                     window::Event::Closed => return iced::exit(),
-                    window::Event::Focused => self.focused = true,
+                    window::Event::Focused => {
+                        self.focused = true;
+                        for at in (0..2).flat_map(|place| (0..4).map(move |i| (place, i))) {
+                            self.close_note(at);
+                        }
+                    }
                     window::Event::Unfocused => self.focused = false,
                     window::Event::Opened { size, .. } => {
                         self.size = size;
@@ -1285,8 +1351,11 @@ impl App {
                 for &i in changed.iter().filter(|&&i| new[i] == State::Finished) {
                     self.here.finished[i] += 1;
                 }
-                self.here.states = new;
+                let before = std::mem::replace(&mut self.here.states, new);
                 let mut tasks: Vec<_> = changed.iter().map(|&i| self.look(i)).collect();
+                for &i in &changed {
+                    tasks.push(self.notify(i, before[i]));
+                }
                 let led = self.here.led;
                 for &i in changed.iter().filter(|&&i| led[i]) {
                     match new[i] {
@@ -1309,6 +1378,21 @@ impl App {
                     tasks.push(self.handle(Message::Trusted));
                 }
                 return Task::batch(tasks);
+            }
+            Message::Using(new) => self.here.using = new,
+            Message::ShowFile(file, line) => return away(move || editor::open(&file, line), |r| Message::Said(r.err().unwrap_or_default())),
+            Message::Setup(command) => {
+                self.end_capture();
+                if let Some(root) = self.here.project.as_ref().map(|p| p.root().display().to_string()) {
+                    let path = ["setup", root.as_str()];
+                    self.change(vec![if command.trim().is_empty() { Change::none(&path) } else { Change::new(&path, command.as_str()) }]);
+                }
+                self.draft.setup = Some(command);
+            }
+            Message::Editor(command) => {
+                self.end_capture();
+                self.change(vec![if command.trim().is_empty() { Change::none(&["editor"]) } else { Change::new(&["editor"], command.as_str()) }]);
+                self.draft.editor = Some(command);
             }
             Message::Usage(new) => {
                 self.here.usage = *new;
@@ -1643,6 +1727,15 @@ impl App {
                 return Task::batch([opening, self.paint()]);
             }
             Act::Fewer => return self.remove(),
+            Act::File => {
+                let i = self.here.focus;
+                let Some(file) = self.here.using[i].last().cloned() else {
+                    self.here.notice = Some(format!("{} has no changed files", agent::name(i)));
+                    return Task::none();
+                };
+                return self.show_file(i, format!("./{file}"));
+            }
+            Act::Folder => return self.show_file(self.here.focus, String::new()),
             Act::Agent(i) if i == self.here.focus && self.spot == Spot::Agent && self.is_open(i) => {
                 self.here.full = !self.here.full;
                 Spot::Agent
@@ -1678,6 +1771,7 @@ impl App {
             Err(why) => wrong.insert(0, why),
         }
         glow::set(self.settings.glow, self.settings.motion);
+        editor::choose(self.settings.editor.clone());
         self.looks = loaded.looks;
         let key = &self.settings.style;
         match self.looks.iter().find(|l| l.key == *key) {
@@ -2256,6 +2350,7 @@ impl App {
                 self.here.waits = Some(line);
                 return self.give(Order::Open(vec![crew::LEAD]));
             }
+            Order::File(who, name) => return self.show_file(who.unwrap_or(self.here.focus), name),
             Order::Which(what) => {
                 self.here.notice = Some(format!("{what}: which agent?"));
             }
@@ -3000,7 +3095,7 @@ impl App {
             false => Vec::new(),
         });
         let next = board.doing.iter().chain(&board.todo).take(NEXT).cloned().collect();
-        timeline::Timeline { history, version: self.version, states: self.here.states, notes, ahead, next, dpi, full: self.extras.timeline }.into()
+        timeline::Timeline { history, version: self.version, states: self.here.states, notes, ahead, overlaps: in_use::overlaps(&self.here.using), next, dpi, full: self.extras.timeline }.into()
     }
 
     fn corner(&self, i: usize, dpi: f32) -> Element<'_, Message> {
@@ -3077,6 +3172,7 @@ impl App {
             active: i == self.here.focus && self.spot == Spot::Agent,
             on_press: Some(Message::Focus(i)),
             reserved,
+            files: self.here.project.as_ref().and_then(|p| Some((p.place(i).ok()?, Message::ShowFile as fn(_, _) -> _))),
         };
         let strip = container(strip).padding([0, 8]).center_y(STRIP).width(Length::Fill).clip(true).style(move |_| {
             let border = Border { radius: iced::border::top(ui::ROUND), ..Border::default() };

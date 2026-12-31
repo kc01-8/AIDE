@@ -94,7 +94,7 @@ def hold(name, down):
 
 def write(text):
     for c in text:
-        key({" ": "space", "-": "minus", ".": "period", "/": "slash", "=": "equal", ">": "Shift_L+greater", "$": "Shift_L+dollar", ":": "Shift_L+colon",
+        key({" ": "space", "-": "minus", ".": "period", "/": "slash", "=": "equal", ">": "Shift_L+greater", "$": "Shift_L+dollar", ":": "Shift_L+colon", ";": "semicolon",
              "\n": "Return"}.get(c, c))
 
 
@@ -106,6 +106,12 @@ def move(x, y):
 def button(n, down):
     T.XTestFakeButtonEvent(d, n, down, 0)
     sync(0.05)
+
+
+def focus_away():
+    """The user is in another window."""
+    X.XSetInputFocus(d, X.XDefaultRootWindow(d), 1, 0)
+    sync(0.2)
 
 
 class Event(C.Structure):

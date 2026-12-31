@@ -2,6 +2,7 @@
 
 mod boxes;
 pub mod colors;
+pub mod editor;
 pub mod keep;
 mod keys;
 mod links;
@@ -11,6 +12,7 @@ pub mod path;
 pub mod session;
 mod view;
 
+pub use links::file as find_file;
 pub use session::{Reply, Session};
 pub use view::Terminal;
 

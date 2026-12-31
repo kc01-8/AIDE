@@ -26,6 +26,9 @@ pub struct Draft {
     pub hex: [String; 9],
     /// Waiting for the new key of this.
     pub capture: Option<Act>,
+    /// The command for new copies, and the editor, while they are typed.
+    pub setup: Option<String>,
+    pub editor: Option<String>,
     pub bad_key: Option<(Act, String)>,
     pub fonts: Vec<String>,
     /// Whose background is on show, with a color that is being typed.
@@ -150,6 +153,7 @@ impl App {
             section("Style", self.styles()),
             section("Backgrounds and transparency", self.backgrounds()),
             section("Agents", self.agents()),
+            section("New copies of this project", self.copies()),
             section("Layout", self.layout()),
             section("Timeline dots", self.dots()),
             section("Master prompt", self.master_prompt()),
@@ -459,19 +463,34 @@ impl App {
             title = title.push(note("Restart AIDE to see this."));
         }
         let tray = turn("Stay in the tray when closed", "tray", self.settings.tray);
+        let notes = turn("Notifications", "notifications", self.settings.notifications);
         let glow = turn("Glow", "glow", self.settings.glow);
         let motion = turn("Motion", "motion", self.settings.motion);
-        column![title, tray, glow, motion].spacing(4).into()
+        column![title, tray, notes, glow, motion].spacing(4).into()
+    }
+
+    fn copies(&self) -> Element<'_, Message> {
+        let Some(project) = self.here.project.as_ref().filter(|p| p.git) else {
+            return note("Agents share this folder, because it has no Git history. There is nothing to set up.").into();
+        };
+        let set = self.settings.setup.get(&project.root().display().to_string());
+        let shown = self.draft.setup.as_ref().or(set).map_or("", String::as_str);
+        let command = line("Run first", LABEL, field(shown, "npm install", 330.0, Message::Setup)).height(30);
+        let about = note("Runs once in each agent's new copy. Files listed in .worktreeinclude are copied there, or .env files without that list.");
+        column![command, about].spacing(6).into()
     }
 
     fn files(&self) -> Element<'_, Message> {
         let open = |words, name| push(words, Kind::Plain, Message::OpenFile(name));
-        wrapped(vec![
+        let shown = self.draft.editor.as_ref().or(self.settings.editor.as_ref()).map_or("", String::as_str);
+        let editor = line("Editor", LABEL, field(shown, "System default", 330.0, Message::Editor)).height(30);
+        let files = wrapped(vec![
             open("Settings", "settings.toml"),
             open("Graphs", "graphs.toml"),
             open("Your styles", "styles"),
             open("Your agents", "agents"),
-        ])
+        ]);
+        column![editor, files].spacing(12).into()
     }
 }
 

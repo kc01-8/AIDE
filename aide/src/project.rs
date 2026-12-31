@@ -4,6 +4,7 @@ use crate::agent::{State, Work};
 use crate::docs;
 use crate::board;
 use crate::claim;
+use crate::in_use;
 use crate::usage::{Account, Session, Usage};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -65,6 +66,21 @@ fn data() -> Result<PathBuf, String> {
 /// Why there is nothing to accept, discard or compare.
 pub const SHARED: &str = "Without Git, agents work in the folder itself, so their changes are already in it";
 
+/// Runs in the new copy before the agent does, where the user sees it. It stays for the next start unless
+/// it went well.
+fn write_setup(script: &Path, command: Option<&str>) -> Result<(), String> {
+    let Some(command) = command.map(str::trim).filter(|c| !c.is_empty()) else {
+        let _ = std::fs::remove_file(script);
+        return Ok(());
+    };
+    let text = format!(
+        "printf 'Setting up this copy of the project\\n\\n'\n(\n{command}\n)\nif [ $? = 0 ]; then rm -f \"$0\"; \
+         else printf '\\nThe setup command failed, and runs again the next time. Going on in 5 seconds.\\n'; sleep 5; fi\nexec \"$@\"\n"
+    );
+    let made = script.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(script, text));
+    made.map_err(|e| format!("could not write {}: {e}", script.display()))
+}
+
 impl Project {
     /// The project that `folder` belongs to, also from a subfolder or an agent's copy.
     pub fn find(folder: &Path) -> Result<Self, String> {
@@ -122,6 +138,17 @@ impl Project {
 
     fn session(&self, i: usize) -> String {
         self.session_of(&self.agent(i))
+    }
+
+    /// This project the way the session `name` has it, which may be from before it got Git.
+    pub fn of_session(self, name: &str) -> Self {
+        let plain = self.without_git();
+        if self.git && name.starts_with(&format!("{}-", plain.id)) { plain } else { self }
+    }
+
+    /// The first of five ports for the servers of agent `i`. Below those that systems hand out themselves.
+    pub fn port(&self, i: usize, second: bool) -> u32 {
+        10000 + hash(&self.id) % 500 * 40 + (i as u32 + if second { 4 } else { 0 }) * 5
     }
 
     pub fn session_of(&self, agent: &str) -> String {
@@ -225,16 +252,21 @@ impl Project {
     }
 
     /// The command that opens agent `i`, in its own copy of the project if it can have one. Slow: runs git and shpool.
-    pub fn open(&self, i: usize, program: Vec<String>) -> Result<Vec<String>, String> {
+    /// `setup` is a shell command for new copies, such as one that gets what the project needs.
+    pub fn open(&self, i: usize, program: Vec<String>, setup: Option<&str>) -> Result<Vec<String>, String> {
         // One at a time: Git and shpool both dislike being set up twice at once.
         static ONE: Mutex<()> = Mutex::new(());
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let copy = self.place(i)?;
-        if self.git {
-            self.copy(&copy, &self.branch(i))?;
+        let script = data()?.join("setup").join(format!("{}.sh", self.session(i)));
+        if self.git && self.copy(&copy, &self.branch(i))? {
+            self.bring(&copy);
+            write_setup(&script, setup)?;
         }
         let docs = docs::plugin(&data()?)?;
-        keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)), &self.signed(i))
+        let mut vars = self.signed(i);
+        vars.push(("AIDE_PORT", self.port(i, self.second).to_string()));
+        keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)), Some(script.as_path()).filter(|s| s.exists()), &vars)
     }
 
     /// Has what agent `i` commits say so, as in "Sam:Alpha". The address stays the user's.
@@ -317,6 +349,7 @@ impl Project {
         // Without the lock, or this could get in the way of the agent's own git commands.
         let status = ["--no-optional-locks", "status", "--porcelain"];
         let files = git(&self.place(i)?, &status)?.lines().count();
+        in_use::refresh(self, i, self.states()[i].busy());
         Ok(Work { commits: commits.parse().unwrap_or(0), files })
     }
 
@@ -373,6 +406,7 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
             return Err(why);
         }
         claim::accepted(self, &self.agent(i), claims);
+        in_use::clear(self, &self.agent(i));
         git(&copy, &["merge", "-q", "--ff-only", &on]).map(drop)
     }
 
@@ -411,13 +445,34 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
         git(&copy, &["update-ref", &kept, "HEAD"])?;
         git(&copy, &["reset", "-q", "--hard", &target])?;
         claim::discarded(self, &self.agent(i), claims);
+        in_use::clear(self, &self.agent(i));
         Ok(kept)
     }
 
-    /// Makes the copy, or leaves the one that is there as it is.
-    fn copy(&self, folder: &Path, branch: &str) -> Result<(), String> {
+    /// Copies files that Git ignores but the project needs: those in `.worktreeinclude`, which Claude Code
+    /// reads too, or else `.env` files. What cannot be copied is left out.
+    fn bring(&self, copy: &Path) {
+        let list = self.root.join(".worktreeinclude");
+        let which = if list.is_file() { format!("--exclude-from={}", list.display()) } else { "--exclude=.env*".into() };
+        let files = |which: &str| git(&self.root, &["ls-files", "-z", "--others", "--ignored", which]).unwrap_or_default();
+        let ignored = files("--exclude-standard");
+        let ignored: std::collections::HashSet<&str> = ignored.split('\0').collect();
+        for name in files(&which).split('\0').filter(|n| !n.is_empty() && ignored.contains(n)) {
+            let (from, to) = (self.root.join(name), copy.join(name));
+            if std::fs::symlink_metadata(&to).is_ok() || to.parent().is_none_or(|p| std::fs::create_dir_all(p).is_err()) {
+                continue;
+            }
+            let _ = match std::fs::read_link(&from) {
+                Ok(target) => std::os::unix::fs::symlink(target, &to),
+                Err(_) => std::fs::copy(&from, &to).map(drop),
+            };
+        }
+    }
+
+    /// Makes the copy, or leaves the one that is there as it is. Says whether it is new.
+    fn copy(&self, folder: &Path, branch: &str) -> Result<bool, String> {
         if folder.join(".git").exists() {
-            return Ok(());
+            return Ok(false);
         }
         let path = folder.to_str().ok_or("the folder for agents has a name that is not text")?;
         let known = git(&self.root, &["rev-parse", "--verify", &format!("refs/heads/{branch}")]);
@@ -426,7 +481,7 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
         } else {
             git(&self.root, &["worktree", "add", "-b", branch, path, "HEAD"])
         };
-        made.map(drop).map_err(|e| format!("could not make a copy for the agent: {e}"))
+        made.map(|_| true).map_err(|e| format!("could not make a copy for the agent: {e}"))
     }
 }
 

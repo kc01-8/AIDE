@@ -46,7 +46,7 @@
 
 ### bench.sh — `./bench.sh [agent|tui|flood|typing] [plain|images]`: four terminals on a private Xvfb display
 
-### check.py — `agents|use|timeline|commands|crew|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
+### check.py — `agents|use|timeline|claims|files|commands|crew|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
 - Its own project, settings and sessions, removed afterwards, and a stand-in for the `claude` of the master prompt (`means(line, orders)`, `asked(kind)`). Screenshots in `target/check-*.png`. `clear` needs KDE.
 
 ### settings.example.toml — written to `~/.config/aide/settings.toml` on the first start. `#: ` marks lines a test uncomments
@@ -127,6 +127,9 @@
 `all(project)` — cheap, no network. `sync(project)` — with the Git server, slow. `accepted`, `discarded`. `run(args)` — `--claim TITLE`,
 `--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `MESSAGE` begins its commits.
 
+### src/in_use.rs — files each agent is changing: `all(project)`, `overlaps(&all) -> Vec<Overlap { agents, files }>`, `refresh(project, i, busy)` (slow), `clear(project, agent)`, `briefing(copy)`, `find(folder, text)` for `open FILE`. `run(args)` answers `--using`, `--hello` and `--show`
+### src/notify.rs — `start(click) -> Sender<Note>`: messages on the desktop, one per agent. `Note { Show, Close }`
+
 ### src/glow.rs — `Ring`, what glows, and `Rings`, which moves and draws them. `Lamp`, a light. `set`, `glows()`, `moves()`, `ease`, `FRAME`
 ### src/trust.rs — `given(root)`: whether Claude Code was told to trust a project. `file()`, where it keeps that
 ### src/tray.rs — `start(tell)` puts the icon in the tray and returns where to send its `Line`s. `Act`, what is done with it
@@ -192,20 +195,22 @@
 - `.send(bytes)`, `.paste(text)`, `.letters()` (the screen without spaces), `.resize(Grid)`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
 - `Proxy` — event listener that limits wake-ups. `Grid { columns, lines, cell }`.
 
-### src/links.rs — `at(term, point)` is the web link there, `open(url)` shows it in the browser
+### src/links.rs — `at(term, point, folder)` is the `Link { to, start, end }` there, `Target { Web, File }`. `file(text, folder)` finds a path with its line (outside: `find_file`)
+### src/editor.rs — `open(file, line)` shows a file in the user's editor, `choose(command)` sets another one, `browse(url)`
 ### src/view.rs — the Iced widget
-- `Terminal { session, stats, font, size, dpi, plain, active, on_press, reserved }` — drawing, keys, input methods, selection,
+- `Terminal { session, stats, font, size, dpi, plain, active, on_press, reserved, files }` — drawing, keys, input methods, selection,
   mouse, wheel. Only the `active` one takes keys. `plain` hides Claude Code's logo
   (`hide_logo`) and its empty status row (`close_gap`), and puts the last row at the bottom.
 
 ### src/path.rs — where programs are found: `path()` (slow the first time), `find(name)`, `command(name)`
 ### src/keep.rs — keeps programs running in shpool while the window is closed
-- `command(name, program, folder, ours, vars) -> Result<Vec<String>, String>` — opens the running session, or starts one. `ours` is a
-  plugin that goes along when the user does not have it. `vars` are added to its environment.
+- `command(name, program, folder, ours, first, vars) -> Result<Vec<String>, String>` — opens the running session, or starts one. `ours` is a
+  plugin that goes along when the user does not have it. `first` is a shell script that runs before the program. `vars` are added to its environment.
 - `end(ours)` — ends the sessions that `ours` picks, and shpool when none is left.
 - `claude_settings(...)` — the session's settings: hooks, no tips, interface add-ons off (`addons(folder)`, slow the first time),
   and `USAGE` in place of the status line. `usage_file(name)`, `account_file()`.
 - `claims_file(name)`, `claim_script()` — what the session has claimed, and the command it claims with. `claims(...)` makes the hooks.
+- `using_file(name)`, `show_script()` — the files it is changing, and the command it shows the user a file with.
 - `status_file(name)` — one word from Claude Code's hooks (`EVENTS`).
 - `running() -> Result<Vec<String>, String>` — session names; also starts shpool's background process.
 

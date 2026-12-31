@@ -27,6 +27,10 @@ name = "fix tests"
 send = "Fix the failing tests."
 
 [[command]]
+name = "run"
+send = "Run the project and tell me where to see it. If it needs a port, use $AIDE_PORT."
+
+[[command]]
 name = "build"
 send = "Build the project."
 

@@ -2,7 +2,8 @@
 
 use crate::colors;
 use crate::keys;
-use crate::links::{self, Link};
+use crate::editor;
+use crate::links::{self, Link, Target};
 use crate::measure::Stats;
 use crate::paint::{Look, Painter, Piece};
 use crate::session::{Grid, Session};
@@ -23,6 +24,7 @@ use iced::keyboard::{
 };
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, window};
 use std::cell::{Cell, RefCell};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 pub struct Terminal<'a, M> {
@@ -42,6 +44,8 @@ pub struct Terminal<'a, M> {
     pub on_press: Option<M>,
     /// Keys the app keeps for itself.
     pub reserved: fn(&Physical, Modifiers) -> bool,
+    /// Where paths on the screen start from, and what to send when one is clicked with Ctrl.
+    pub files: Option<(PathBuf, fn(PathBuf, Option<u32>) -> M)>,
 }
 
 struct State {
@@ -151,7 +155,7 @@ impl<M: Clone> Terminal<'_, M> {
         let link = over.and_then(|p| {
             let (at, _) = self.locate(s, bounds, p);
             let term = self.session.term.lock();
-            links::at(&term, Spot::new(Line(at.1 as i32 - term.grid().display_offset() as i32), Column(at.0)))
+            links::at(&term, Spot::new(Line(at.1 as i32 - term.grid().display_offset() as i32), Column(at.0)), self.files.as_ref().map(|f| f.0.as_path()))
         });
         let changed = s.link != link;
         s.link = link;
@@ -542,7 +546,11 @@ impl<M: Clone> Terminal<'_, M> {
                     shell.publish(message.clone());
                 }
                 if *button == mouse::Button::Left && let Some(link) = &s.link {
-                    links::open(link.url.clone());
+                    match (&link.to, &self.files) {
+                        (Target::Web(url), _) => editor::browse(url.clone()),
+                        (Target::File(path, line), Some((_, message))) => shell.publish(message(path.clone(), *line)),
+                        _ => {}
+                    }
                     return;
                 }
                 if theirs {

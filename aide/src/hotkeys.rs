@@ -81,6 +81,8 @@ pub fn labels(size: Size, places: &Places, now: &Now) -> Vec<Label> {
     all.push(label(Rectangle { x: work.center_x() - work.width * 0.18, width: work.width * 0.36, ..band }, &of(Act::Keys), "CLOSE", ink));
     let count = format!("{} {}", of(Act::More), of(Act::Fewer));
     all.push(label(Rectangle { width: work.width * 0.3, ..band }, &count, "AGENTS", ink));
+    let low = Rectangle { x: work.x + work.width * 0.25, y: work.y + work.height * 0.92, width: work.width * 0.5, height: work.height * 0.07 };
+    all.push(label(low, &both(Act::File, Act::Folder), "ACTIVE FILE   ITS FOLDER", ink));
     if places.panel.width > 0.0 {
         all.push(label(places.panel, &of(Act::Roadmap), "HIDE CHANGELOG", ink));
     } else {

@@ -13,6 +13,17 @@
 
 ---
 
+## 2026-12-31 — Files open in your editor, and agents keep out of each other's files
+- **Open files in your default editor:** Ctrl+click a path in a terminal, `open cart.rs:20 from bravo` in the master prompt, or ask an agent.
+  Alt+E opens the file the agent changed last, Alt+Shift+E its folder.
+- **Two agents no longer change the same file at once.** AIDE keeps a short list of names per agent and checks before every edit. If it happens
+  anyway, a yellow bar joins the two on the timeline.
+- **New copies are ready to run:** `.env` files or those in `.worktreeinclude` come along, a setup command per project runs first (Settings, New
+  copies of this project), and each agent has ports of its own (`$AIDE_PORT`).
+- **`run`** in the master prompt has agents start the project: `run alpha and bravo`.
+- **Notifications** when an agent needs you or has finished, while you are in another window.
+- `check.py files` checks all this. `check.py scroll` takes the best of three rounds, because one slow moment on GitHub's computers failed it.
+
 ## 2026-12-31 — Features in the README, made from the manual
 - **The README has a Features section** with dropdowns inside dropdowns. `tools/readme_features.py` makes it from Part II of the manual.
 - **Part II of the manual is sorted by feature:** agents, master prompt, timeline, graphs, look, shortcuts and settings, projects. It now has the

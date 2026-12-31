@@ -98,7 +98,7 @@ fn enabled(list: &str) -> Vec<String> {
 /// The user's files stay as they are, and so do their sessions elsewhere.
 ///
 /// Left on an empty prompt would otherwise open the list of all agents, and move this one there.
-fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Option<&[String; 2]>) -> String {
+fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Option<&Asks>) -> String {
     let mut hooks: serde_json::Map<_, _> = EVENTS
         .iter()
         .map(|(event, only, word)| {
@@ -108,16 +108,18 @@ fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Opti
         })
         .collect();
     let (mut rules, mut outside) = (json!({}), json!({}));
-    if let Some([before_tool, with_prompt]) = claims {
-        let mut add = |event: &str, hook| {
+    if let Some(asks) = claims {
+        let mut add = |event: &str, only: &str, hook| {
             if let Some(all) = hooks.get_mut(event).and_then(|h| h.as_array_mut()) {
-                all.push(json!({"matcher": "", "hooks": [hook]}));
+                all.push(json!({"matcher": only, "hooks": [hook]}));
             }
         };
         // If it cannot run, the tool must not either.
-        add("PreToolUse", json!({"type": "command", "command": before_tool, "timeout": 20, "onFailure": "block"}));
-        add("UserPromptSubmit", json!({"type": "command", "command": with_prompt, "timeout": 20}));
-        let scripts: Vec<String> = [claim_script(), crew_script()].into_iter().flatten().map(|s| text(&s)).collect();
+        add("PreToolUse", "", json!({"type": "command", "command": asks.before_tool, "timeout": 20, "onFailure": "block"}));
+        add("PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", json!({"type": "command", "command": asks.before_edit, "timeout": 20}));
+        add("UserPromptSubmit", "", json!({"type": "command", "command": asks.with_prompt, "timeout": 20}));
+        add("SessionStart", "", json!({"type": "command", "command": asks.at_start, "timeout": 20}));
+        let scripts: Vec<String> = [claim_script(), crew_script(), show_script()].into_iter().flatten().map(|s| text(&s)).collect();
         // Also without anything after it.
         let may = scripts.iter().flat_map(|s| [format!("Bash({s})"), format!("Bash({s} *)")]).collect::<Vec<_>>();
         rules = json!({"allow": may});
@@ -164,6 +166,16 @@ pub fn claims_file(name: &str) -> Result<PathBuf, String> {
     Ok(place()?.join(format!("{name}.claims")))
 }
 
+/// The files session `name` is changing, one per line, the last one at the end.
+pub fn using_file(name: &str) -> Result<PathBuf, String> {
+    Ok(place()?.join(format!("{name}.files")))
+}
+
+/// What agents run to show the user a file in their editor.
+pub fn show_script() -> Result<PathBuf, String> {
+    Ok(place()?.join("show"))
+}
+
 /// What agents run to claim something. Short, and always at the same place.
 pub fn claim_script() -> Result<PathBuf, String> {
     Ok(place()?.join("claim"))
@@ -183,13 +195,27 @@ fn shortcut(script: &Path, app: &str, flag: &str) -> Result<(), String> {
 
 /// The commands that Claude Code runs before each tool and with each message, for an agent in `copy`.
 /// `app` is the program that answers. Once there is a claim, nothing is run but the shell.
-fn claims(name: &str, copy: &Path, app: &Path) -> Result<[String; 2], String> {
+fn claims(name: &str, copy: &Path, app: &Path) -> Result<Asks, String> {
     let app = text(app);
     shortcut(&claim_script()?, &app, "--claim")?;
     shortcut(&crew_script()?, &app, "--crew")?;
+    shortcut(&show_script()?, &app, "--show")?;
     let ask = |flag: &str| quoted(&[app.clone(), flag.into(), text(copy)]);
     let known = quoted(&[text(&claims_file(name)?)]);
-    Ok([format!("[ -s {known} ] || exec {}", ask("--guard")), ask("--brief")])
+    Ok(Asks {
+        before_tool: format!("[ -s {known} ] || exec {}", ask("--guard")),
+        before_edit: ask("--using"),
+        with_prompt: ask("--brief"),
+        at_start: ask("--hello"),
+    })
+}
+
+/// Commands that Claude Code runs, which this program answers.
+struct Asks {
+    before_tool: String,
+    before_edit: String,
+    with_prompt: String,
+    at_start: String,
 }
 
 /// This program's file, also after a new version took its place.
@@ -331,12 +357,14 @@ fn other_end(socket: &std::os::unix::net::UnixStream) -> Option<i32> {
 /// The command that opens session `name`: the running one if there is one, or a new one with
 /// `program`, or Claude Code if that is empty.
 ///
-/// `ours` is a plugin by name and folder, which goes along when the user does not have it.
+/// `ours` is a plugin by name and folder, which goes along when the user does not have it. `first` is
+/// a shell script that runs in the session before the program, and gets that as its arguments.
 pub fn command(
     name: &str,
     program: Vec<String>,
     folder: Option<&Path>,
     ours: Option<(&str, &Path)>,
+    first: Option<&Path>,
     vars: &[(&str, String)],
 ) -> Result<Vec<String>, String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -350,6 +378,7 @@ pub fn command(
         let _ = std::fs::remove_file(status_file(name)?);
         let _ = std::fs::remove_file(usage_file(name)?);
         let _ = std::fs::remove_file(claims_file(name)?);
+        let _ = std::fs::remove_file(using_file(name)?);
     }
     let program = if program.is_empty() {
         // In a file, because shpool reads {...} in a command as its own placeholder.
@@ -385,6 +414,10 @@ pub fn command(
     } else {
         program
     };
+    let program = match first.filter(|_| !running) {
+        Some(script) => ["sh".to_owned(), text(script)].into_iter().chain(program).collect(),
+        None => program,
+    };
     // shpool takes the PATH of /etc/environment where that has one, as on Ubuntu. Programs in the user's
     // home folder, often Claude Code itself, are not on it.
     let path = ("PATH", path::path().to_owned());
@@ -419,7 +452,7 @@ mod tests {
     #[test]
     fn refuses_names_shpool_would_change() {
         for name in ["", "a b", "{x}", "../a"] {
-            assert!(command(name, Vec::new(), None, None, &[]).is_err(), "{name}");
+            assert!(command(name, Vec::new(), None, None, None, &[]).is_err(), "{name}");
         }
     }
 

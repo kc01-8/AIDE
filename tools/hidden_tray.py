@@ -56,6 +56,31 @@ class Tray:
     def get(self, name):
         return self.call("org.freedesktop.DBus.Properties", "/StatusNotifierItem", "Get", GLib.Variant("(ss)", (ITEM, name)))[0]
 
+    def catch_notes(self):
+        """Keeps the notifications that programs show: title, text and urgency. And the numbers of closed ones."""
+        self.notes, self.closed = [], []
+        text = """<node><interface name="org.freedesktop.Notifications"><method name="Notify"><arg type="s" direction="in"/>
+<arg type="u" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/><arg type="s" direction="in"/>
+<arg type="as" direction="in"/><arg type="a{sv}" direction="in"/><arg type="i" direction="in"/><arg type="u" direction="out"/></method>
+<method name="CloseNotification"><arg type="u" direction="in"/></method></interface></node>"""
+
+        def asked(bus, sender, path, interface, method, args, call):
+            args = args.unpack()
+            if method == "CloseNotification":
+                self.closed.append(args[0])
+                return call.return_value(None)
+            self.notes.append((args[3], args[4], args[6].get("urgency")))
+            call.return_value(GLib.Variant("(u)", (args[1] or len(self.notes),)))
+
+        name = "org.freedesktop.Notifications"
+        self.bus.register_object("/org/freedesktop/Notifications", Gio.DBusNodeInfo.new_for_xml(text).interfaces[0], asked, None, None)
+        self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "RequestName",
+                           GLib.Variant("(su)", (name, 4)), None, 0, 3000, None)
+
+    def click_note(self, number):
+        self.bus.emit_signal(None, "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "ActionInvoked",
+                             GLib.Variant("(us)", (number, "default")))
+
     def click(self):
         self.call(ITEM, "/StatusNotifierItem", "Activate", GLib.Variant("(ii)", (0, 0)))
 
