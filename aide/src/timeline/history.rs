@@ -25,7 +25,7 @@ pub struct Commit {
     pub label: String,
     pub date: String,
     pub time: i64,
-    /// What a step did.
+    /// What a step did, or a claim.
     pub act: Option<Act>,
 }
 
@@ -249,11 +249,13 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)]) -> Resul
             lane_of[c] = b.lane;
         }
     }
+    let act = |c: &Raw| c.subject.starts_with(crate::claim::MESSAGE).then_some(Act::Claim);
     let commits = raw
         .into_iter()
         .enumerate()
         .map(|(i, c)| Commit {
             x: xs[i],
+            act: act(&c),
             level: match (&c.tag, parents[i].len()) {
                 _ if i >= real => Level::Now,
                 (Some(_), _) => Level::Milestone,
@@ -263,7 +265,6 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)]) -> Resul
             label: shorten(&c.tag.unwrap_or(c.subject)),
             date: c.date,
             time: c.time,
-            act: None,
         })
         .collect();
     Ok(History { commits, branches, lane_of, lanes: free_from.len() + 1, end: x })

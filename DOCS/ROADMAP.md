@@ -19,13 +19,13 @@ starting, claim what you take, and don't duplicate.
 |------|--------|-------|-------|
 | Four agents in Git worktrees | 🚧 to check | kc / main | Use on real work |
 | Alt+Plus and Alt+Minus add and remove agents | 🚧 to check | kc / main |  |
-| Accept, Send back, Discard | 🚧 to check | kc / main | Missing: test results beside the buttons |
+| Accept, Send back, Discard | 🚧 to check | kc / main |  |
 | Master prompt run by Claude | 🚧 to check | kc / main | Sonnet hands out what is not an exact command. Use on real work |
 | Full-screen timeline on Alt+Down, with more room per agent | 🚧 to check | kc / main | Alt+Down twice |
 | Timeline | 🚧 to check | kc / main | Missing: running tests, queued work, opening a past point |
 | Agents' lines rejoin on a merge, and break off when work begins again | 🚧 to check | kc / main |  |
 | Timeline dots in a color per action | 🚧 to check | kc / main | Tests red or green, docs yellow. Changeable in Settings |
-| Docs that four agents can change at the same time | 🚧 to check | kc / main | Accept merges `DOCS/*.md` line by line. Missing: an agent sees what the others claimed in the roadmap only after Accept |
+| Docs that four agents can change at the same time | 🚧 to check | kc / main | Accept merges `DOCS/*.md` line by line |
 | Context switches between tokens and % every 7 seconds | 🚧 to check | kc / main |  |
 | Agent styles: a list to pick from, save and load, a few of our own | 🚧 to check | kc / main | Names and colors together |
 | Settings: the style's color as the first dot, and undo | 🚧 to check | kc / main |  |
@@ -38,8 +38,8 @@ starting, claim what you take, and don't duplicate.
 | Backgrounds and transparency | 🚧 to check | kc / main | `blur` untested |
 | Window frame, top bar, keys overlay | 🚧 to check | kc / main |  |
 | Clean Claude Code terminals | 🚧 to check | kc / main | Other people's add-ons need testers |
-| Agents commit a roadmap claim before anything else | 🚧 | kc / main | Enforced, seen by the other agents at once, shared over the Git remote, blue dot |
-| Test results beside Accept | 🚧 | kc / main |  |
+| Agents commit a roadmap claim before anything else | 🚧 to check | kc / main | Enforced, shared over the Git server, blue dot. Not tried on GitHub itself yet |
+| Test results beside Accept | 🚧 to check | kc / main |  |
 | Two workspaces | 🚧 | kc / main | Load when used, unload if opened and left untouched |
 | Tray | 🚧 | kc / main | Closing the window sends it to the tray |
 | Agents menu, startup choices | 🔲 | — |  |

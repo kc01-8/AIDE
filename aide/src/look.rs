@@ -36,6 +36,8 @@ pub struct Settings {
     /// The Claude model that reads the master prompt, or "off".
     pub master: String,
     pub suggestions: bool,
+    /// Whether agents claim their work in the roadmap first, and who sees that.
+    pub claims: crate::claim::Mode,
     pub background: Backdrop,
     pub workspace: Workspaces,
     pub segment: Segments,
@@ -58,6 +60,7 @@ impl Default for Settings {
             keys: Default::default(),
             master: "sonnet".into(),
             suggestions: true,
+            claims: Default::default(),
             background: Default::default(),
             workspace: Default::default(),
             segment: Default::default(),
@@ -89,11 +92,12 @@ pub struct Actions {
     failed: Option<Dot>,
     docs: Option<Dot>,
     edits: Option<Dot>,
+    claims: Option<Dot>,
 }
 
 impl Actions {
-    pub fn all(&self) -> [Option<Dot>; 4] {
-        [self.passed, self.failed, self.docs, self.edits]
+    pub fn all(&self) -> [Option<Dot>; 5] {
+        [self.passed, self.failed, self.docs, self.edits, self.claims]
     }
 }
 

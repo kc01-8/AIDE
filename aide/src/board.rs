@@ -1,6 +1,8 @@
 //! The project's roadmap and recent changes, read from its `DOCS` folder. The rules are those of
 //! Claude Customizer's project panel.
 
+use crate::claim::{self, Claim};
+use crate::project::Project;
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -13,6 +15,7 @@ pub struct Board {
     pub done: usize,
     /// Whether there is a roadmap or a change log at all.
     pub docs: bool,
+    pub claims: Vec<Claim>,
 }
 
 pub fn document(root: &Path, name: &str) -> String {
@@ -57,7 +60,19 @@ pub fn split(title: &str) -> (String, &str) {
 }
 
 impl Board {
-    pub fn load(root: &Path) -> Self {
+    pub fn load(project: &Project) -> Self {
+        let root = project.root();
+        let mut board = Self::read(root);
+        // The claims know it before the roadmap here does.
+        board.claims = claim::all(project);
+        let free = |title: &String| !board.claims.iter().any(|c| c.is(title));
+        board.doing.retain(free);
+        board.todo.retain(free);
+        board
+    }
+
+    /// The documents alone.
+    pub fn read(root: &Path) -> Self {
         let docs = ["ROADMAP.md", "CHANGELOG.md"].iter().any(|name| file(root, name).exists());
         Self { docs, ..Self::parse(&document(root, "ROADMAP.md"), &document(root, "CHANGELOG.md")) }
     }

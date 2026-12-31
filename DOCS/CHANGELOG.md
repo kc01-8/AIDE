@@ -13,6 +13,17 @@
 
 ---
 
+## 2026-12-31 — Roadmap claims, and test results beside Accept
+- **Agents claim a row of `DOCS/ROADMAP.md` before they can change anything.** Until then AIDE blocks every tool that could, also if
+  the check itself fails. Reading and answering questions need no claim. AIDE makes the commit, as the first one on the agent's
+  branch, with a blue dot on the timeline.
+- **Nobody gets a row that somebody has:** not another agent, and not another person who uses the same Git server. Only the row's title
+  and your Git name are pushed. The claim ends when the work is on the server, is discarded, or is given back.
+- **Settings, Roadmap claims:** shared over Git, only this PC, or off. The roadmap panel shows who has what.
+- **Beside Accept:** whether the tests passed, failed, never ran, or are older than the last change.
+- Agents that are running already get this after `/exit` and opening them again.
+- Code: new `claim.rs`; `aide --claim`, `--guard` and `--brief` for the agents; `keep::claim_script`, `claims_file`; `check.py claims`.
+
 ## 2026-12-31 — Layouts, agent styles, and a timeline that shows more
 - **Settings, Layout:** two agents side by side or one above the other, and three with a tall one on the left or a wide one at the
   bottom. Agents take these places in order, so with two or three open they no longer keep the corners they have with four.

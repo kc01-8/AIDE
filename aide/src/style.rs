@@ -207,8 +207,8 @@ pub struct Now {
     /// For what needs the user, brighter than anything else.
     pub attention: Rgb8,
     pub agents: [Rgb8; 4],
-    /// Steps on the timeline: tests that passed or failed, docs, and edits. None is the agent's own.
-    pub acts: [Option<Rgb8>; 4],
+    /// Steps on the timeline: tests that passed or failed, docs, edits, and claims. None is the agent's own.
+    pub acts: [Option<Rgb8>; 5],
     /// For old branches. No red or green: those mean failing and passing.
     pub lines: [Rgb8; 6],
 }
@@ -220,7 +220,7 @@ static NOW: RwLock<Now> = RwLock::new(Now {
     accent: [91, 157, 255],
     attention: [255, 233, 150],
     agents: [[92, 214, 232], [240, 130, 210], [255, 180, 77], [168, 130, 255]],
-    acts: [None; 4],
+    acts: [None; 5],
     lines: [[90, 155, 255]; 6],
 });
 
@@ -244,9 +244,9 @@ impl TryFrom<String> for Dot {
 }
 
 /// Puts a style on, with the colours the user gave agents and steps.
-pub fn wear(look: &Look, agents: [Option<Rgb8>; 4], acts: [Option<Dot>; 4]) {
+pub fn wear(look: &Look, agents: [Option<Rgb8>; 4], acts: [Option<Dot>; 5]) {
     let [red, green, yellow, blue, magenta, cyan] = look.hues;
-    let usual = [Some(green), Some(red), Some(yellow), None];
+    let usual = [Some(green), Some(red), Some(yellow), None, Some(blue)];
     let quiet = mix(look.background, look.text, 0.62);
     *NOW.write().unwrap_or_else(|e| e.into_inner()) = Now {
         ground: look.background,

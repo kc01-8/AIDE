@@ -55,6 +55,15 @@ Rules for everything built here:
   exception is Ctrl+~, because desktops keep Alt+~. Users can choose others in the settings, always with Alt, Ctrl or Super. Ask
   `keys::now()`; never write a key into code or a message.
 - **Colours come from `style::now()`,** never from constants. A style is only a file, so code must work with any of them.
+- **No agent changes anything without a claim** (`claim.rs`). A `PreToolUse` hook with `onFailure: "block"` asks `aide --guard`, unless
+  `SESSION.claims` in the runtime folder says there is one. `harmless` lists what works without, and says no when in doubt.
+- **A claim is a ref,** `refs/aide/claims/KEY`, because Git makes a ref only once, here and on the server (`--force-with-lease` with
+  nothing expected). KEY is a hash of the title, so `claim::key` and `same` must never change. The ref points to a commit of its own
+  without files or parents: pushing the agent's commit would push the user's unpushed work with it.
+- **Refs of claims:** `claims/` made here, `shared/` what the server had, `accepted/` the merge that brought the work in. A claim stays
+  until the server has that merge, or others would begin again. `.git/aide-place` tells this clone's claims from others'.
+- **Everything about claims that uses the network is in `claim::net`:** it asks for no password, gives up after 25 s, and skips the
+  project's own hooks.
 - **The settings file belongs to the user.** Only `look::change` writes to it, and keeps comments and everything else. All of it
   goes through the watcher thread, one change after another, and shows once the file has been read again (`Message::Loaded`).
 - **Commands in `graphs.toml` run as the user.** They come only from the user's own settings folder, never from a project. Each
@@ -142,7 +151,9 @@ docs-system plugin (MIT), used with `--plugin-dir` in new sessions of users who 
 The last known account limits are in `$XDG_STATE_HOME/aide/account.json` (default `~/.local/state`), because a session knows them
 only after its first answer. `view` beside it holds the open panel and the chosen graphs. `$XDG_DATA_HOME/aide/open/PROJECT-HASH` lists the
 agents that were open, for the next start. The plan's name comes from
-`claude auth status`. AIDE itself uses no network.
+`claude auth status`. AIDE itself uses the network only for
+roadmap claims, through `git`: it fetches the project's branch and `refs/aide/claims/` from its server once a minute, and pushes claims.
+With `claims = "local"` or `"off"`, or without a server or a roadmap, it uses none.
 The master prompt's Claude runs in `$XDG_DATA_HOME/aide/master/PROJECT-HASH/`. The `CLAUDE.md` there is its quickstart, rewritten with
 the current state for every line, and handed over as its system prompt, because `--safe-mode` keeps the user's add-ons and instructions
 out. It gets the project's name and folder, the agents and their last tasks, the commands, and the names of programs running in the

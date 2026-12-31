@@ -1,6 +1,7 @@
 //! The master prompt's own Claude. It reads what is not an exact command and says which orders that
 //! means. What it knows is in one file, `CLAUDE.md` in its own folder, made from `master.md`.
 
+use crate::claim;
 use crate::agent::{self, State, Work};
 use crate::commands;
 use crate::order::Order;
@@ -245,6 +246,10 @@ fn now(project: &Project, seen: &[Seen; 4]) -> String {
             parts.push(format!("context {used:.0}% used"));
         }
         text += &format!("- {}: {}\n", agent::name(i), parts.join(", "));
+    }
+    let claims: Vec<String> = claim::all(project).iter().map(claim::Claim::words).collect();
+    if !claims.is_empty() {
+        text += &format!("Roadmap items somebody has: {}\n", claims.join(", "));
     }
     let running = running(project);
     text + &match running.is_empty() {

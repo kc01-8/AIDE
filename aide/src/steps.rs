@@ -24,11 +24,33 @@ pub enum Act {
     Failed,
     Docs,
     Edit,
+    /// A row of the roadmap. Known by its commit, not from the session's record.
+    Claim,
 }
 
 impl Act {
     /// Those with a colour, in the order of the settings.
-    pub const COLORED: [Self; 4] = [Self::Passed, Self::Failed, Self::Docs, Self::Edit];
+    pub const COLORED: [Self; 5] = [Self::Passed, Self::Failed, Self::Docs, Self::Edit, Self::Claim];
+}
+
+/// What the last tests say about the work as it is now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Tested {
+    Never,
+    Passed,
+    Failed,
+    /// Files changed after they ran.
+    Old,
+}
+
+pub fn tested(steps: &[Step]) -> Tested {
+    let last = steps.iter().rposition(|s| matches!(s.act, Act::Passed | Act::Failed));
+    match last {
+        None => Tested::Never,
+        Some(i) if steps[i + 1..].iter().any(|s| s.act == Act::Edit) => Tested::Old,
+        Some(i) if steps[i].act == Act::Passed => Tested::Passed,
+        Some(_) => Tested::Failed,
+    }
 }
 
 /// More than this is not worth a dot each.

@@ -70,7 +70,7 @@
 - `Usage { account, sessions }`, `Account { five_hours, week, spend }`, `Meter` (`.at(now)`), `Session { model, context, tokens, record }`.
 - `Plan::ask()` (slow), `.promotion(now)`, `PROMOTIONS`. `now()`, `moment(at, now)`, `local(at)`, `when(at, format)`, `tokens(count)`.
 
-### src/board.rs — `Board { changes, doing, check, todo, done, docs }`: `::load(root)`. `split(title)` — its date or number, and the rest. `document(root, name)`, `file`
+### src/board.rs — `Board { changes, doing, check, todo, done, docs, claims }`: `::load(project)` with the claims, `::read(root)` without. `split(title)` — its date or number, and the rest. `document(root, name)`, `file`
 
 ### src/facts.rs — what the graphs show: `load(root, &Specs) -> Vec<Graph>` (slow), in the order of the specs
 - `Specs { default, all }` — `graphs.toml`: `::parse(text)`, `.at(name)`. `Spec { name, title, form, color, count, run, note }`, `COUNTS`, `FILE`.
@@ -120,8 +120,12 @@
 
 ### src/frame.rs — the window's own buttons: `buttons(maximized, message)`, `Act { Move, Menu, Minimize, Maximize, Close }`
 
-### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `Step { time, words, act }`
+### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `Step { time, words, act }`, `tested(steps) -> Tested`
 - `Act { Task, Tool, Passed, Failed, Docs, Edit }`, `Act::COLORED`. Ignored test `real_record` counts them in a real record (`AIDE_RECORD`).
+
+### src/claim.rs — roadmap claims: `Claim { title, owner, agent, mine, done }`, `Mode { Shared, Local, Off }`
+`all(project)` — cheap, no network. `sync(project)` — with the Git server, slow. `accepted`, `discarded`. `run(args)` — `--claim TITLE`,
+`--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `MESSAGE` begins its commits.
 
 ### src/merge.rs — merges documents line by line, as Git's merge driver: `files(base, ours, theirs) -> bool`, `FLAG`
 
@@ -182,6 +186,7 @@
   plugin that goes along when the user does not have it.
 - `claude_settings(...)` — the session's settings: hooks, no tips, interface add-ons off (`addons(folder)`, slow the first time),
   and `USAGE` in place of the status line. `usage_file(name)`, `account_file()`.
+- `claims_file(name)`, `claim_script()` — what the session has claimed, and the command it claims with. `claims(...)` makes the hooks.
 - `status_file(name)` — one word from Claude Code's hooks (`EVENTS`).
 - `running() -> Result<Vec<String>, String>` — session names; also starts shpool's background process.
 

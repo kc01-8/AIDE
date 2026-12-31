@@ -3,6 +3,7 @@
 mod agent;
 mod board;
 mod charts;
+mod claim;
 mod commands;
 mod docs;
 mod facts;
@@ -44,10 +45,10 @@ use look::{Area, Backdrop, Change, Settings};
 use order::{Order, To};
 use master::{About, Job, News, Said, Seen};
 use places::{Extras, Page, Places};
-use project::Project;
+use project::{AGENTS, Project};
 use screen::Spot;
 use settings_page::Draft;
-use steps::{Follower, Step};
+use steps::{Follower, Step, Tested};
 use team::Team;
 use style::Look;
 use ui::Kind;
@@ -203,6 +204,8 @@ struct App {
     settings: Settings,
     /// Takes what is changed on the settings page, once there is a project.
     changes: Option<std::sync::mpsc::Sender<Vec<Change>>>,
+    /// Has the claims compared with the Git server now rather than later.
+    sync: Option<std::sync::mpsc::Sender<()>>,
     draft: Draft,
     teams: Vec<Team>,
     /// The agent style in use.
@@ -355,12 +358,17 @@ fn fail(why: &str) -> ! {
     std::process::exit(2)
 }
 
-/// The usual settings file, made with everything in it switched off if there is none.
-fn settings_file() -> Result<PathBuf, String> {
+/// Where the usual settings file is.
+fn settings_path() -> Result<PathBuf, String> {
     let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
     let config = config.or_else(|| Some(std::env::home_dir()?.join(".config")));
-    let folder = config.ok_or("could not find your home folder")?.join("aide");
-    let file = folder.join("settings.toml");
+    Ok(config.ok_or("could not find your home folder")?.join("aide/settings.toml"))
+}
+
+/// The same, made with everything in it switched off if there is none.
+fn settings_file() -> Result<PathBuf, String> {
+    let file = settings_path()?;
+    let folder = file.parent().unwrap_or(Path::new("")).to_owned();
     if !file.exists() {
         std::fs::create_dir_all(&folder)
             .and_then(|()| std::fs::write(&file, look::EXAMPLE))
@@ -386,6 +394,9 @@ fn main() -> iced::Result {
         && flag == merge::FLAG
     {
         std::process::exit(if merge::files(base, ours, theirs) { 0 } else { 1 });
+    }
+    if let Some(code) = claim::run(&args[1..]) {
+        std::process::exit(code);
     }
     if let [_, flag, what] = &args[..]
         && flag == "--play"
@@ -474,6 +485,7 @@ fn main() -> iced::Result {
         settings_file: file,
         settings,
         changes: None,
+        sync: None,
         draft: Draft::default(),
         teams: Vec::new(),
         team: Team::usual(),
@@ -561,6 +573,26 @@ impl Loaded {
         files.sort();
         let time = |f: &PathBuf| std::fs::metadata(f).and_then(|m| m.modified()).ok();
         files.into_iter().map(|f| (f.clone(), time(&f))).collect()
+    }
+}
+
+/// Compares the claims with the Git server now and then, for as long as `tell` is heard. A server that
+/// cannot be reached is left alone for a while, and mentioned once.
+fn keep_shared(project: &Project, asked: &std::sync::mpsc::Receiver<()>, tell: impl Fn(String) -> bool) {
+    let mut last = None;
+    loop {
+        let result = if claim::mode() == claim::Mode::Shared { claim::sync(project) } else { Ok(None) };
+        let wait = if result.is_ok() { 60 } else { 600 };
+        let news = result.unwrap_or_else(|why| Some(format!("Roadmap claims are not shared: {why}")));
+        if news != last && news.as_ref().is_some_and(|words| !tell(words.clone())) {
+            return;
+        }
+        last = news;
+        if let Err(std::sync::mpsc::RecvTimeoutError::Disconnected) = asked.recv_timeout(Duration::from_secs(wait)) {
+            return;
+        }
+        // One time is enough for several at once.
+        while asked.try_recv().is_ok() {}
     }
 }
 
@@ -662,6 +694,13 @@ impl App {
             tasks.push(Task::run(rx, |m| m));
             tasks.push(away(remembered, |(extras, picks)| Message::Remembered(extras, picks)));
         }
+        if let Some(project) = self.project.clone() {
+            let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+            let (ask, asked) = std::sync::mpsc::channel();
+            self.sync = Some(ask);
+            std::thread::spawn(move || keep_shared(&project, &asked, |words| tx.unbounded_send(Message::Said(words)).is_ok()));
+            tasks.push(Task::run(rx, |m| m));
+        }
         // Watches the settings, the agents' status and the project's branches. Nothing is said, and
         // so nothing drawn, until one of them changes.
         let file = self.settings_file.clone();
@@ -695,13 +734,14 @@ impl App {
                         let _ = tx.unbounded_send(Message::Steps(steps));
                     }
                     let now = project.documents();
-                    if documents != Some(now) {
+                    let refs = project.stamp();
+                    // Claims are refs too.
+                    if documents != Some(now) || refs != branches {
                         documents = Some(now);
-                        let _ = tx.unbounded_send(Message::Board(Board::load(project.root())));
+                        let _ = tx.unbounded_send(Message::Board(Board::load(project)));
                     }
-                    let now = project.stamp();
-                    if now != branches {
-                        branches = now;
+                    if refs != branches {
+                        branches = refs;
                         let _ = tx.unbounded_send(Message::Moved);
                     }
                 }
@@ -868,11 +908,13 @@ impl App {
                 self.confirm = None;
                 if let Some(project) = self.project.clone().filter(|_| self.may_move(i)) {
                     self.moving[i] = true;
-                    return away(move || project.discard(i), move |r| Message::Discarded(i, r));
+                    let claims = self.settings.claims;
+                    return away(move || project.discard(i, claims), move |r| Message::Discarded(i, r));
                 }
             }
             Message::Accepted(i, result) => {
                 self.moving[i] = false;
+                self.share();
                 self.notice = Some(match result {
                     Ok(()) => format!("{} accepted", agent::name(i)),
                     Err(why) => format!("{} not accepted: {why}", agent::name(i)),
@@ -881,6 +923,7 @@ impl App {
             }
             Message::Discarded(i, result) => {
                 self.moving[i] = false;
+                self.share();
                 self.notice = Some(match result {
                     Ok(kept) => format!("{} discarded, kept as {kept}", agent::name(i)),
                     Err(why) => format!("{} not discarded: {why}", agent::name(i)),
@@ -1549,9 +1592,21 @@ impl App {
         }
     }
 
+    fn share(&self) {
+        if let Some(sync) = &self.sync {
+            let _ = sync.send(());
+        }
+    }
+
+    /// The row of the roadmap that agent `i` claimed last.
+    fn claimed(&self, i: usize) -> Option<&str> {
+        let agent = AGENTS[i].to_lowercase();
+        self.board.claims.iter().rfind(|c| c.is_of(&agent)).map(|c| c.title.as_str())
+    }
+
     /// Whether agent `i`'s work can be accepted or discarded: not while it is still changing.
     fn may_move(&self, i: usize) -> bool {
-        self.is_open(i) && self.work[i].any() && !self.states[i].busy() && !self.moving[i]
+        self.is_open(i) && (self.work[i].any() || self.claimed(i).is_some()) && !self.states[i].busy() && !self.moving[i]
     }
 
     fn reload(&self) -> Task<Message> {
@@ -1718,7 +1773,8 @@ impl App {
             }
             Order::Accept(_) | Order::Discard(_) => {
                 let (Order::Accept(i) | Order::Discard(i)) = order else { return Task::none() };
-                if !self.may_move(i) {
+                let nothing = matches!(order, Order::Accept(_)) && !self.work[i].any();
+                if nothing || !self.may_move(i) {
                     self.notice = closed(self, &[i]).or_else(|| {
                         let why = if self.states[i].busy() { "is still working" } else { "has nothing new" };
                         Some(format!("{} {why}", agent::name(i)))
@@ -1729,8 +1785,8 @@ impl App {
                     self.extras.timeline = false;
                 } else if let Some(project) = self.project.clone() {
                     self.moving[i] = true;
-                    let about = self.about(i);
-                    return away(move || project.accept(i, &about), move |r| Message::Accepted(i, r));
+                    let (about, claims) = (self.about(i), self.settings.claims);
+                    return away(move || project.accept(i, &about, claims), move |r| Message::Accepted(i, r));
                 }
             }
         }
@@ -2156,16 +2212,27 @@ impl App {
             ("To do", &board.todo, style::accent()),
         ];
         let small = |words: &str, color: Color| text(words.to_owned()).size(12).color(color);
+        let claims = board.claims.iter().filter(|c| !c.done).map(|c| {
+            let agent = AGENTS.iter().position(|a| c.mine && a.eq_ignore_ascii_case(&c.agent));
+            let (who, color) = agent.map_or((c.owner.as_str(), style::quiet()), |i| (agent::name(i), agent::color(i)));
+            column![small(&c.title, style::ink()), small(who, color)].width(Length::Fill).into()
+        });
+        let mut claims: Vec<Element<_>> = claims.collect();
         let mut list = column![].spacing(5).width(Length::Fill);
         for (at, (name, items, color)) in parts.into_iter().enumerate() {
-            if items.is_empty() {
+            let begun = name == "In progress" && !claims.is_empty();
+            if items.is_empty() && !begun {
                 continue;
             }
+            let count = items.len() + if begun { claims.len() } else { 0 };
             let mut head = row![text(name).size(13).font(ui::bold()).color(color)].spacing(8).align_y(MIDDLE);
             if at > 0 {
-                head = head.push(small(&items.len().to_string(), style::quiet()));
+                head = head.push(small(&count.to_string(), style::quiet()));
             }
             list = list.push(head);
+            if begun {
+                list = list.extend(std::mem::take(&mut claims));
+            }
             let mut date = String::new();
             for item in items {
                 let (mark, words) = board::split(item);
@@ -2210,7 +2277,10 @@ impl App {
         let name = text(agent::name(i)).size(13).color(color);
         let mut strip = row![self.light(i), name].spacing(8).align_y(MIDDLE);
         if self.confirm == Some(i) {
-            let question = format!("Throw away {}?", self.work[i].words());
+            let question = match self.claimed(i).filter(|_| !self.work[i].any()) {
+                Some(title) => format!("Give back \"{title}\"?"),
+                None => format!("Throw away {}?", self.work[i].words()),
+            };
             strip = strip
                 .push(container(text(question).size(12).color(style::attention())).clip(true).width(Length::Fill))
                 .push(press("Discard", style::attention(), Kind::Main).on_press(Message::ReallyDiscard(i)))
@@ -2226,6 +2296,18 @@ impl App {
                 let look = Message::Give(Order::Changes(i));
                 let label = text(label).size(12).wrapping(text::Wrapping::None);
                 let may = |m| self.may_move(i).then_some(m);
+                let [red, green, ..] = self.look.hues;
+                let tests = match steps::tested(&self.steps[i]) {
+                    // Other programs than Claude Code say nothing about their tests.
+                    _ if !self.work[i].any() || self.steps[i].is_empty() => None,
+                    Tested::Passed => Some(("Tests passed", style::color(green))),
+                    Tested::Failed => Some(("Tests failed", style::color(red))),
+                    Tested::Old => Some(("Changed since tests", style::quiet())),
+                    Tested::Never => Some(("Not tested", style::quiet())),
+                };
+                if let Some((words, color)) = tests {
+                    strip = strip.push(text(words).size(12).color(color).wrapping(text::Wrapping::None));
+                }
                 strip = strip
                     .push(ui::button_in(label, color, if changes.is_some() { Kind::On } else { Kind::Bare }).padding([2, 9]).on_press(look))
                     .push(press("Accept", color, Kind::Main).on_press_maybe(may(Message::Give(Order::Accept(i)))))

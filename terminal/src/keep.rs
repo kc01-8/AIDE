@@ -97,8 +97,8 @@ fn enabled(list: &str) -> Vec<String> {
 /// The user's files stay as they are, and so do their sessions elsewhere.
 ///
 /// Left on an empty prompt would otherwise open the list of all agents, and move this one there.
-fn claude_settings(status: &Path, usage: &[String], off: &[String]) -> String {
-    let hooks: serde_json::Map<_, _> = EVENTS
+fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Option<&[String; 2]>) -> String {
+    let mut hooks: serde_json::Map<_, _> = EVENTS
         .iter()
         .map(|(event, only, word)| {
             let command = format!("echo {word} > {}", quoted(&[text(status)]));
@@ -106,6 +106,21 @@ fn claude_settings(status: &Path, usage: &[String], off: &[String]) -> String {
             (event.to_string(), json!([{"matcher": only, "hooks": [hook]}]))
         })
         .collect();
+    let (mut rules, mut outside) = (json!({}), json!({}));
+    if let Some([before_tool, with_prompt]) = claims {
+        let mut add = |event: &str, hook| {
+            if let Some(all) = hooks.get_mut(event).and_then(|h| h.as_array_mut()) {
+                all.push(json!({"matcher": "", "hooks": [hook]}));
+            }
+        };
+        // If it cannot run, the tool must not either.
+        add("PreToolUse", json!({"type": "command", "command": before_tool, "timeout": 20, "onFailure": "block"}));
+        add("UserPromptSubmit", json!({"type": "command", "command": with_prompt, "timeout": 20}));
+        if let Ok(script) = claim_script() {
+            rules = json!({"allow": [format!("Bash({} *)", text(&script))]});
+            outside = json!({"excludedCommands": [format!("{} *", text(&script))]});
+        }
+    }
     let off: serde_json::Map<_, _> = off.iter().map(|name| (name.clone(), json!(false))).collect();
     json!({
         "disableAgentView": true,
@@ -113,6 +128,8 @@ fn claude_settings(status: &Path, usage: &[String], off: &[String]) -> String {
         "enabledPlugins": off,
         "statusLine": {"type": "command", "command": quoted(usage)},
         "hooks": hooks,
+        "permissions": rules,
+        "sandbox": outside,
     })
     .to_string()
 }
@@ -136,6 +153,36 @@ pub fn account_file() -> Result<PathBuf, String> {
 /// other programs, and until Claude Code has started.
 pub fn status_file(name: &str) -> Result<PathBuf, String> {
     Ok(place()?.join(format!("{name}.status")))
+}
+
+/// The titles of what session `name` has claimed, one per line. Empty or missing without any.
+pub fn claims_file(name: &str) -> Result<PathBuf, String> {
+    Ok(place()?.join(format!("{name}.claims")))
+}
+
+/// What agents run to claim something. Short, and always at the same place.
+pub fn claim_script() -> Result<PathBuf, String> {
+    Ok(place()?.join("claim"))
+}
+
+/// The commands that Claude Code runs before each tool and with each message, for an agent in `copy`.
+/// `app` is the program that answers. Once there is a claim, nothing is run but the shell.
+fn claims(name: &str, copy: &Path, app: &Path) -> Result<[String; 2], String> {
+    let script = claim_script()?;
+    let app = text(app);
+    write(&script, &format!("#!/bin/sh\nexec {} --claim \"$@\"\n", quoted(std::slice::from_ref(&app))))?;
+    let may_run = std::os::unix::fs::PermissionsExt::from_mode(0o700);
+    std::fs::set_permissions(&script, may_run).map_err(|e| format!("could not change {}: {e}", script.display()))?;
+    let ask = |flag: &str| quoted(&[app.clone(), flag.into(), text(copy)]);
+    let known = quoted(&[text(&claims_file(name)?)]);
+    Ok([format!("[ -s {known} ] || exec {}", ask("--guard")), ask("--brief")])
+}
+
+/// This program's file, also after a new version took its place.
+fn app() -> Result<PathBuf, String> {
+    let app = std::env::current_exe().map_err(|e| e.to_string())?;
+    let name = text(&app);
+    Ok(name.strip_suffix(" (deleted)").map_or(app, PathBuf::from))
 }
 
 /// The one packaged with AIDE goes first. cargo installs into a folder that is often not on the PATH.
@@ -223,6 +270,7 @@ pub fn command(
         // Left over from an earlier session of this name.
         let _ = std::fs::remove_file(status_file(name)?);
         let _ = std::fs::remove_file(usage_file(name)?);
+        let _ = std::fs::remove_file(claims_file(name)?);
     }
     let program = if program.is_empty() {
         // In a file, because shpool reads {...} in a command as its own placeholder.
@@ -238,7 +286,12 @@ pub fn command(
                 text(&account_file()?),
             ];
             let off = &addons(folder.unwrap_or(Path::new("."))).off;
-            write(&settings, &claude_settings(&status_file(name)?, &usage, off))?;
+            // Only the app itself can answer them.
+            let claims = match (ours, folder) {
+                (Some(_), Some(copy)) => Some(claims(name, copy, &app()?)?),
+                _ => None,
+            };
+            write(&settings, &claude_settings(&status_file(name)?, &usage, off, claims.as_ref()))?;
         }
         let mut claude = vec!["claude".into(), "--settings".into(), text(&settings)];
         if let Some((plugin, place)) = ours.filter(|_| !running)
@@ -284,7 +337,7 @@ mod tests {
 
     #[test]
     fn claude_settings_cover_every_event() {
-        let made = claude_settings(Path::new("/run/a b/it's.status"), &["sh".into(), "a b".into()], &["x@y".into()]);
+        let made = claude_settings(Path::new("/run/a b/it's.status"), &["sh".into(), "a b".into()], &["x@y".into()], None);
         let made: serde_json::Value = serde_json::from_str(&made).unwrap();
         let command = &made["hooks"]["PermissionRequest"][0]["hooks"][0]["command"];
         assert_eq!(command, r"echo waiting > '/run/a b/it'\''s.status'");

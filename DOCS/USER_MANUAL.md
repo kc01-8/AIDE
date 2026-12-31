@@ -110,10 +110,21 @@ Branches and folders keep the first ones.
 
 An agent that is asking you something does not get the message, because Enter could answer its question.
 
+### Roadmap claims
+In a project with `DOCS/ROADMAP.md`, an agent first claims the row it works on. AIDE commits that to the agent's branch, which is the blue
+dot on the timeline. Until then the agent can read and answer, but not change anything. If no row fits, it adds one.
+
+A row that somebody has is not given to anyone else. That includes other people, if the project has a Git server that you can push to:
+the row's title and your Git name go there, and nothing else. The panel on the right shows who has what. The claim ends when you
+discard the work, or accept it and push. An agent can also give it back if you tell it to.
+
+Settings, Roadmap claims keeps claims on this PC or turns them off. People without AIDE see a claim once it is in the roadmap they have.
+
 ### Accept, Send back, Discard
 
 An agent with new work shows these, once it has stopped working:
 
+- **The tests:** passed, failed, not tested, or changed since they ran.
 - **The count,** such as "2 commits, 1 changed file", shows the changes. `q` closes them.
 - **Accept** saves the work and merges it into the branch your project is on. It pushes nothing. If it does not fit with newer
   work in your project, nothing changes and it says so.
@@ -175,7 +186,7 @@ the name of a built-in style, such as `nord.toml`, replaces that.
 
 The top line is your project, and each agent has a line of its own that runs up to Now. Larger dots are merges, tags and
 the tasks you gave. The small dots are the tools an agent used, as it uses them: green for tests that passed, red for tests that
-failed, yellow for docs. When you accept an agent's work its line joins yours, and it leaves again when it begins something new. Drag
+failed, yellow for docs, blue for a roadmap claim. When you accept an agent's work its line joins yours, and it leaves again when it begins something new. Drag
 or use the arrows to move, the wheel or + and - to zoom, and End to come back to Now. Full screen (Alt+Down again), the
 lines spread out and each one shows its names. Looking never changes any files.
 

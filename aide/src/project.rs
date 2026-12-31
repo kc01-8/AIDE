@@ -3,6 +3,7 @@
 use crate::agent::{State, Work};
 use crate::docs;
 use crate::board;
+use crate::claim;
 use crate::usage::{Account, Session, Usage};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -34,7 +35,12 @@ pub fn branch(i: usize) -> String {
 }
 
 fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
-    let out = Command::new("git").arg("-C").arg(folder).args(args).output();
+    git_with(folder, args, &[])
+}
+
+fn git_with(folder: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String, String> {
+    let quiet = std::process::Stdio::null();
+    let out = Command::new("git").arg("-C").arg(folder).args(args).envs(env.iter().copied()).stdin(quiet).output();
     let out = out.map_err(|e| format!("could not run git: {e}"))?;
     let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
     if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) }
@@ -76,7 +82,35 @@ impl Project {
     }
 
     fn session(&self, i: usize) -> String {
-        format!("{}-{}", self.id, AGENTS[i].to_lowercase())
+        self.session_of(&AGENTS[i].to_lowercase())
+    }
+
+    pub fn session_of(&self, agent: &str) -> String {
+        format!("{}-{agent}", self.id)
+    }
+
+    /// Whose copy this is.
+    pub fn agent_in(&self, copy: &Path) -> Option<String> {
+        let copies = data().ok()?.join("worktrees").join(&self.id);
+        let same = copies.canonicalize().ok()? == copy.parent()?.canonicalize().ok()?;
+        copy.file_name().filter(|_| same).map(|n| n.to_string_lossy().into_owned())
+    }
+
+    /// Git in the project itself.
+    pub fn git(&self, args: &[&str]) -> Result<String, String> {
+        git(&self.root, args)
+    }
+
+    pub fn git_with(&self, args: &[&str], env: &[(&str, &str)]) -> Result<String, String> {
+        git_with(&self.root, args, env)
+    }
+
+    pub fn git_in(folder: &Path, args: &[&str]) -> Result<String, String> {
+        git(folder, args)
+    }
+
+    pub fn shared(&self) -> &Path {
+        &self.shared
     }
 
     /// Keeps which agents are open for the next start.
@@ -172,7 +206,9 @@ impl Project {
 
     /// What agent `i` has made that the project does not have. Slow: runs git.
     pub fn work(&self, i: usize) -> Result<Work, String> {
-        let commits = git(&self.root, &["rev-list", "--count", &format!("HEAD..{}", branch(i))])?;
+        // A claim is not work yet.
+        let own = format!("--grep=^{}", claim::MESSAGE);
+        let commits = git(&self.root, &["rev-list", "--count", "--invert-grep", &own, &format!("HEAD..{}", branch(i))])?;
         // Without the lock, or this could get in the way of the agent's own git commands.
         let status = ["--no-optional-locks", "status", "--porcelain"];
         let files = git(&self.place(i)?, &status)?.lines().count();
@@ -195,7 +231,7 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
 
     /// Saves agent `i`'s work and merges it into the branch the project is on. Either all of it
     /// goes in, or the project stays exactly as it was. Nothing is pushed. Slow: runs git.
-    pub fn accept(&self, i: usize, about: &str) -> Result<(), String> {
+    pub fn accept(&self, i: usize, about: &str, claims: claim::Mode) -> Result<(), String> {
         let (name, branch, copy) = (AGENTS[i], branch(i), self.place(i)?);
         let on = git(&self.root, &["branch", "--show-current"])?;
         if on.is_empty() {
@@ -222,6 +258,7 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
             let _ = git(&self.root, &["merge", "--abort"]);
             return Err(why);
         }
+        claim::accepted(self, &AGENTS[i].to_lowercase(), claims);
         git(&copy, &["merge", "-q", "--ff-only", &on]).map(drop)
     }
 
@@ -241,7 +278,7 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
 
     /// Puts agent `i`'s copy back to where the project is. Returns the hidden ref that still holds
     /// what was there, in case it was a mistake. Slow: runs git.
-    pub fn discard(&self, i: usize) -> Result<String, String> {
+    pub fn discard(&self, i: usize, claims: claim::Mode) -> Result<String, String> {
         let copy = self.place(i)?;
         let target = git(&self.root, &["rev-parse", "HEAD"])?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
@@ -256,6 +293,7 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
         }
         git(&copy, &["update-ref", &kept, "HEAD"])?;
         git(&copy, &["reset", "-q", "--hard", &target])?;
+        claim::discarded(self, &AGENTS[i].to_lowercase(), claims);
         Ok(kept)
     }
 
@@ -360,7 +398,7 @@ mod tests {
         let before = project.stamp();
         // The user's own unsaved change is no obstacle, and stays.
         std::fs::write(project.root.join("a"), "mine").unwrap();
-        project.accept(0, "two files").unwrap();
+        project.accept(0, "two files", claim::Mode::Local).unwrap();
         assert_ne!(project.stamp(), before);
         assert!(project.root.join("b").exists() && project.root.join("c").exists());
         assert_eq!(std::fs::read_to_string(project.root.join("a")).unwrap(), "mine");
@@ -375,7 +413,7 @@ mod tests {
         std::fs::write(project.root.join("a"), "ours\n").unwrap();
         git(&project.root, &["commit", "-qam", "ours"]).unwrap();
         let head = git(&project.root, &["rev-parse", "HEAD"]).unwrap();
-        assert!(project.accept(0, "x").unwrap_err().contains("same lines"));
+        assert!(project.accept(0, "x", claim::Mode::Local).unwrap_err().contains("same lines"));
         assert_eq!(git(&project.root, &["rev-parse", "HEAD"]).unwrap(), head);
         assert_eq!(git(&project.root, &["status", "--porcelain"]).unwrap(), "");
         assert_eq!(std::fs::read_to_string(copy.join("a")).unwrap(), "theirs\n");
@@ -386,7 +424,7 @@ mod tests {
         let (_dir, project, copy) = with_alpha("discard");
         std::fs::write(copy.join("a"), "changed").unwrap();
         std::fs::write(copy.join("new"), "new").unwrap();
-        let kept = project.discard(0).unwrap();
+        let kept = project.discard(0, claim::Mode::Local).unwrap();
         assert!(!project.work(0).unwrap().any() && !copy.join("new").exists());
         assert_eq!(std::fs::read_to_string(copy.join("a")).unwrap(), "one\n");
         assert_eq!(git(&copy, &["show", &format!("{kept}:new")]).unwrap(), "new");

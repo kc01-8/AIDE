@@ -5,6 +5,7 @@ use crate::keys::{self, Act, SCHEMAS};
 use crate::look::{Change, TEXT};
 use crate::press::{Face, Press, Status};
 use crate::style::{self, Dot, Fill, Look, Rgb8};
+use crate::claim::Mode;
 use crate::master;
 use crate::team::Team;
 use crate::ui::{self, Kind, field, push, swatch, switch, words};
@@ -22,7 +23,7 @@ pub struct Draft {
     /// Why the name of one of them cannot be used.
     pub bad_name: Option<(usize, String)>,
     /// Of the agents, then of the timeline's dots.
-    pub hex: [String; 8],
+    pub hex: [String; 9],
     /// Waiting for the new key of this.
     pub capture: Option<Act>,
     pub bad_key: Option<(Act, String)>,
@@ -31,7 +32,7 @@ pub struct Draft {
 
 const COLOR_KEYS: [&str; 4] = ["alpha", "bravo", "charlie", "delta"];
 
-const ACTION_KEYS: [&str; 4] = ["passed", "failed", "docs", "edits"];
+const ACTION_KEYS: [&str; 5] = ["passed", "failed", "docs", "edits", "claims"];
 
 pub fn about(table: &'static str, i: usize) -> [&'static str; 2] {
     [table, COLOR_KEYS[i]]
@@ -135,6 +136,7 @@ impl App {
             section("Layout", self.layout()),
             section("Timeline dots", self.dots()),
             section("Master prompt", self.master_prompt()),
+            section("Roadmap claims", self.claims()),
             section("Keys", self.key_list()),
             section("Terminals", self.terminals()),
             section("Window", self.window_part()),
@@ -227,12 +229,24 @@ impl App {
         column![line("Two agents", LABEL, two.spacing(6)), line("Three agents", LABEL, three.spacing(6))].spacing(8).into()
     }
 
+    fn claims(&self) -> Element<'_, Message> {
+        let now = self.settings.claims;
+        let all = [("Shared over Git", "shared", Mode::Shared), ("Only this PC", "local", Mode::Local), ("Off", "off", Mode::Off)];
+        let all = all.map(|(label, key, mode)| choice(label, now == mode, Message::Change(vec![Change::new(&["claims"], key)])));
+        let about = match now {
+            Mode::Shared => "Agents claim a row before they change anything. Its title and your Git name are pushed to the project's server.",
+            Mode::Local => "Agents claim a row before they change anything. Nothing is pushed.",
+            Mode::Off => "Agents start without a claim.",
+        };
+        column![row(all).spacing(6), note(about)].spacing(8).into()
+    }
+
     fn dots(&self) -> Element<'_, Message> {
         let own = self.settings.actions.all();
         let [red, green, yellow, blue, magenta, cyan] = self.look.hues;
-        let names = ["Tests passed", "Tests failed", "Docs", "Edits"];
-        let usual = [Some(green), Some(red), Some(yellow), None];
-        let rows = (0..4).map(|i| {
+        let names = ["Tests passed", "Tests failed", "Docs", "Edits", "Roadmap claims"];
+        let usual = [Some(green), Some(red), Some(yellow), None, Some(blue)];
+        let rows = (0..5).map(|i| {
             let path = color_of(4 + i);
             let set = |value: String| Message::Change(vec![Change::new(&path, value)]);
             let none = Message::Change(vec![Change::none(&path)]);

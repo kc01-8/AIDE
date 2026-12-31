@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
@@ -17,9 +17,9 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
-SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline") else "1200x760"
+SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims") else "1200x760"
 if WHAT == "settings":
     SIZE = "1600x1040"  # What it clicks is at fixed places.
 server, env = display(SCREEN, SIZE)
@@ -386,6 +386,127 @@ try:
         strips = [subprocess.run(["magick", f"target/check-timeline-{n}.png", "-crop", "700x30+900+735", "+repage", "rgb:-"],
                                  capture_output=True, check=True).stdout for n in ("percent", "tokens")]
         expect("the context switches between percent and tokens", strips[0] != strips[1])
+    elif WHAT == "claims":
+        # Two people with a clone each, and one server. Sam also has a different home.
+        os.makedirs(f"{repo}/DOCS")
+        with open(f"{repo}/DOCS/ROADMAP.md", "w") as f:
+            f.write("# Roadmap\n\n| Item | Status | Owner | Notes |\n|---|---|---|---|\n| Tea | 🔲 | — | hot |\n| Coffee | 🔲 | — | |\n"
+                    "| Cake | 🚧 | Kim / main | |\n| Milk | 🔲 | — | |\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "Docs")
+        server_repo = f"{home}/server.git"
+        subprocess.run(["git", "clone", "-q", "--bare", repo, server_repo], check=True)
+        git("remote", "add", "origin", server_repo)
+        git("fetch", "-q")
+        git("branch", "-q", "--set-upstream-to=origin/main")
+        git("commit", "-q", "--allow-empty", "-m", "Secret plan that is not pushed")
+        sam = f"{home}/sam"
+        subprocess.run(["git", "clone", "-q", server_repo, f"{sam}/shop"], check=True)
+        subprocess.run(["git", "-C", f"{sam}/shop", "config", "user.name", "Sam"], check=True)
+        sams = dict(env, XDG_RUNTIME_DIR=f"{sam}/run", XDG_DATA_HOME=f"{sam}/data", XDG_STATE_HOME=f"{sam}/state", XDG_CONFIG_HOME=f"{sam}/config")
+        for folder in ("run", "data", "state", "config"):
+            os.mkdir(f"{sam}/{folder}", 0o700)
+        binary = os.path.abspath(PROGRAM)
+
+        def aide(where, *args, env=env, given=""):
+            done = subprocess.run([binary, *args], cwd=where, env=env, input=given, capture_output=True, text=True)
+            return done.returncode, (done.stdout + done.stderr).strip()
+
+        def on_server():
+            out = subprocess.run(["git", "-C", server_repo, "for-each-ref", "--format=%(refname) %(contents:subject)", "refs/aide"],
+                                 capture_output=True, text=True, check=True).stdout
+            return sorted(line.split("Claim: ")[1] for line in out.splitlines())
+
+        app = hidden_screen.start(sams, PROGRAM, "--size", SIZE, "--agents", "1", f"{sam}/shop", "--", "bash", "--norc")
+        time.sleep(2.5)
+        app.kill()
+        app.wait()
+        app = start("--agents", "3")
+        time.sleep(2.5)
+        alpha, bravo, charlie = copy("alpha"), copy("bravo"), copy("charlie")
+        theirs = f"{sam}/data/aide/worktrees/{os.listdir(f'{sam}/data/aide/worktrees')[0]}/alpha"
+
+        def guard(where, tool, env=env, **given):
+            return aide(where, "--guard", where, env=env, given=json.dumps({"tool_name": tool, "tool_input": given}))
+
+        expect("nothing can be changed without a claim", guard(alpha, "Edit")[0] == 2 and guard(alpha, "Bash", command="touch x")[0] == 2)
+        expect("reading works without one", guard(alpha, "Read")[0] == 0 and guard(alpha, "Bash", command="git log | head -3")[0] == 0)
+        expect("the agent is told how", "claim a row" in aide(alpha, "--brief", alpha)[1])
+        code, said = aide(alpha, "--claim", "Tee")
+        expect("a title that does not exist claims nothing", code == 1 and "no row" in said)
+        code, said = aide(alpha, "--claim", "tea")
+        expect(f"Alpha claims: {said}", code == 0)
+        with open(f"{alpha}/DOCS/ROADMAP.md") as f:
+            text = f.read()
+        expect("its first commit marks the row", "| Tea | 🚧 | check / aide/alpha | hot |" in text
+               and subprocess.run(["git", "-C", alpha, "log", "-1", "--format=%s"], capture_output=True, text=True).stdout == "Claim: Tea\n"
+               and git("-C", alpha, "status", "--porcelain") == "")
+        expect("now it can work", guard(alpha, "Edit")[0] == 0)
+        code, said = aide(bravo, "--claim", "Tea")
+        expect(f"Bravo cannot have it: {said}", code == 1 and "check / alpha" in said)
+        expect("and sees it is taken", '"Tea" (check / alpha)' in aide(bravo, "--brief", bravo)[1])
+        expect("the server has the claim", on_server() == ["Tea"])
+        everything = subprocess.run(["git", "-C", server_repo, "log", "--all", "--glob=refs/aide", "--format=%an %ae %cn %ce %s"],
+                                    capture_output=True, text=True).stdout
+        expect("but nothing else that was not pushed", "Secret" not in everything and "check@localhost Claim" not in everything)
+        code, said = aide(theirs, "--claim", "Tea", env=sams)
+        expect(f"Sam cannot have it: {said}", code == 1 and "check / alpha" in said)
+        code, said = aide(theirs, "--claim", "Cake", env=sams)
+        expect(f"nor what the roadmap says Kim has: {said}", code == 1 and "Kim" in said)
+        code, said = aide(theirs, "--claim", "Coffee", env=sams)
+        expect(f"Sam gets another: {said}", code == 0 and on_server() == ["Coffee", "Tea"])
+
+        # All at once: exactly one may win.
+        racers = [subprocess.Popen([binary, "--claim", "Milk"], cwd=w, env=e, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                  for w, e in ((bravo, env), (theirs, sams), (charlie, env))]
+        for racer in racers:
+            racer.wait()
+        won = [racer.returncode for racer in racers].count(0)
+        expect(f"of three at once one gets it ({won})", won == 1 and on_server() == ["Coffee", "Milk", "Tea"])
+        time.sleep(2)
+        folder = os.listdir(f"{home}/data/aide/worktrees")[0]
+        with open(f"{alpha}/tea.txt", "w") as f:
+            f.write("tea\n")
+        with open(f"{home}/run/aide/{folder}-alpha.usage", "w") as f:
+            json.dump({"transcript_path": f"{home}/alpha.jsonl"}, f)
+        with open(f"{home}/alpha.jsonl", "w") as f:
+            now = time.strftime("%Y-%m-%dT%H:%M:%S.500Z", time.gmtime())
+            for kind, content in (("user", "Sell tea"), ("assistant", [{"type": "tool_use", "id": "a", "name": "Bash", "input": {"command": "cargo test"}}]),
+                                  ("user", [{"type": "tool_result", "tool_use_id": "a", "content": "test result: ok. 3 passed"}])):
+                f.write(json.dumps({"type": kind, "timestamp": now, "message": {"content": content}, "toolUseResult": {}}) + "\n")
+        with open(f"{home}/run/aide/{folder}-alpha.status", "w") as f:
+            f.write("finished\n")
+        time.sleep(3.5)
+        shot("claims")  # Blue dots, who has what in the panel, and "Tests passed" beside Accept.
+
+        # Offline, a claim still holds here, and is shared later.
+        os.rename(server_repo, server_repo + ".away")
+        code, said = aide(alpha, "--claim", "--new", "Honey")
+        expect(f"without the server: {said}", code == 0 and "cannot see it yet" in said)
+        os.rename(server_repo + ".away", server_repo)
+        key("Alt_L+Up")
+        write("accept alpha")
+        time.sleep(0.3)
+        key("Return")
+        time.sleep(4)
+        expect("Alpha's work is accepted", os.path.exists(f"{repo}/tea.txt"))
+        expect("the late claim is shared, and Tea stays taken until it is pushed", "Tea" in on_server() and "Honey" in on_server())
+        expect("Alpha needs a new claim for more", guard(alpha, "Edit")[0] == 2)
+        code, said = aide(theirs, "--claim", "Tea", env=sams)
+        expect("so Sam still cannot have it", code == 1)
+        git("push", "-q")
+        app.terminate()
+        app.wait()
+        app = start()
+        time.sleep(4)
+        left = on_server()
+        expect(f"after the push it is given back {left}", "Tea" not in left and "Honey" not in left and "Coffee" in left)
+        aide(theirs, "--claim", "--release", env=sams)
+        expect("an agent can give back its own", "Coffee" not in on_server())
+        os.makedirs(f"{home}/config/aide", exist_ok=True)
+        with open(f"{home}/config/aide/settings.toml", "w") as f:
+            f.write('claims = "off"\n')
+        expect("switched off, nothing is asked", guard(alpha, "Edit")[0] == 0 and aide(alpha, "--brief", alpha)[1] == "")
     elif WHAT == "commands":
         def say(agent, word):
             session = f"{os.listdir(f'{home}/data/aide/worktrees')[0]}-{agent}"
@@ -737,19 +858,20 @@ try:
         click(276, 416)
         time.sleep(0.6)
         expect("a color for docs on the timeline", "docs" in settings().get("actions", {}))
-        click(448, 541)
+        click(448, 577)
         time.sleep(0.6)
         expect("another model for the master prompt", settings().get("master") == "haiku")
-        click(370, 575)
+        click(370, 611)
         time.sleep(0.6)
         expect("a switch turns something off", settings().get("suggestions") is False)
+        scroll(3)
         shot("settings-keys-list")
-        click(275, 716)
+        click(275, 683)
         key("Alt_L+2")
         time.sleep(0.4)
         shot("settings-taken")  # Builder everywhere, and Alt+2 is taken.
         expect("a key that does something else is refused", "keys" not in settings())
-        click(275, 716)
+        click(275, 683)
         key("Alt_L+x")
         time.sleep(0.7)
         expect("a key of its own for Alpha", settings().get("keys") == {"alpha": "Alt+X"})

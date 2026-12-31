@@ -136,7 +136,7 @@ pub fn load(root: &Path, specs: &Specs) -> Vec<Graph> {
         files: files.lines().filter_map(|l| l.rsplit_once(':')).filter_map(|(f, n)| Some((f.to_owned(), n.parse().ok()?))).collect(),
         whole: commits.len() < MOST,
         commits,
-        board: Board::load(root),
+        board: Board::read(root),
         changelog: document(root, "CHANGELOG.md"),
         modules: document(root, "MODULE_MAP.md"),
         now: crate::usage::now(),

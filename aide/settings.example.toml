@@ -33,6 +33,11 @@ style = "aide"
 # Suggest a command in the empty prompt now and then.
 #: suggestions = false
 
+# Agents claim a row of DOCS/ROADMAP.md, and commit that, before they change anything.
+# "shared" also tells everyone who uses the same Git server, by pushing the row's title and
+# your Git name there. "local" stays on this PC. "off" asks for no claims.
+#: claims = "local"
+
 # The names and colors of the agents: default, greek, planets, stars, roles, or a file of
 # yours in the folder "agents" next to this file.
 #: team = "planets"
@@ -52,7 +57,8 @@ style = "aide"
 #: [colors]
 #: alpha = "#5cd6e8"
 
-# The dots on the timeline: tests that passed or failed, docs, and edits to other files.
+# The dots on the timeline: tests that passed or failed, docs, edits to other files, and
+# claims.
 # "agent" is the color of the agent.
 #: [actions]
 #: docs = "#ffbf4d"
