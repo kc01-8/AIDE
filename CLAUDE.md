@@ -56,3 +56,5 @@ Gitignored / per-machine (each clone recreates): `*/target/`
 - **Remote:** https://github.com/kc01-8/AIDE
 - **Code change ⇒ doc change in the same commit:** new/renamed public symbol or file → `MODULE_MAP.md`; new
   behavior/quirk/dependency → `ARCHITECTURE.md`; any of the above → a `CHANGELOG.md` entry (newest first).
+- **Something users see changed ⇒ update `USER_MANUAL.md` Part II, then run `tools/readme_features.py`.** It makes the README's
+  Features section from that part. Never edit that section by hand; GitHub's tests fail if it is out of date.

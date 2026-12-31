@@ -13,6 +13,12 @@
 
 ---
 
+## 2026-12-31 — Features in the README, made from the manual
+- **The README has a Features section** with dropdowns inside dropdowns. `tools/readme_features.py` makes it from Part II of the manual.
+- **Part II of the manual is sorted by feature:** agents, master prompt, timeline, graphs, look, shortcuts and settings, projects. It now has the
+  names of all styles, agent styles and graphs, and all four sets of shortcuts.
+- GitHub's tests fail if the README is out of date, or if the manual leaves out a style, graph, command or shortcut.
+
 ## 2026-12-31 — Plainer README text
 - The README says why you would use AIDE, instead of listing its features.
 - `check.py widgets` and `settings` run with ImageMagick 6 (Debian 12, Ubuntu 24.04), and `settings` finds Alpha's button with DejaVu Sans too.

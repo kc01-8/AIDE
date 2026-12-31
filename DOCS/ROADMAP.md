@@ -58,6 +58,7 @@ starting, claim what you take, and don't duplicate.
 | Settings section for backgrounds and transparency | 🚧 to check | kc / main | Image and color for each part. Separate sliders for window, UI elements and text |
 | Effort beside the model, and `model` and `effort` from the master prompt | 🚧 to check | kc / main | `effort high on bravo` |
 | Holding ↑ or ↓ keeps moving through the graph list | 🚧 to check | kc / main | |
+| README: Features section with nested dropdowns, made from the manual | 🚧 to check | kc / main | GitHub's tests fail if it is out of date |
 | README with logo, subtitle and one GIF of everything | 🚧 to check | kc / main | Agents at work, adding and removing them, live graphs, styles |
 | Matrix style: graph effects of its own; more styles in the clip | 🚧 to check | kc / main | Clip: five loud styles over the graphs, calm ones over the agents |
 | First page: projects by when they were last open | 🚧 to check | kc / main | Today, yesterday, last week and so on; empty ones hidden |

@@ -249,6 +249,7 @@
 
 ### hidden_screen.py — `display(name, size)`, `start(env, *command)`, `key("Alt_L+2")`, `resize(w, h)`, `write`, `move`, `button`, `shot(env, name)`, `listen()`, `asked()` (requests to the desktop)
 
+### readme_features.py — `[--check]`: makes the README's Features section from Part II of the manual, and fails if the manual leaves out a style, graph, command or shortcut
 ### demo.py — `[CLIP.gif]`: records the README's clip on a hidden display. Run it again after a visible change
 ### demo_agent.py — the scripted agent in it. Writes the status, usage and session record that AIDE reads from a real one
 ### portal.py — `COMMAND...`: stands in for the desktop's file dialog, for the test `asks_the_portal`

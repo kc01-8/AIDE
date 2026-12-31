@@ -29,7 +29,7 @@ A Linux desktop app that runs up to four Claude Code agents side by side, with a
 | `terminal-test/` | One `terminal/` in a window, for measuring | done |
 | `session-test/` | Which tool can keep an agent running while the window is closed. No drawing | done: `shpool` |
 | `packaging/`, `.github/` | Packages, their tests, and releases | in progress |
-| `tools/` | Hidden displays and real key presses for the check scripts | in use |
+| `tools/` | Hidden displays and real key presses for the check scripts; the README's clip and Features section | in use |
 | `vendor/iced_tiny_skia/` | The CPU renderer from the same Iced revision, with our patch; see `vendor/README.md` | in use |
 
 **The engine is `shpool`:** it runs the Claude Code sessions, so they outlive the window.
