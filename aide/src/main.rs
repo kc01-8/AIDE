@@ -83,7 +83,8 @@ Alt+Up              go to the master prompt
 Alt+Backspace       stop all agents. Their work is kept
 Ctrl+~              every key, written over the part it belongs to
 Alt+R               show or hide the roadmap and change log
-Alt+Down            go to the timeline. Arrows move, + and - zoom, End goes back to Now
+Alt+Down            go to the timeline. Again: full screen, and back. Arrows move, + and - zoom,
+                    End goes back to Now
 Escape              from the prompt, timeline or graphs back to the agent
 
 In the prompt, \"Bravo: use CSV instead\" or \"tell bravo to use CSV\" goes to Bravo, and \"all: ...\" to
@@ -637,7 +638,7 @@ impl App {
                 let text = view_file().and_then(|f| std::fs::read_to_string(f).map_err(|e| e.to_string()));
                 let text = text.unwrap_or_default();
                 let mut words = text.split_whitespace();
-                let extras = Extras { panel: words.next() != Some("-"), page: None };
+                let extras = Extras { panel: words.next() != Some("-"), ..Extras::default() };
                 let mut names = words.map(|w| Some(w.to_owned()).filter(|w| w != "-"));
                 let picks: [Option<String>; 9] = std::array::from_fn(|_| names.next().flatten());
                 (extras, picks)
@@ -1174,6 +1175,7 @@ impl App {
             Act::More => {
                 let Some(i) = (0..4).find(|&i| matches!(self.corners[i], Corner::Empty)) else { return Task::none() };
                 self.full = false;
+                self.extras.timeline = false;
                 let opening = self.open(i);
                 self.remember_open();
                 return Task::batch([opening, self.paint()]);
@@ -1194,7 +1196,12 @@ impl App {
                 Spot::Agent
             }
             Act::Prompt => Spot::Prompt,
-            Act::Timeline if self.places().timeline.width > 0.0 => Spot::Timeline,
+            Act::Timeline if self.places().timeline.width > 0.0 => {
+                if self.spot == Spot::Timeline {
+                    self.extras.timeline = !self.extras.timeline;
+                }
+                Spot::Timeline
+            }
             Act::Timeline => Spot::Agent,
         };
         Task::batch([self.go(there), self.paint()])
@@ -1474,6 +1481,7 @@ impl App {
         self.keys = false;
         if spot == Spot::Agent {
             self.extras.page = None;
+            self.extras.timeline = false;
         }
         if spot != Spot::Picker {
             self.picker = None;
@@ -1630,12 +1638,14 @@ impl App {
             Order::Graphs if self.extras.page == Some(Page::Graphs) => return self.go(Spot::Agent),
             Order::Graphs => {
                 self.extras.page = Some(Page::Graphs);
+                self.extras.timeline = false;
                 let count = if self.stale { self.count() } else { Task::none() };
                 return Task::batch([self.go(Spot::Graphs), count, self.paint()]);
             }
             Order::Settings if self.extras.page == Some(Page::Settings) => return self.go(Spot::Agent),
             Order::Settings => {
                 self.extras.page = Some(Page::Settings);
+                self.extras.timeline = false;
                 let names = self.settings.names.all().map(|n| n.unwrap_or_default().to_owned());
                 self.draft = Draft { names, fonts: settings_page::fonts(), ..Draft::default() };
                 // Takes the cursor out of the prompt.
@@ -1648,7 +1658,7 @@ impl App {
             }
             Order::Open(who) => {
                 self.full = false;
-                let back = if self.extras.page.is_some() { self.go(Spot::Agent) } else { Task::none() };
+                let back = if self.extras.page.is_some() || self.extras.timeline { self.go(Spot::Agent) } else { Task::none() };
                 let open = who.into_iter().map(|i| self.open(i)).collect::<Vec<_>>();
                 self.remember_open();
                 return Task::batch([back, Task::batch(open)]);
@@ -1673,6 +1683,8 @@ impl App {
                     });
                 } else if matches!(order, Order::Discard(_)) {
                     self.confirm = Some(i);
+                    // The question is on the agent.
+                    self.extras.timeline = false;
                 } else if let Some(project) = self.project.clone() {
                     self.moving[i] = true;
                     let about = self.about(i);
@@ -2138,7 +2150,7 @@ impl App {
             }
             note
         });
-        timeline::Timeline { history, version: self.version, states: self.states, notes, dpi }.into()
+        timeline::Timeline { history, version: self.version, states: self.states, notes, dpi, full: self.extras.timeline }.into()
     }
 
     fn corner(&self, i: usize, dpi: f32) -> Element<'_, Message> {

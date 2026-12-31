@@ -13,6 +13,13 @@
 
 ---
 
+## 2026-12-30 — Full-screen timeline
+- **Alt+Down again** makes the timeline full screen, and back. Escape or an agent's key also leaves it. The lines spread
+  over the height, and each one shows its names instead of only the chosen one.
+- **More room per line** at the usual size too: 40 pixels instead of 30, and the timeline is 40 pixels taller.
+- **When all lines fit they stay in place,** and only the highlight moves.
+- `check.py keys` and `check.py scroll` cover it.
+
 ## 2026-12-30 — Packages and releases
 - **Packages:** `.deb` and `.tar.gz` with shpool included, and `aide-bin` and `aide-git` for the AUR.
 - **Tests on GitHub** build them and use the installed app on Debian 12 and 13, Ubuntu 24.04 and Arch.

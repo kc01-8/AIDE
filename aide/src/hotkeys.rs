@@ -35,6 +35,9 @@ pub fn labels(size: Size, places: &Places, now: &Now) -> Vec<Label> {
         format!("{mods}+{key}")
     };
     let label = |over, key: &str, does: &str, color| Label { over, key: key.into(), does: does.into(), color };
+    // With a full-screen timeline, the keys are where its parts are otherwise.
+    let usual = places::arrange(size, now.open, None, Extras { timeline: false, ..now.extras });
+    let places = if places.tall { &usual } else { places };
     // Agents keep their corners, also when a neighbour stretches over one.
     let corners = places::arrange(size, [true; 4], None, Extras { page: None, ..now.extras }).corners;
     let mut all: Vec<_> = (0..4)
@@ -53,7 +56,7 @@ pub fn labels(size: Size, places: &Places, now: &Now) -> Vec<Label> {
     all.push(label(Rectangle { x: bar.x + bar.width, ..bar }, &of(Act::StopAll), "STOP ALL", ink));
     let (key, does) = match now.extras.page {
         Some(Page::Graphs) => ("1-9".into(), "CHOOSE A GRAPH   0 RESET   ← BACK"),
-        _ => (of(Act::Graphs), "GRAPHS   PRESS AN AGENT'S KEY AGAIN: FULL SCREEN"),
+        _ => (of(Act::Graphs), "GRAPHS   SAME KEY AGAIN: FULL SCREEN"),
     };
     all.push(label(places.usage, &key, does, ink));
     let work = places.workspace;
@@ -252,8 +255,8 @@ mod tests {
     #[test]
     fn every_label_can_be_written_and_stays_in_its_place() {
         for (w, h) in [(2560.0, 1440.0), (1600.0, 1000.0), (1000.0, 700.0)] {
-            for n in 0..8 {
-                let extras = Extras { panel: n & 1 == 1, page: (n & 2 == 2).then_some(Page::Graphs) };
+            for n in 0..16 {
+                let extras = Extras { panel: n & 1 == 1, page: (n & 2 == 2).then_some(Page::Graphs), timeline: n & 8 == 8 };
                 let now = Now { open: [true, n & 4 == 4, false, true], extras };
                 for l in all(Size::new(w, h), &now) {
                     for (words, x, y, block) in fit(&l, 1.0) {

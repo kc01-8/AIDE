@@ -35,7 +35,7 @@ roadmap beside them, the usage line, and the timeline.
 | Alt+Backspace | Stop all agents. Their work is kept |
 | Alt+R | Show or hide the roadmap and change log |
 | Alt+Up | Go to the master prompt |
-| Alt+Down | Go to the timeline |
+| Alt+Down | Go to the timeline. Again: full screen, and back |
 | Escape, in the prompt, timeline or graphs | Go back to the agent |
 | Alt+G | Show the graphs, and back |
 | Settings, at the top right | Change all of these keys, names, colors and more |
@@ -164,7 +164,8 @@ the name of a built-in style, such as `nord.toml`, replaces that.
 
 The top line is your project, and each agent has a line of its own that runs up to Now. Larger dots are merges, tags and
 the tasks you gave. The small dots after an agent's last commit are the tools it used since, as it uses them. Drag
-or use the arrows to move, the wheel or + and - to zoom, and End to come back to Now. Looking never changes any files.
+or use the arrows to move, the wheel or + and - to zoom, and End to come back to Now. Full screen (Alt+Down again), the
+lines spread out and each one shows its names. Looking never changes any files.
 
 - **Each agent works in its own copy** of the project, on its own branch: `aide/alpha`, `aide/bravo` and so on. A new copy
   starts from your last commit, so changes you have not committed, and ignored files such as `.env`, are not in it.

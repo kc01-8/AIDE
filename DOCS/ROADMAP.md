@@ -21,7 +21,8 @@ starting, claim what you take, and don't duplicate.
 | Alt+Plus and Alt+Minus add and remove agents | 🚧 to check | kc / main |  |
 | Accept, Send back, Discard | 🚧 to check | kc / main | Missing: test results beside the buttons |
 | Master prompt | 🚧 to check | kc / main | Picks a free agent; Tab changes it |
-| Command dictionary | 🔲 | — | Works, but needs a rethink |
+| Command dictionary | 🚧 to decide | kc / main | Comparing the local model with a light Claude model that sees what the agents are doing |
+| Full-screen timeline on Alt+Down, with more room per agent | 🚧 to check | kc / main | Alt+Down twice |
 | Timeline | 🚧 to check | kc / main | Missing: running tests, queued work, opening a past point |
 | Graphs page and `graphs.toml` | 🚧 to check | kc / main |  |
 | Roadmap panel | 🚧 to check | kc / main |  |

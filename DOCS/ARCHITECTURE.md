@@ -216,6 +216,8 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
   that is working or asking something cannot be removed, because nobody would see it.
 - **A session started before its hooks existed shows as "open"** and gets no light until it is started again.
 - **Claude Code's `Stop` hook does not run on Escape;** the `Interrupt` hook does. Both are needed for a correct light.
+- **A full-screen timeline hides the agents but keeps their sizes** (`Places.tall`), so their programs do not redraw. Dragging it
+  costs 2.1 ms per step against 1.6 ms at the usual size (1600x1000, 3,000 commits, two cores; `check.py scroll`).
 - **Keep the timeline's shapes in its `canvas::Cache`.** Rebuilding them on every frame cost 2 ms with 9,589 commits, even while
   nothing in it moved.
 - **KWin crashes when its picture is taken while it draws in software,** so `tools/capture.py` lets it use the graphics card.

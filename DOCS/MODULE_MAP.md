@@ -63,7 +63,7 @@
 - `wayland()`, `away(work, done)` — runs slow work off the drawing thread.
 - `.count()`, `.nine()`, `.usual(n)`, `.choose(i)`, `.remember()` — the graphs. `usage_line`, `panel`, `gauge` — the widgets around the agents.
 
-### src/places.rs — `arrange(size, open, full, Extras { panel, page }) -> Places`, `Page { Graphs, Settings }`, `.shows(corner)`, `.fixed()` (all but the agents)
+### src/places.rs — `arrange(size, open, full, Extras { panel, page, timeline }) -> Places`, `Page { Graphs, Settings }`, `.shows(corner)`, `.fixed()` (all but the agents)
 
 ### src/usage.rs — account limits and context, from Claude Code's status line JSON
 - `Usage { account, sessions }`, `Account { five_hours, week, spend }`, `Meter` (`.at(now)`), `Session { model, context, record }`.
@@ -147,9 +147,9 @@
 - `Spot { Agent, Prompt, Timeline, Graphs, Picker, Settings, Capture }` — what has the keys. `Frame { place, line, thick, round, fill }`. `pixels(rect, dpi)`.
 
 ### src/timeline/ — started as a copy of `timeline-test/`
-- `mod.rs`: `Timeline { history, version, states, notes, dpi }` widget.
+- `mod.rs`: `Timeline { history, version, states, notes, dpi, full }` widget.
 - `history.rs`: `load(repo, agents)`, `arrange(raw, head, tips)`, `History::with_steps(steps)`; `Branch.agent`, `Level::Now` ends the project's and agents' lines.
-- `camera.rs`: as in the test, plus `.extend(end, lanes) -> bool` (glides along with Now), `.go_to_now()`. `scene.rs`, `paint.rs`: as in the test.
+- `camera.rs`: as in the test, plus `.extend(end, lanes) -> bool` (glides along with Now), `.go_to_now()`, `row` (room per lane), `fixed` and `.top()` (lanes that all fit do not scroll). `scene.rs`, `paint.rs`: as in the test.
 
 ## terminal/ — the terminal, as a library for `aide` and `terminal-test`
 

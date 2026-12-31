@@ -3,7 +3,8 @@
 //! A drag moves the camera exactly with the hand. Glide, spring and smooth zoom act only after
 //! release, and any new input takes over from them at once.
 
-pub const LANE: f64 = 30.0;
+/// The least room for each lane.
+pub const LANE: f64 = 40.0;
 pub const MIN_SCALE: f64 = 0.02;
 pub const MAX_SCALE: f64 = 60.0;
 
@@ -29,6 +30,10 @@ pub struct Camera {
     /// Pixels per unit.
     pub scale: f64,
     pub lane: usize,
+    /// Room for each lane, in pixels.
+    pub row: f64,
+    /// All lanes fit, so they stay where they are and only the focus moves.
+    pub fixed: bool,
     velocity: (f64, f64),
     zoom_to: f64,
     /// Zooming keeps the point this many pixels from the anchor still.
@@ -49,6 +54,8 @@ impl Camera {
             y: 0.0,
             scale,
             lane: 0,
+            row: LANE,
+            fixed: false,
             velocity: (0.0, 0.0),
             zoom_to: scale,
             zoom_at: 0.0,
@@ -71,8 +78,12 @@ impl Camera {
     }
 
     pub fn go_to_now(&mut self) {
-        let lanes = self.lanes;
-        *self = Self::new(self.end, lanes);
+        *self = Self { row: self.row, fixed: self.fixed, ..Self::new(self.end, self.lanes) };
+    }
+
+    /// The lane at the focus line's usual place.
+    pub fn top(&self) -> f64 {
+        if self.fixed { 0.0 } else { self.y }
     }
 
     pub fn press(&mut self, at: (f64, f64)) {
@@ -98,7 +109,9 @@ impl Camera {
                 self.x = x;
             }
             Axis::Lanes => {
-                self.y = (drag.start.1 - dy / LANE).clamp(-0.4, self.lanes as f64 - 0.6);
+                // Either the lanes or the focus are in the hand.
+                let by = if self.fixed { dy } else { -dy } / self.row;
+                self.y = (drag.start.1 + by).clamp(-0.4, self.lanes as f64 - 0.6);
             }
         }
     }
@@ -180,7 +193,7 @@ impl Camera {
             let decay = (-K * dt).exp();
             self.y = target + (offset + c * dt) * decay;
             self.velocity.1 = (self.velocity.1 - K * c * dt) * decay;
-            if (self.y - target).abs() * LANE < 0.3 && self.velocity.1.abs() * LANE < 5.0 {
+            if (self.y - target).abs() * self.row < 0.3 && self.velocity.1.abs() * self.row < 5.0 {
                 self.y = target;
                 self.velocity.1 = 0.0;
             }
@@ -217,6 +230,16 @@ mod tests {
     fn past_halfway_snaps_on_and_short_of_it_springs_back() {
         assert_eq!(drag_down_by(0.6).y, 1.0);
         assert_eq!(drag_down_by(0.4).y, 0.0);
+    }
+
+    #[test]
+    fn lanes_that_all_fit_stay_and_the_focus_follows_the_hand() {
+        let mut c = Camera { fixed: true, ..Camera::new(100.0, 5) };
+        c.press((0.0, 0.0));
+        c.drag_to((0.0, 2.0 * LANE), 0.01);
+        c.release();
+        settle(&mut c);
+        assert_eq!((c.lane, c.y, c.top()), (2, 2.0, 0.0));
     }
 
     #[test]

@@ -32,6 +32,8 @@ pub struct Timeline<'a> {
     /// What to say next to each agent's end of the line.
     pub notes: [String; 4],
     pub dpi: f32,
+    /// Has most of the window, so the lanes spread out and each one shows its names.
+    pub full: bool,
 }
 
 /// How far below the top the focused lane sits.
@@ -39,6 +41,18 @@ const FOCUS: f32 = 50.0;
 const LABEL: f32 = 12.0;
 /// Where Now rests, along the width. The room after it is for what is going on.
 const ANCHOR: f32 = 0.74;
+/// Your project's line and four agents.
+const FIVE: usize = 5;
+const MOST: f64 = 240.0;
+
+/// Room for each lane. A full-screen timeline spreads the first five over its height.
+fn row(height: f32, full: bool, lanes: usize) -> f64 {
+    if !full {
+        return LANE;
+    }
+    let gaps = lanes.clamp(2, FIVE) - 1;
+    ((height - 2.0 * FOCUS) as f64 / gaps as f64).clamp(LANE, MOST)
+}
 
 struct State {
     cam: Camera,
@@ -59,41 +73,43 @@ struct State {
     picture: u8,
 }
 
-/// Which commit names fit on the focused lane. Chosen from the start of history rather than from
+/// Which commit names fit on each of the lanes `from..to`. Chosen from the start of history rather than from
 /// the screen edge, so names do not flicker while panning.
 #[derive(Default)]
 struct Labels {
-    made_for: Option<(usize, u64, u32)>,
-    commits: Vec<usize>,
+    made_for: Option<(usize, usize, u64, u32)>,
+    /// For each of the lanes, in order.
+    commits: Vec<Vec<usize>>,
 }
 
 impl Labels {
-    fn update(&mut self, h: &History, version: u32, lane: usize, scale: f64) {
-        let wanted = Some((lane, scale.to_bits(), version));
+    fn update(&mut self, h: &History, version: u32, (from, to): (usize, usize), scale: f64) {
+        let wanted = Some((from, to, scale.to_bits(), version));
         if self.made_for == wanted {
             return;
         }
         self.made_for = wanted;
-        let mut taken: BTreeMap<i64, i64> = BTreeMap::new();
-        self.commits.clear();
+        let mut taken = vec![BTreeMap::<i64, i64>::new(); to - from];
+        self.commits = vec![Vec::new(); to - from];
         for level in [Level::Milestone, Level::Task, Level::Commit, Level::Step] {
             if visibility(level, scale) < 0.6 {
                 continue;
             }
             for (i, c) in h.commits.iter().enumerate().rev() {
-                if c.level != level || h.lane_of[i] != lane {
+                if c.level != level || !(from..to).contains(&h.lane_of[i]) {
                     continue;
                 }
+                let lane = h.lane_of[i] - from;
                 let start = (c.x * scale) as i64;
                 let end = start + (c.label.chars().count() as f32 * LABEL * 0.6) as i64 + 16;
-                let free = taken.range(..end).next_back().is_none_or(|(_, &e)| e <= start);
+                let free = taken[lane].range(..end).next_back().is_none_or(|(_, &e)| e <= start);
                 if free {
-                    taken.insert(start, end);
-                    self.commits.push(i);
+                    taken[lane].insert(start, end);
+                    self.commits[lane].push(i);
                 }
             }
         }
-        self.commits.sort_unstable();
+        self.commits.iter_mut().for_each(|c| c.sort_unstable());
     }
 }
 
@@ -103,11 +119,11 @@ impl State {
         let scale = self.cam.scale * d;
         Area {
             x: self.cam.x * scale - (bounds.width * ANCHOR) as f64 * d,
-            y: self.cam.y * LANE * d - FOCUS as f64 * d,
+            y: self.cam.top() * self.cam.row * d - FOCUS as f64 * d,
             w: (bounds.width as f64 * d).ceil(),
             h: (bounds.height as f64 * d).ceil(),
             scale,
-            lane: LANE * d,
+            lane: self.cam.row * d,
             dpi: d,
         }
     }
@@ -164,7 +180,16 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
         Size::new(Length::Fill, Length::Fill)
     }
 
-    fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+    fn layout(&mut self, tree: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        let s = tree.state.downcast_mut::<State>();
+        let height = limits.max().height;
+        let row = row(height, self.full, self.history.lanes);
+        let last = FOCUS as f64 + self.history.lanes.saturating_sub(1) as f64 * row;
+        let fixed = last + LABEL as f64 <= height as f64;
+        if (s.cam.row, s.cam.fixed) != (row, fixed) {
+            (s.cam.row, s.cam.fixed) = (row, fixed);
+            s.picture = s.picture.wrapping_add(1);
+        }
         layout::atomic(limits, Length::Fill, Length::Fill)
     }
 
@@ -314,7 +339,9 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
         r.with_layer(layer, |r| {
             let focus = bounds.y + FOCUS;
             let half = LANE as f32 / 2.0;
-            fill(r, bounds.x, focus - half, bounds.width, half * 2.0, ink(0.035));
+            let (row, top) = (s.cam.row, s.cam.top());
+            let band = focus + ((s.cam.y - top) * row) as f32;
+            fill(r, bounds.x, band - half, bounds.width, half * 2.0, ink(0.035));
             // Now, with a faint glow to the side where things are going on.
             let now = x_of(h.end).round();
             const STEPS: usize = 16;
@@ -334,17 +361,31 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
 
             let main = colors.ink;
             let mut labels = s.labels.borrow_mut();
-            labels.update(h, self.version, s.cam.lane, s.cam.scale);
-            let lane_y = focus + ((s.cam.lane as f64 - s.cam.y) * LANE) as f32;
-            let from = labels.commits.partition_point(|&c| x_of(h.commits[c].x) < bounds.x - 260.0);
-            let to = labels.commits.partition_point(|&c| x_of(h.commits[c].x) <= bounds.x + bounds.width);
-            // From the newest back. That one makes room for Now, and the one before it for that.
-            let mut end = now - 8.0;
-            for (i, &c) in labels.commits[from..to].iter().rev().enumerate() {
-                let c = &h.commits[c];
-                let a = if c.level == Level::Commit { 0.6 } else { 0.95 };
-                if let Some(x) = fit(r, &c.label, x_of(c.x) - 3.0, lane_y - 22.0, end, i == 0, main, a) {
-                    end = x - 8.0;
+            let lanes = match self.full {
+                true => {
+                    let first = (top - FOCUS as f64 / row).ceil().max(0.0) as usize;
+                    let last = top + (bounds.height - FOCUS) as f64 / row;
+                    (first, (last.floor() as usize + 1).clamp(first, h.lanes.max(first)))
+                }
+                false => (s.cam.lane, s.cam.lane + 1),
+            };
+            labels.update(h, self.version, lanes, s.cam.scale);
+            for (lane, commits) in (lanes.0..).zip(&labels.commits) {
+                let lane_y = focus + ((lane as f64 - top) * row) as f32;
+                // Above it are the dates.
+                if lane_y - 22.0 < bounds.y + 5.0 + LABEL {
+                    continue;
+                }
+                let from = commits.partition_point(|&c| x_of(h.commits[c].x) < bounds.x - 260.0);
+                let to = commits.partition_point(|&c| x_of(h.commits[c].x) <= bounds.x + bounds.width);
+                // From the newest back. That one makes room for Now, and the one before it for that.
+                let mut end = now - 8.0;
+                for (i, &c) in commits[from..to].iter().rev().enumerate() {
+                    let c = &h.commits[c];
+                    let a = if c.level == Level::Commit { 0.6 } else { 0.95 };
+                    if let Some(x) = fit(r, &c.label, x_of(c.x) - 3.0, lane_y - 22.0, end, i == 0, main, a) {
+                        end = x - 8.0;
+                    }
                 }
             }
 
@@ -353,7 +394,7 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
             };
             for b in h.branches.iter().filter(|b| b.agent.is_some() || b.lane == 0) {
                 let last = &h.commits[*b.commits.last().expect("lines have commits")];
-                let y = focus + ((b.lane as f64 - s.cam.y) * LANE) as f32;
+                let y = focus + ((b.lane as f64 - top) * row) as f32;
                 if last.level != Level::Now || y < bounds.y + LABEL {
                     continue;
                 }
@@ -400,5 +441,26 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
 impl<'a, M: 'a> From<Timeline<'a>> for Element<'a, M> {
     fn from(t: Timeline<'a>) -> Self {
         Element::new(t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lanes_spread_out_only_when_full() {
+        assert_eq!(row(230.0, false, 5), LANE);
+        // All five show at the usual height.
+        assert!(FOCUS as f64 + 4.0 * LANE < crate::places::TIMELINE as f64);
+        for lanes in [1, 2, 5, 400] {
+            for height in [300.0, 600.0, 900.0, 2000.0] {
+                let room = row(height, true, lanes);
+                assert!((LANE..=MOST).contains(&room));
+                let last = FOCUS as f64 + (lanes.min(FIVE) - 1) as f64 * room;
+                assert!(last < height as f64, "{lanes} {height}");
+            }
+        }
+        assert!(row(700.0, true, 5) > 3.0 * LANE);
     }
 }

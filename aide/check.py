@@ -19,7 +19,9 @@ MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
 SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
-SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "settings", "scroll", "keys") else "1200x760"
+SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys") else "1200x760"
+if WHAT == "settings":
+    SIZE = "1600x1040"  # What it clicks is at fixed places.
 server, env = display(SCREEN, SIZE)
 home = tempfile.mkdtemp(prefix="aide-check-")
 for name, folder in (("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
@@ -525,6 +527,34 @@ try:
         before = cpu()
         time.sleep(3)
         expect("and nothing at rest", cpu() - before < 0.02)
+
+        # A full-screen timeline of 3,000 commits, dragged back and forth.
+        stream = "".join(
+            f"commit refs/heads/main\ncommitter check <check@localhost> {1700000000 + n * 600} +0000\n"
+            f"data 12\nChange {n:05}" + ("\nfrom refs/heads/main^0\n" if n == 0 else "\n") for n in range(3000))
+        subprocess.run(["git", "-C", repo, "fast-import", "--quiet"], input=stream, text=True, check=True)
+        key("Escape")
+        time.sleep(2.5)
+        for name in ("usual", "full"):
+            key("Alt_L+Down")
+            time.sleep(1)
+            y = 500 if name == "full" else 900
+            move(700, y)
+            button(1, 1)
+            before = cpu()
+            for i in range(120):
+                x = i % 60 if i % 60 < 30 else 60 - i % 60
+                move(700 + x * 15, y)
+                time.sleep(0.016)
+            each = (cpu() - before) * 1000 / 120
+            button(1, 0)
+            shot(f"scroll-{name}")
+            print(f"     {each:.1f} ms of work for each step of dragging, {name} size")
+            expect(f"dragging the timeline is smooth, {name} size", each < 12)
+            time.sleep(1.5)
+        before = cpu()
+        time.sleep(3)
+        expect("and it costs nothing at rest", cpu() - before < 0.02)
     elif WHAT == "settings":
         def click(x, y):
             move(x, y)
@@ -702,6 +732,48 @@ try:
             with open(f"{folder}/{os.listdir(folder)[0]}") as f:
                 return f.read().split()
 
+        # The timeline: once to go there, again for full screen, again to come back.
+        for n, line in enumerate(["prices", "orders", "login"]):
+            git("commit", "-q", "--allow-empty", "-m", f"Add the {line} page")
+        for who, n in (("alpha", 1), ("bravo", 2), ("charlie", 3)):
+            key(f"Alt_L+{n}")
+            time.sleep(0.3)
+            write(f"git commit -q --allow-empty -m {who}-prices\n")
+            write(f"git commit -q --allow-empty -m {who}-orders\n")
+            time.sleep(0.4)
+        key("Alt_L+1")
+        time.sleep(2.5)
+        key("Alt_L+Down")
+        time.sleep(0.6)
+        shot("keys-timeline")
+        key("Alt_L+Down")
+        time.sleep(0.8)
+        shot("keys-timeline-full")
+        expect("Alt+Down again fills the window with the timeline", differs("keys-timeline", "keys-timeline-full") > 30000)
+        key("Control_L+grave")
+        time.sleep(0.4)
+        shot("keys-timeline-overlay")
+        key("Escape")
+        key("Down")
+        key("Down")
+        time.sleep(0.8)
+        shot("keys-timeline-lane")
+        key("Up")
+        key("Up")
+        time.sleep(0.8)
+        key("Alt_L+Down")
+        time.sleep(0.8)
+        shot("keys-timeline-back")
+        expect("and once more brings the agents back", differs("keys-timeline", "keys-timeline-back") < 2000)
+        key("Alt_L+Down")
+        time.sleep(0.4)
+        key("Escape")
+        time.sleep(0.6)
+        write("echo back > after.txt\n")
+        time.sleep(0.5)
+        expect("Escape goes back to the agent", os.path.exists(copy("alpha") + "/after.txt"))
+        key("Alt_L+4")
+        time.sleep(0.4)
         write("remembered=yes\n")
         time.sleep(0.4)
         for left in (3, 2, 1, 1):
