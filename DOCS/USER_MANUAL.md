@@ -47,6 +47,11 @@ Selecting, copying and scrolling work as in Part IV.
 
 `aide --install-icon`, once, gives AIDE its icon in the taskbar.
 
+### Closing the window
+AIDE stays in the tray, and agents go on. Click the icon to show the window or put it away, or right-click it for the agents, Stop all and Quit.
+Quitting leaves agents running too. A yellow light on the icon means an agent needs you. To have the window's x end AIDE instead, turn off
+"Stay in the tray when closed" in Settings.
+
 ### Two workspaces
 Alt+Right goes to a second workspace, in violet, and Alt+Left back to the first one. The second one asks for a project: pick one with the
 arrows and Enter, search, or type a folder. Alt+1 to Alt+4 opens that agent there right away. If you choose the project you already

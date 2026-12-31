@@ -9,6 +9,8 @@ description = "Direct up to four Claude Code agents, side by side"
 # System76's Iced, pinned. Change the revision here and in vendor/iced_tiny_skia together.
 iced = { git = "https://github.com/pop-os/iced", rev = "b9cb124c830a7c4a62a0c78f2ef2e85a23491904", default-features = false, features = ["tiny-skia", "winit", "canvas", "image-without-codecs", "advanced", "wayland", "x11", "thread-pool", "crisp"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+# The tray icon. 0.4 was days old when this was chosen.
+ksni = { version = "0.3.7", default-features = false, features = ["async-io", "blocking"] }
 libc = "0.2"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }

@@ -55,6 +55,11 @@ Rules for everything built here:
   exception is Ctrl+~, because desktops keep Alt+~. Users can choose others in the settings, always with Alt, Ctrl or Super. Ask
   `keys::now()`; never write a key into code or a message.
 - **Colours come from `style::now()`,** never from constants. A style is only a file, so code must work with any of them.
+- **AIDE can be without a window.** `App.window` is None in the tray, and nothing is painted then. `close_window` and `show_window` are the only
+  places that close and open it. On Wayland a window cannot raise itself, so `show_window` replaces one that is behind others.
+- **The tray decides whether closing may hide the window** (`App.in_tray`): if the desktop's tray goes away, the window comes back.
+- **Each open project has a socket `SESSION.window`** in the runtime folder, for `instance.rs`.
+- **`ksni` stays at 0.3.7** until 0.4 has been out for a while.
 - **What belongs to a project is in `Space`,** and `App.here` is the one on show. `App::update` swaps the other one in for news about it
   (`Message::In`, by serial number) and sets `behind`, so that nothing is painted or focused for it. A new message about one project
   has to be added to `Message::within`, or it reaches whichever is on show.

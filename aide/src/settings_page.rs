@@ -336,7 +336,8 @@ impl App {
         if frame == self.own_frame {
             title = title.push(note("Restart AIDE to see this."));
         }
-        let mut all = column![title].spacing(4);
+        let tray = turn("Stay in the tray when closed", "tray", self.settings.tray);
+        let mut all = column![title, tray].spacing(4);
         if wayland() {
             let now = (self.settings.background.opacity * 100.0).round();
             let step = |by: f32| {

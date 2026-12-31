@@ -7,7 +7,8 @@ import ctypes as C, os, subprocess, time
 
 def display(name, size):
     """Starts one. Returns the server and the environment for programs that should use it."""
-    env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"} | {"DISPLAY": name}
+    # Without the bus, or the tray and notifications would be those of the real desktop.
+    env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"} | {"DISPLAY": name, "DBUS_SESSION_BUS_ADDRESS": "unix:path=/nonexistent"}
     server = subprocess.Popen(["Xvfb", name, "-screen", "0", size + "x24"], stderr=subprocess.DEVNULL)
     time.sleep(0.6)
     return server, env
@@ -44,6 +45,28 @@ def start(env, *command):
         X.XSetInputFocus(d, kids[i], 1, 0)
     sync(0.2)
     return app
+
+
+class Shape(C.Structure):
+    """What X says about a window."""
+    _fields_ = [("place", I * 6), ("visual", P), ("root", U), ("more", I * 4), ("planes", U * 2), ("under", I), ("colors", U),
+                ("installed", I), ("state", I), ("masks", C.c_long * 3), ("override", I), ("screen", P)]
+
+
+def windows():
+    """How many can be seen. Gives them the keyboard too, as a desktop does with a new one."""
+    root, parent, kids, n = U(), U(), C.POINTER(U)(), C.c_uint()
+    X.XGetWindowAttributes.argtypes = [P, U, P]
+    X.XQueryTree(d, X.XDefaultRootWindow(d), *map(C.byref, (root, parent, kids, n)))
+    seen = 0
+    for i in range(n.value):
+        shape = Shape()
+        X.XGetWindowAttributes(d, kids[i], C.byref(shape))
+        if shape.state == 2 and shape.place[2] > 100:
+            seen += 1
+            X.XSetInputFocus(d, kids[i], 1, 0)
+    sync(0.2)
+    return seen
 
 
 def resize(width, height):

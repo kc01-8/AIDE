@@ -11,6 +11,7 @@ mod frame;
 mod graphs;
 mod hotkeys;
 mod icon;
+mod instance;
 mod keys;
 mod look;
 mod master;
@@ -26,6 +27,7 @@ mod steps;
 mod style;
 mod team;
 mod timeline;
+mod tray;
 mod ui;
 mod usage;
 
@@ -189,7 +191,13 @@ struct App {
     theme: Theme,
     painted: HashMap<Area, (Wanted, Option<Handle>)>,
     painting: HashSet<Area>,
+    /// None while it is only in the tray.
     window: Option<window::Id>,
+    focused: bool,
+    /// What the tray icon says, and where to send what it should say next.
+    tray: Option<(std::sync::mpsc::Sender<Vec<tray::Line>>, Vec<tray::Line>)>,
+    /// The desktop shows it, so the window may go.
+    in_tray: bool,
     maximized: bool,
     /// The window has no title bar of the desktop's.
     own_frame: bool,
@@ -201,6 +209,7 @@ struct App {
 enum Message {
     /// News for one workspace, by its serial number.
     In(u32, Box<Message>),
+    Tray(tray::Act),
     Visit(usize),
     /// Typed on the page that asks for a project.
     Folder(String),
@@ -399,20 +408,14 @@ fn main() -> iced::Result {
     let loaded = Loaded::from(&file);
     let settings = loaded.settings.clone().unwrap_or_default();
 
+    if let Some(project) = &project
+        && instance::show(project)
+    {
+        println!("{} is open already", project.name);
+        return Ok(());
+    }
+
     let own_frame = !settings.system_frame;
-    let window = window::Settings {
-        size: o.size,
-        decorations: !own_frame,
-        // Always, so that opacity can be changed while it is open.
-        transparent: wayland(),
-        blur: settings.blur,
-        icon: icon::icon(),
-        platform_specific: window::settings::PlatformSpecific {
-            application_id: icon::APP.into(),
-            ..Default::default()
-        },
-        ..Default::default()
-    };
     let mut here = Space::new(0, 0);
     (here.project, here.commits, here.history) = (project, history.clone(), history);
     let mut app = App {
@@ -453,6 +456,9 @@ fn main() -> iced::Result {
         painted: HashMap::new(),
         painting: HashSet::new(),
         window: None,
+        focused: false,
+        tray: None,
+        in_tray: false,
         maximized: false,
         own_frame,
         stats: RefCell::new(Stats::new(o.bench.is_some())),
@@ -462,20 +468,21 @@ fn main() -> iced::Result {
     let _ = app.wear(loaded);
     let start = RefCell::new(Some(app));
     let agents = o.agents;
-    iced::application(
+    // One that goes on without a window.
+    iced::daemon(
         move || {
             let mut app = start.borrow_mut().take().expect("started once");
             let begin = app.begin(agents);
             (app, begin)
         },
         App::update,
-        App::view,
+        App::view_window,
     )
-    .title(|app: &App| match &app.here.project {
+    .title(|app: &App, _: window::Id| match &app.here.project {
         Some(p) => format!("{} – AIDE", p.name),
         None => "AIDE".into(),
     })
-    .theme(|app: &App| app.theme.clone())
+    .theme(|app: &App, _: window::Id| app.theme.clone())
     .style(|app: &App, _| {
         iced::theme::Style {
             background_color: app.settings.clear(),
@@ -484,7 +491,6 @@ fn main() -> iced::Result {
         }
     })
     .subscription(|_| App::events())
-    .window(window)
     .run()
 }
 
@@ -669,6 +675,109 @@ fn app_key(spot: Spot, key: &Physical, mods: Modifiers) -> Option<Message> {
 
 impl App {
     fn begin(&mut self, agents: Option<usize>) -> Task<Message> {
+        let window = self.open_window();
+        Task::batch([window, self.begin_work(agents)])
+    }
+
+    fn open_window(&mut self) -> Task<Message> {
+        self.own_frame = !self.settings.system_frame;
+        let (id, open) = window::open(window::Settings {
+            size: self.size,
+            maximized: self.maximized,
+            decorations: !self.own_frame,
+            // Always, so that opacity can be changed while it is open.
+            transparent: wayland(),
+            blur: self.settings.blur,
+            icon: icon::icon(),
+            platform_specific: window::settings::PlatformSpecific {
+                application_id: icon::APP.into(),
+                ..Default::default()
+            },
+            exit_on_close_request: false,
+            ..Default::default()
+        });
+        self.window = Some(id);
+        open.discard()
+    }
+
+    /// Into the tray, or away if there is none. Agents keep running either way.
+    fn close_window(&mut self) -> Task<Message> {
+        if !self.in_tray || !self.settings.tray {
+            return iced::exit();
+        }
+        // Nothing is painted without it.
+        self.dpi = None;
+        (self.painted, self.sheet, self.focused) = (HashMap::new(), None, false);
+        self.overlay.take();
+        self.window.take().map_or_else(Task::none, window::close)
+    }
+
+    fn show_window(&mut self) -> Task<Message> {
+        match self.window {
+            None => self.open_window(),
+            Some(_) if self.focused => Task::none(),
+            // Wayland lets no window put itself on top, except a new one.
+            Some(_) if wayland() => {
+                let old = self.window.take().map_or_else(Task::none, window::close);
+                self.dpi = None;
+                Task::batch([self.open_window(), old])
+            }
+            Some(id) => Task::batch([window::minimize(id, false), window::gain_focus(id)]),
+        }
+    }
+
+    /// Puts the icon in the tray or takes it out, and has it say what the agents are doing now.
+    fn update_tray(&mut self) -> Task<Message> {
+        if !self.settings.tray || self.bench.is_some() {
+            self.tray = None;
+            self.in_tray = false;
+            return if self.window.is_none() { self.open_window() } else { Task::none() };
+        }
+        let mut lines = Vec::new();
+        let mut spaces: Vec<&Space> = std::iter::once(&self.here).chain(self.other.as_deref()).collect();
+        spaces.sort_by_key(|s| s.place);
+        for s in spaces {
+            let open = (0..4).filter(|&i| matches!(s.corners[i], Corner::Open { .. }));
+            lines.extend(open.map(|i| tray::Line { at: (s.place, i), name: agent::name(i).into(), state: s.states[i] }));
+        }
+        let mut task = Task::none();
+        let (to, last) = self.tray.get_or_insert_with(|| {
+            let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+            task = Task::run(rx, Message::Tray);
+            (tray::start(move |act| drop(tx.unbounded_send(act))), Vec::new())
+        });
+        if *last != lines {
+            last.clone_from(&lines);
+            let _ = to.send(lines);
+        }
+        task
+    }
+
+    fn from_tray(&mut self, act: tray::Act) -> Task<Message> {
+        match act {
+            tray::Act::There => self.in_tray = true,
+            tray::Act::Gone => {
+                self.in_tray = false;
+                // There would be no way back to it.
+                if self.window.is_none() {
+                    return self.open_window();
+                }
+            }
+            tray::Act::Click if self.window.is_some() && self.focused => return self.close_window(),
+            tray::Act::Click | tray::Act::Show => return self.show_window(),
+            tray::Act::Agent(place, i) => {
+                let there = self.visit(place);
+                // 4 for none of them.
+                let focus = if i < 4 && self.is_open(i) { self.handle(Message::Focus(i)) } else { Task::none() };
+                return Task::batch([there, focus, self.show_window()]);
+            }
+            tray::Act::StopAll => return self.stop_all(),
+            tray::Act::Quit => return iced::exit(),
+        }
+        Task::none()
+    }
+
+    fn begin_work(&mut self, agents: Option<usize>) -> Task<Message> {
         if let Some(name) = self.bench.clone() {
             return self.begin_bench(&name);
         }
@@ -751,6 +860,18 @@ impl App {
         tasks.push(Task::run(rx, |m| m));
 
         let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        let (alive, shown) = (Arc::downgrade(&self.here.alive), project.clone());
+        std::thread::spawn(move || {
+            let Some(door) = instance::open(&shown) else { return };
+            while alive.strong_count() > 0 {
+                if door.knocked() {
+                    let _ = tx.unbounded_send(Message::Tray(tray::Act::Agent(place, 4)));
+                }
+            }
+        });
+        tasks.push(Task::run(rx, |m| m));
+
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
         let alive = Arc::downgrade(&self.here.alive);
         std::thread::spawn(move || watch(&project, || alive.strong_count() > 0, |news| drop(tx.unbounded_send(news))));
         tasks.push(Task::run(rx, |m| m));
@@ -785,6 +906,10 @@ impl App {
             iced::Event::Window(
                 e @ (window::Event::Opened { .. }
                 | window::Event::Resized(_)
+                | window::Event::CloseRequested
+                | window::Event::Closed
+                | window::Event::Focused
+                | window::Event::Unfocused
                 | window::Event::Rescaled(_)),
             ) => Some(Message::Window(id, e)),
             _ => None,
@@ -849,19 +974,20 @@ impl App {
             // It is not there any more.
             return Task::none();
         };
-        task.map(move |m| m.within(serial))
+        let task = task.map(move |m| m.within(serial));
+        Task::batch([task, self.update_tray()])
     }
 
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::In(..) => return self.update(message),
+            Message::Tray(act) => return self.from_tray(act),
             Message::Visit(place) => return self.visit(place),
             Message::Folder(typed) => {
                 self.here.start = workspace::Start { typed, at: 0, wrong: None, ..std::mem::take(&mut self.here.start) };
             }
             Message::Open(at) => return self.choose_project(at.unwrap_or(self.here.start.at), None),
-            Message::Chosen(Ok(mut project), agent) if self.here.project.is_none() => {
-                project.second = self.other.as_ref().and_then(|o| o.project.as_ref()).is_some_and(|p| p.root() == project.root());
+            Message::Chosen(Ok(project), agent) if self.here.project.is_none() => {
                 self.here.project = Some(project);
                 self.here.focus = agent.unwrap_or(0);
                 let enter = self.enter(None, usize::from(agent.is_none()), agent);
@@ -869,9 +995,15 @@ impl App {
             }
             Message::Chosen(Ok(_), _) => {}
             Message::Chosen(Err(why), _) => self.here.start.wrong = Some(why),
+            // One that was closed can still have news.
+            Message::Window(id, _) if self.window != Some(id) => return Task::none(),
             Message::Window(id, event) => {
-                self.window = Some(id);
                 match event {
+                    window::Event::CloseRequested => return self.close_window(),
+                    // By force, or `window` would be empty.
+                    window::Event::Closed => return iced::exit(),
+                    window::Event::Focused => self.focused = true,
+                    window::Event::Unfocused => self.focused = false,
                     window::Event::Opened { size, .. } => {
                         self.size = size;
                         return window::scale_factor(id).map(Message::Scale);
@@ -894,8 +1026,7 @@ impl App {
                     frame::Act::Menu => window::show_system_menu(id),
                     frame::Act::Minimize => window::minimize(id, true),
                     frame::Act::Maximize => window::toggle_maximize(id),
-                    // Agents keep running, as with the desktop's own button.
-                    frame::Act::Close => window::close(id),
+                    frame::Act::Close => self.close_window(),
                 };
             }
             Message::Found(Ok(agents)) => {
@@ -2051,6 +2182,11 @@ impl App {
             }
         }
         Task::batch(tasks)
+    }
+
+    /// There is only one.
+    fn view_window(&self, _: window::Id) -> Element<'_, Message> {
+        self.view()
     }
 
     fn view(&self) -> Element<'_, Message> {

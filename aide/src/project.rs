@@ -124,7 +124,8 @@ impl Project {
         &self.shared
     }
 
-    fn set(&self) -> String {
+    /// Names this project with this set of agents.
+    pub fn set(&self) -> String {
         format!("{}{}", self.id, if self.second { SECOND } else { "" })
     }
 

@@ -41,10 +41,10 @@ starting, claim what you take, and don't duplicate.
 | Agents commit a roadmap claim before anything else | 🚧 to check | kc / main | Enforced, shared over the Git server, blue dot. Not tried on GitHub itself yet |
 | Test results beside Accept | 🚧 to check | kc / main |  |
 | Two workspaces | 🚧 to check | kc / main | Load when used, unload if left without an agent |
-| Tray | 🚧 | kc / main | Closing the window sends it to the tray |
-| Agents menu, startup choices | 🔲 | — |  |
-| Clickable links in terminals | 🚧 | kc / main | After the tray |
-| Glow and motion | 🔲 | — | The rest of the Septabee look |
+| Tray | 🚧 to check | kc / main | Closing the window sends it to the tray |
+| Startup setup | 🚧 | kc / main | On the first start: how many agents, their names, style and keys |
+| Clickable links in terminals | 🚧 | kc / main |  |
+| Glow and motion | 🚧 | kc / main | The rest of the Septabee look |
 | More of Claude Customizer's widgets | 🔲 | — | Scenes, companion, notifications, hover help, disk graphs |
 | Laptop to PC over SSH | 🧊 | — | Not tested with `shpool` |
 | Pick the program for roles 1 to 5 | 🧊 | — | Agents 1 to 4 and the master prompt. After AIDE is complete with Claude. Gemini, Codex, Grok Build and open agents, each as stripped down as the Claude one |

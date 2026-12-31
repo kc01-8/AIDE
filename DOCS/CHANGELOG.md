@@ -13,6 +13,14 @@
 
 ---
 
+## 2026-12-31 — Tray
+- **Closing the window puts AIDE in the tray,** and agents keep working. Click the icon to bring the window back or put it away. Its menu goes
+  to an agent, stops all, or quits. The icon gets a yellow light when an agent needs you.
+- Without a tray, or with "Stay in the tray when closed" off in Settings (`tray = false`), closing ends AIDE as before.
+- **Starting AIDE again for a project that is open shows the window that has it.** Two would have taken the agents from each other.
+- Code: new `tray.rs` (with `ksni`) and `instance.rs`; the app is an `iced::daemon` now; `tools/hidden_tray.py`, `check.py tray`. Check scripts no
+  longer reach the real desktop's message bus.
+
 ## 2026-12-31 — A second workspace
 - **Alt+Right goes to a second, violet workspace, Alt+Left back.** It asks for a project: one from the list, or a folder you type. Open
   the project you already have, and it gets four other agents (`aide/alpha-2` and so on).

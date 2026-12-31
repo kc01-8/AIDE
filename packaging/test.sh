@@ -1,13 +1,13 @@
 #!/bin/sh
 # Runs aide/check.py against an aide that is already installed, on a hidden display.
-# Usage: packaging/test.sh [CHECK...]. Needs python3, Xvfb, ImageMagick, libXtst, git and a fixed-width font.
+# Usage: packaging/test.sh [CHECK...]. Needs python3, Xvfb, ImageMagick, libXtst, dbus, PyGObject, git and a fixed-width font.
 set -eu
 cd "$(dirname "$0")/../aide"
 export AIDE="${AIDE:-/usr/bin/aide}"
 "$AIDE" --version
 mkdir -p target
 failed=
-[ $# -gt 0 ] || set -- agents use commands widgets settings keys frame look
+[ $# -gt 0 ] || set -- agents use commands widgets settings keys frame look timeline claims spaces tray scroll
 for check; do
   echo "== $check"
   if ! out=$(timeout 180 python3 check.py "$check" 2>&1) || echo "$out" | grep -q '^FAIL'; then failed="$failed $check"; fi

@@ -26,6 +26,9 @@ style = "aide"
 # Use your desktop's title bar and edges. Shows the next time AIDE opens.
 #: system_frame = true
 
+# Without an icon in the tray, closing the window ends AIDE. Agents keep running either way.
+#: tray = false
+
 # The Claude model that reads what you type in the master prompt, unless it is an exact
 # command: "sonnet", "haiku" or another one. "off" sends such lines to a free agent as they are.
 #: master = "haiku"

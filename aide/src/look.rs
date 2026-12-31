@@ -25,6 +25,8 @@ pub struct Settings {
     pub blur: bool,
     /// Leaves the title bar and edges to the desktop. Read when the window opens.
     pub system_frame: bool,
+    /// Has an icon there, where the app stays when the window closes.
+    pub tray: bool,
     pub layout: Layout,
     /// The agent style. Names and colours below go before those in it.
     pub team: String,
@@ -52,6 +54,7 @@ impl Default for Settings {
             text: None,
             blur: false,
             system_frame: false,
+            tray: true,
             layout: Default::default(),
             team: "default".into(),
             names: Default::default(),

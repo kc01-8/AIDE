@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|spaces|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|spaces|tray|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
@@ -17,7 +17,7 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82", "tray": ":81"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
 SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "spaces") else "1200x760"
 if WHAT == "settings":
@@ -98,6 +98,10 @@ def copy(agent):
     return f"{home}/data/aide/worktrees/{folders[0]}/{agent}"
 
 
+if WHAT == "tray":
+    from hidden_tray import Tray
+    tray = Tray(home)
+    env["DBUS_SESSION_BUS_ADDRESS"] = tray.address
 os.mkdir(repo)
 git("init", "-q", "-b", "main")
 git("commit", "-q", "--allow-empty", "-m", "start")
@@ -988,11 +992,11 @@ try:
         scroll(40)
         # The list of fonts takes one line or two, depending on the system.
         for lower in (0, 37):
-            click(335, 483 + lower)
+            click(335, 449 + lower)
             time.sleep(0.6)
             if settings().get("text") == 14:
                 break
-        click(224, 523 + lower)
+        click(224, 489 + lower)
         time.sleep(0.6)
         expect("a font and a text size", settings().get("font") and settings().get("text") == 14)
         shot("settings-end")
@@ -1216,6 +1220,91 @@ try:
         expect("the x closes it", app.poll() is not None)
         app = start("--agents", "2")
         time.sleep(1)
+    elif WHAT == "tray":
+        from hidden_screen import windows
+        w = int(SIZE.split("x")[0])
+
+        def close():
+            move(w - 24, 18)
+            time.sleep(0.2)
+            button(1, 1)
+            button(1, 0)
+            time.sleep(0.8)
+
+        def cpu():
+            with open(f"/proc/{app.pid}/stat") as f:
+                parts = f.read().rsplit(")", 1)[1].split()
+            return (int(parts[11]) + int(parts[12])) / os.sysconf("SC_CLK_TCK")
+
+        # Without a tray there would be no way back, so closing ends it.
+        app = start("--agents", "2")
+        time.sleep(1)
+        close()
+        expect("without a tray the x ends it", app.poll() is not None)
+
+        tray.show()
+        app = start("--agents", "2")
+        time.sleep(1.5)
+        expect(f"the icon is there {tray.items}", len(tray.items) == 1)
+        sizes = [w for w, h, data in tray.get("IconPixmap") if len(data) == 4 * w * h]
+        expect(f"in the sizes trays use {sizes}", {22, 32, 48} <= set(sizes))
+        names = list(tray.menu())
+        expect(f"its menu {names}", names == ["Show AIDE", "Alpha: open", "Bravo: open", "Stop all agents", "Quit, agents keep running"])
+        folder = os.listdir(f"{home}/data/aide/worktrees")[0]
+        with open(f"{home}/run/aide/{folder}-bravo.status", "w") as f:
+            f.write("waiting\n")
+        time.sleep(1.2)
+        expect("it says when an agent needs you", "Bravo: needs you" in tray.menu() and tray.get("Status") == "NeedsAttention")
+        write("sleep 2")
+        key("semicolon")
+        write(" echo late > late.txt\n")
+        close()
+        expect("with a tray the x puts the window away", app.poll() is None and windows() == 0)
+        at = cpu()
+        time.sleep(4)
+        print(f"     {(cpu() - at) / 4 * 100:.1f}% of one core in the tray")
+        expect("agents go on", os.path.exists(copy("alpha") + "/late.txt"))
+        tray.click()
+        time.sleep(1.2)
+        expect("a click brings it back", windows() == 1)
+        shot("tray-back")
+        write("echo back > back.txt\n")
+        time.sleep(0.4)
+        expect("and it can be typed in", os.path.exists(copy("alpha") + "/back.txt"))
+        tray.click()
+        time.sleep(0.8)
+        expect("another click puts it away", windows() == 0)
+        tray.choose("Bravo: needs you")
+        time.sleep(1.2)
+        windows()
+        write("echo hi > hi.txt\n")
+        time.sleep(0.4)
+        expect("choosing an agent goes to it", os.path.exists(copy("bravo") + "/hi.txt"))
+        close()
+        again = subprocess.run([PROGRAM, repo, "--", "bash", "--norc"], env=env, capture_output=True, text=True, timeout=10)
+        time.sleep(1)
+        expect(f"starting it again shows the one that is there ({again.stdout.strip()})", again.returncode == 0 and windows() == 1)
+        close()
+        tray.hide()
+        time.sleep(1.2)
+        expect("if the tray goes, the window comes back", windows() == 1)
+        tray.show()
+        time.sleep(1.2)
+        expect("and the icon with the tray", len(tray.items) == 1)
+        tray.choose("Quit, agents keep running")
+        time.sleep(1)
+        expect("quit ends it", app.poll() is not None)
+        left = subprocess.run(["pgrep", "-f", f"shpool .*{home}/run/aide/.* daemon"], capture_output=True, text=True).stdout
+        expect("its agents are still there", left != "")
+        with open(f"{home}/config/no-tray.toml", "w") as f:
+            f.write("tray = false\n")
+        tray.items.clear()
+        app = start("--settings", f"{home}/config/no-tray.toml")
+        time.sleep(1)
+        expect("no icon if it is turned off", tray.items == [])
+        close()
+        expect("and the x ends it", app.poll() is not None)
+        app = None
     elif WHAT == "clear":
         # On a virtual KDE desktop, over a plain orange window.
         settings = f"{home}/config/look.toml"
@@ -1261,6 +1350,8 @@ finally:
     for p in filter(None, (app, server)):
         p.terminate()
         p.wait()
+    if WHAT == "tray":
+        tray.stop()
     subprocess.run(["pkill", "-f", f"shpool .*{home}/run/aide/.* daemon"])
     time.sleep(0.3)
     shutil.rmtree(home)

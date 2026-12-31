@@ -1,6 +1,7 @@
 //! A workspace: one project with up to four agents. There are two, Blue and Violet. The second one is
 //! there only from when it is looked at, and stays only if an agent was opened in it.
 
+use crate::instance;
 use crate::project::Project;
 use crate::ui::{self, Kind, words};
 use crate::{App, Corner, MIDDLE, Message, agent, board, style, usage};
@@ -238,6 +239,15 @@ impl App {
     /// Opens the chosen project, with the agents it had last time and also `agent`.
     pub(super) fn choose_project(&mut self, at: usize, agent: Option<usize>) -> iced::Task<Message> {
         let Some(folder) = self.here.start.choices().into_iter().nth(at) else { return iced::Task::none() };
-        crate::away(move || Project::find(&folder), move |found| Message::Chosen(found, agent))
+        let other = self.other.as_ref().and_then(|o| o.project.as_ref()).map(|p| p.root().to_owned());
+        let find = move || {
+            let mut project = Project::find(&folder)?;
+            project.second = other.is_some_and(|o| o == project.root());
+            match instance::show(&project) {
+                true => Err(format!("{} is open in another window", project.name)),
+                false => Ok(project),
+            }
+        };
+        crate::away(find, move |found| Message::Chosen(found, agent))
     }
 }
