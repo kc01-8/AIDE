@@ -94,6 +94,16 @@ accept or undo in AIDE. If the project gets Git later, agents that are open stay
 </details>
 
 <details>
+<summary>Agents know what the others do</summary>
+<blockquote>
+
+Before and after everything an agent does, AIDE tells it what changed with the others: what they work on, which files they are changing and what they
+committed. If nothing changed, it hears nothing, so this costs few tokens.
+
+</blockquote>
+</details>
+
+<details>
 <summary>Two agents, one file</summary>
 <blockquote>
 
@@ -345,6 +355,8 @@ gives them work, hears when they are done, and reads their answers. The prompt s
 - `plan splitting main.rs into parts`: agent 1 writes the parts as rows on the roadmap. Look at them, and accept its work if you agree.
   Then it hands them out. A row can wait for another one: accept that one, and agent 1 gives out the next.
 
+What agent 1 hands out runs under its own roadmap claim, so the others can run programs, measure and test right away. Agent 1 claims a row first.
+
 <details>
 <summary>What agent 1 cannot do</summary>
 <blockquote>
@@ -415,8 +427,9 @@ Drag or use the arrows to move, the wheel or `+` and `-` to zoom, and End to com
 <summary>What comes next</summary>
 <blockquote>
 
-Faint and dotted, to the right of Now, is what comes next. For a working agent that is a build or tests it is running, then a build, tests and docs
-it still owes after its last change, and messages you sent that wait their turn. For your project it is the next rows of the roadmap.
+Faint and dotted, to the right of Now, is what comes next. For a working agent that is a build or tests it is running, then edits, a build, tests,
+docs and a commit, as far as they are still due, and the messages that wait for it. An agent that works for agent 1 ends with its report. For your
+project it is what the roadmap has next.
 
 </blockquote>
 </details>

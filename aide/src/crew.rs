@@ -84,6 +84,11 @@ pub fn run(args: &[String]) -> Option<i32> {
     }
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let session = std::env::var("SHPOOL_SESSION_NAME").unwrap_or_default();
+    let early = (words.first() == Some(&"send")).then(|| crate::claim::cannot_lend(std::path::Path::new("."))).flatten();
+    if let Some(why) = early {
+        eprintln!("{why}");
+        return Some(1);
+    }
     let done = match (Project::set_of(&session), Project::agent_of(&session)) {
         (Some(set), Some(from)) if words == ["wait"] => wait(&set, from),
         (Some(set), Some(from)) if Ask::read(&words).is_some() => ask(&set, from, &words),

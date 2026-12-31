@@ -78,14 +78,32 @@ pub struct Ahead {
 
 const BUILD: &str = "Build";
 
+/// What is known about an agent's work, to tell what it will do.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Due {
+    /// The project has tests, and docs.
+    pub tests: bool,
+    pub docs: bool,
+    pub git: bool,
+    /// It has claimed something, so it is going to change something.
+    pub claimed: bool,
+    /// It has changes that are not committed.
+    pub unsaved: bool,
+    /// Who gave it this, if another agent did.
+    pub lead: Option<&'static str>,
+}
+
 /// What a working agent most likely does next, soonest first: what it did after earlier changes and has
-/// not done since the last one. `tests` and `docs` say whether the project has them.
-pub fn ahead(steps: &[Step], coming: &Coming, tests: bool, docs: bool) -> Vec<Ahead> {
+/// not done since the last one, and how its turn ends. Never empty.
+pub fn ahead(steps: &[Step], coming: &Coming, due: Due) -> Vec<Ahead> {
     let is_test = |s: &Step| matches!(s.act, Act::Passed | Act::Failed);
     let is_build = |s: &Step| s.act == Act::Tool && s.words == BUILD;
     let is_docs = |s: &Step| s.act == Act::Docs;
     let edit = steps.iter().rposition(|s| s.act == Act::Edit);
-    let due = |done: &dyn Fn(&Step) -> bool| edit.is_some_and(|e| !steps[e..].iter().any(done));
+    let given = steps.iter().rposition(|s| s.act == Act::Task);
+    // It still has to begin with what it claimed.
+    let edits = due.claimed && !steps[given.unwrap_or(0)..].iter().any(|s| matches!(s.act, Act::Edit | Act::Docs));
+    let missing = |done: &dyn Fn(&Step) -> bool| edits || edit.is_some_and(|e| !steps[e..].iter().any(done));
     let runs = |kind| coming.running.contains(&kind);
     let mut all = Vec::new();
     for (kind, words) in [(Kind::Build, "Build running"), (Kind::Tests, "Tests running")] {
@@ -94,10 +112,18 @@ pub fn ahead(steps: &[Step], coming: &Coming, tests: bool, docs: bool) -> Vec<Ah
         }
     }
     let mut later = |yes: bool, words: &str| if yes { all.push(Ahead { words: words.into(), begun: false }) };
-    later(steps.iter().any(is_build) && due(&is_build) && !runs(Kind::Build), BUILD);
-    later((tests || steps.iter().any(is_test)) && due(&is_test) && !runs(Kind::Tests), "Tests");
-    later(docs && due(&is_docs), "Docs");
+    later(edits, "Edits");
+    later(steps.iter().any(is_build) && missing(&is_build) && !runs(Kind::Build), BUILD);
+    later((due.tests || steps.iter().any(is_test)) && missing(&is_test) && !runs(Kind::Tests), "Tests");
+    later(due.docs && missing(&is_docs), "Docs");
+    later(due.git && (edits || due.unsaved), "Commit");
+    if let Some(lead) = due.lead {
+        later(true, &format!("Report to {lead}"));
+    }
     coming.queued.iter().for_each(|words| later(true, words));
+    if all.is_empty() {
+        all.push(Ahead { words: "Answer".into(), begun: false });
+    }
     all
 }
 
@@ -508,15 +534,20 @@ mod tests {
             assert_eq!(builds(command), build, "{command}");
         }
         let step = |act, words: &str| Step { time: 0, words: words.into(), act };
-        let words = |steps: &[Step], coming: &Coming| ahead(steps, coming, true, true).into_iter().map(|a| a.words).collect::<Vec<_>>();
+        let words = |steps: &[Step], coming: &Coming| ahead(steps, coming, Due { tests: true, docs: true, ..Due::default() }).into_iter().map(|a| a.words).collect::<Vec<_>>();
         let mut steps = vec![step(Act::Task, "Do it")];
-        assert!(words(&steps, &Coming::default()).is_empty(), "nothing is due before a change");
+        assert_eq!(words(&steps, &Coming::default()), ["Answer"], "nothing else is known before a change");
+        let all = Due { tests: true, docs: true, git: true, claimed: true, unsaved: false, lead: Some("Alpha") };
+        let known = |due: Due, steps: &[Step]| ahead(steps, &Coming::default(), due).into_iter().map(|a| a.words).collect::<Vec<_>>();
+        assert_eq!(known(all, &steps), ["Edits", "Tests", "Docs", "Commit", "Report to Alpha"]);
+        let changed = [step(Act::Task, "Do it"), step(Act::Edit, "a.rs"), step(Act::Passed, "Tests passed")];
+        assert_eq!(known(Due { unsaved: true, lead: None, ..all }, &changed), ["Docs", "Commit"]);
         steps.extend([step(Act::Tool, BUILD), step(Act::Edit, "a.rs")]);
         assert_eq!(words(&steps, &Coming::default()), ["Build", "Tests", "Docs"]);
         let coming = Coming { running: vec![Kind::Tests], queued: vec!["and the icon".into()] };
         assert_eq!(words(&steps, &coming), ["Tests running", "Build", "Docs", "and the icon"]);
         steps.extend([step(Act::Tool, BUILD), step(Act::Passed, "Tests passed"), step(Act::Docs, "CHANGELOG.md")]);
-        assert!(words(&steps, &Coming::default()).is_empty());
+        assert_eq!(words(&steps, &Coming::default()), ["Answer"]);
 
         let mut f = Follower::default();
         let queue = |operation: &str, content: &str| serde_json::json!({"type": "queue-operation", "operation": operation, "timestamp": "2026-12-30T18:13:02.123Z", "content": content}).to_string();

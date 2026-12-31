@@ -13,6 +13,12 @@
 
 ---
 
+## 2026-12-31 — Agents that work together
+- **Work from agent 1 is no longer blocked:** the others do it under agent 1's roadmap claim, and may run programs and tests for it.
+- **Agents hear what the others do** before and after everything they do, if something changed.
+- **The timeline always shows what a working agent does next,** also before its first edit: edits, tests, docs, a commit, a report to agent 1.
+- Agents that were open before the update need to be closed and opened again for this.
+
 ## 2026-12-31 — A forest and weather behind the graphs
 - **Growing World has its forest:** it grows with commits and finished roadmap items, up to a deer and a hut.
 - **Test Weather follows the tests:** a storm while an agent's fail, a rainbow when they pass again, then sun. The app's colors change with it.

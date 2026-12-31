@@ -6,7 +6,7 @@
 //! or agents never get the same row. What is shared holds the title and the name of who has it, and
 //! none of the project's own commits.
 
-use crate::project::Project;
+use crate::project::{AGENTS, Project};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Read;
@@ -230,11 +230,61 @@ pub fn all(project: &Project) -> Vec<Claim> {
     all
 }
 
+/// The one that leads this agent, if that is another one.
+fn lead_of(agent: &str) -> Option<String> {
+    let lead = AGENTS[crate::crew::LEAD].to_lowercase();
+    let lead = if agent.ends_with("-2") { format!("{lead}-2") } else { lead };
+    (lead != agent).then_some(lead)
+}
+
+/// Holds the text of the job that agent 1 gave to this session.
+fn job_file(session: &str) -> Option<PathBuf> {
+    Some(terminal::keep::claims_file(session).ok()?.with_extension("job"))
+}
+
+/// Agent `i` was given this by agent 1, so it works under agent 1's claim and needs none of its own.
+pub fn lend(project: &Project, i: usize, text: &str) {
+    if let Some(file) = job_file(&project.session_of(&project.agent(i))) {
+        let _ = std::fs::write(file, text);
+    }
+}
+
+fn begins(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect()
+}
+
+/// It was given something else now.
+fn end_job(project: &Project, agent: &str, prompt: &str) {
+    let Some(file) = job_file(&project.session_of(agent)) else { return };
+    if std::fs::read_to_string(&file).is_ok_and(|job| begins(&job) != begins(prompt)) {
+        let _ = std::fs::remove_file(file);
+        note(project, agent);
+    }
+}
+
+/// What an agent may work on: its own claims, or for a job from agent 1 those of agent 1.
+fn held(project: &Project, agent: &str) -> Vec<String> {
+    let all = all(project);
+    let of = |agent: &str| all.iter().filter(|c| c.is_of(agent)).map(|c| c.title.clone()).collect::<Vec<_>>();
+    let own = of(agent);
+    let has_job = || job_file(&project.session_of(agent)).is_some_and(|f| f.is_file());
+    match lead_of(agent) {
+        Some(lead) if own.is_empty() && has_job() => of(&lead),
+        _ => own,
+    }
+}
+
 /// Where a hook can see without running anything whether an agent has a claim.
 fn note(project: &Project, agent: &str) {
-    let titles: Vec<String> = all(project).into_iter().filter(|c| c.is_of(agent)).map(|c| c.title).collect();
-    if let Ok(file) = terminal::keep::claims_file(&project.session_of(agent)) {
-        let _ = std::fs::write(file, titles.join("\n"));
+    let mut agents = vec![agent.to_owned()];
+    if lead_of(agent).is_none() {
+        let end = if agent.ends_with("-2") { "-2" } else { "" };
+        agents.extend(AGENTS.iter().skip(1).map(|a| format!("{}{end}", a.to_lowercase())));
+    }
+    for agent in agents {
+        if let Ok(file) = terminal::keep::claims_file(&project.session_of(&agent)) {
+            let _ = std::fs::write(file, held(project, &agent).join("\n"));
+        }
     }
 }
 
@@ -405,9 +455,9 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
         return Err(format!("\"{title}\" waits for \"{first}\", which is not in the project yet. Pick another row, or ask the user."));
     }
     let own = |c: &Claim| c.is_of(agent);
-    let held = |key: &str| all(project).into_iter().find(|c| c.key == key);
+    let holder = |key: &str| all(project).into_iter().find(|c| c.key == key);
     let key = key(&title);
-    match held(&key) {
+    match holder(&key) {
         Some(c) if own(&c) => return Ok(format!("You have \"{title}\" already. Go ahead.")),
         // More work on what was accepted a moment ago.
         Some(c) if c.mine && c.done => drop_here(project, &c)?,
@@ -421,10 +471,10 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
     let who = [("GIT_AUTHOR_NAME", me.as_str()), ("GIT_AUTHOR_EMAIL", NOBODY), ("GIT_COMMITTER_NAME", &me), ("GIT_COMMITTER_EMAIL", NOBODY)];
     let id = project.git_with(&["commit-tree", "--no-gpg-sign", "-m", &message, &tree], &who)?;
     if project.git(&["update-ref", &format!("{HERE}{key}"), &id, ""]).is_err() {
-        let who = held(&key).map_or("another agent".into(), |c| c.words());
+        let who = holder(&key).map_or("another agent".into(), |c| c.words());
         return Err(format!("Taken: {who}. Pick another row, or ask the user."));
     }
-    let made = held(&key).ok_or("The claim could not be read back.")?;
+    let made = holder(&key).ok_or("The claim could not be read back.")?;
     let mut shared = String::new();
     if let Some(server) = &server {
         let sent = match offline {
@@ -558,7 +608,13 @@ fn needed(copy: &Path) -> bool {
 
 /// Whether agent has to claim something before it may change anything.
 pub fn lacks(copy: &Path, project: &Project, agent: &str) -> bool {
-    needed(copy) && !all(project).iter().any(|c| c.is_of(agent))
+    needed(copy) && held(project, agent).is_empty()
+}
+
+/// Why agent 1 cannot give out work yet: the others would work under its claim. `folder` is within its copy.
+pub fn cannot_lend(folder: &Path) -> Option<String> {
+    let (project, agent, copy) = whose(folder).ok()?;
+    lacks(&copy, &project, &agent).then(|| format!("First claim the row of {ROADMAP} this is about, so that the others can work under it: {}\nWithout a fitting row, put --new before the title.", how()))
 }
 
 /// The project and the agent's name, from a folder within its copy.
@@ -581,7 +637,9 @@ fn how() -> String {
 fn brief(project: &Project, agent: &str) -> String {
     let (own, others): (Vec<Claim>, Vec<Claim>) = all(project).into_iter().partition(|c| c.is_of(agent));
     let titles = |claims: &[Claim]| claims.iter().map(Claim::words).collect::<Vec<_>>().join(", ");
+    let job = if own.is_empty() { held(project, agent) } else { Vec::new() };
     let mut text = match own.is_empty() {
+        true if !job.is_empty() => format!("This is part of \"{}\", which agent 1 has claimed. You need no claim for it, also to run or change something.", job.join("\", \"")),
         true => format!("Before you change anything, claim a row of {ROADMAP} by its exact title: {}\nWithout a fitting row, add one: put --new before the title. You can read and answer questions without a claim.", how()),
         false => format!("You claimed {}. If this is about something else, first claim its row of {ROADMAP}: {}", titles(&own), how()),
     };
@@ -670,7 +728,7 @@ pub fn run(args: &[String]) -> Option<i32> {
             match whose(copy) {
                 Ok((project, agent, _)) => {
                     note(&project, &agent);
-                    if all(&project).iter().any(|c| c.is_of(&agent)) {
+                    if !held(&project, &agent).is_empty() {
                         return Some(0);
                     }
                     eprintln!("Not yet. {}", brief(&project, &agent));
@@ -680,8 +738,12 @@ pub fn run(args: &[String]) -> Option<i32> {
             2
         }
         ("--brief", [copy]) => {
+            let mut text = String::new();
+            let _ = std::io::stdin().read_to_string(&mut text);
+            let given: Value = serde_json::from_str(&text).unwrap_or_default();
             let copy = Path::new(copy);
             if needed(copy) && let Ok((project, agent, _)) = whose(copy) {
+                end_job(&project, &agent, given["prompt"].as_str().unwrap_or_default());
                 println!("{}", brief(&project, &agent));
             }
             if let Some(words) = crate::in_use::briefing(copy) {

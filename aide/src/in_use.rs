@@ -8,8 +8,8 @@
 use crate::agent::{self, State};
 use crate::project::{AGENTS, Project};
 use crate::{claim, look, settings_path, team};
-use serde_json::Value;
-use std::collections::HashSet;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use terminal::{editor, keep};
@@ -198,17 +198,59 @@ fn within(copy: &Path, file: &str) -> Option<String> {
     (!name.contains('\n') && !name.starts_with(".git/")).then_some(name)
 }
 
-/// What an agent hears about the others with each message.
-fn brief(project: &Project, me: &str) -> Option<String> {
-    let others = others(project, me);
-    let lines: Vec<String> = others
-        .iter()
-        .filter_map(|o| {
-            let files: Vec<&str> = o.files.iter().rev().filter(|f| !shared(f)).map(String::as_str).take(8).collect();
-            (!files.is_empty()).then(|| format!("{} ({}): {}", o.name, if o.busy { "working" } else { "waits to be accepted" }, files.join(", ")))
-        })
-        .collect();
-    (!lines.is_empty()).then(|| format!("Files the others are changing, so work elsewhere: {}", lines.join("; ")))
+/// The last commit of each agent that the project does not have yet. Runs git once.
+fn last_commits(project: &Project) -> HashMap<String, String> {
+    let out = project.git(&["for-each-ref", "--format=%(refname:lstrip=3)%09%(contents:subject)", "--no-merged=HEAD", "refs/heads/aide/"]);
+    let line = |l: &str| l.split_once('\t').map(|(agent, words)| (agent.to_owned(), words.chars().take(100).collect()));
+    out.unwrap_or_default().lines().filter_map(line).collect()
+}
+
+/// What each of the others does now, as a line that only changes when that does.
+fn doing(project: &Project, me: &str) -> Vec<String> {
+    let commits = if project.git { last_commits(project) } else { HashMap::new() };
+    let ids = ["", "-2"].into_iter().flat_map(|end| (0..4).map(move |i| (i, end)));
+    let ids = ids.map(|(i, end)| (i, end, format!("{}{end}", AGENTS[i].to_lowercase()))).filter(|(.., id)| id != me);
+    ids.filter_map(|(i, end, id)| {
+        let session = project.session_of(&id);
+        let note = |file: Result<PathBuf, String>| file.ok().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+        let busy = State::read(&note(keep::status_file(&session))).busy();
+        let claims = note(keep::claims_file(&session)).lines().collect::<Vec<_>>().join(", ");
+        let mut files: Vec<String> = read(&session).into_iter().filter(|f| !shared(f)).collect();
+        if !busy && files.is_empty() {
+            return None;
+        }
+        files.sort();
+        let mut line = format!("- {}{end}: {}", agent::name(i), if busy { "working" } else { "done, waits to be accepted" });
+        if !claims.is_empty() {
+            line += &format!(" on \"{claims}\"");
+        }
+        if !files.is_empty() {
+            let more = if files.len() > 8 { format!(" and {} more", files.len() - 8) } else { String::new() };
+            line += &format!(". Changing {}{more}", files[..files.len().min(8)].join(", "));
+            if let Some(words) = commits.get(&id).filter(|w| !w.starts_with(claim::MESSAGE)) {
+                line += &format!(". Last commit: {words}");
+            }
+        }
+        Some(line)
+    })
+    .collect()
+}
+
+/// What changed with the others since this agent last heard of them. `all` tells everything again.
+fn news(project: &Project, me: &str, all: bool) -> Option<String> {
+    let file = keep::using_file(&project.session_of(me)).ok()?.with_extension("news");
+    let _lock = lock();
+    let now = doing(project, me);
+    let before = std::fs::read_to_string(&file).unwrap_or_default();
+    let before: Vec<&str> = before.lines().collect();
+    if now != before {
+        let _ = std::fs::write(&file, now.iter().map(|l| format!("{l}\n")).collect::<String>());
+    }
+    let name = |line: &str| line.split_once(':').map(|(name, _)| name.to_owned()).unwrap_or_default();
+    let mut lines: Vec<String> = now.iter().filter(|l| all || !before.contains(&l.as_str())).cloned().collect();
+    let gone = before.iter().filter(|b| !all && !now.iter().any(|n| name(n) == name(b)));
+    lines.extend(gone.map(|b| format!("{}: nothing open any more", name(b))));
+    (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
 /// The agents are called what the user calls them, also in here.
@@ -259,7 +301,8 @@ fn hello(project: &Project, me: &str, i: usize) -> String {
         "You are {}, one of up to four agents that work on this project for one person, in AIDE.{copy}\n\
          - Servers: use the ports {port} to {} and no others, because the other agents run theirs too. $AIDE_PORT is the first.\n\
          - To show the person a file in their own editor: {show} FILE:LINE\n\
-         - AIDE checks each edit, and refuses files that another agent is working on.",
+         - AIDE checks each edit, and refuses files that another agent is working on.\n\
+         - Before and after everything you do, AIDE tells you what changed with the other agents.",
         agent::name(i),
         port + 4
     )
@@ -269,7 +312,7 @@ fn hello(project: &Project, me: &str, i: usize) -> String {
 pub fn briefing(copy: &Path) -> Option<String> {
     let (project, me, _) = whose(copy)?;
     names(project.workspace);
-    brief(&project, &me)
+    news(&project, &me, true).map(|n| format!("The other agents now, so work elsewhere:\n{n}"))
 }
 
 /// The parts of this program that Claude Code and agents run. None if this is not one of them.
@@ -297,6 +340,21 @@ pub fn run(args: &[String]) -> Option<i32> {
                     Some(2)
                 }
             }
+        }
+        // Before and after each tool. Says nothing if nothing changed.
+        ["--news", copy] => {
+            let mut text = String::new();
+            let _ = std::io::stdin().read_to_string(&mut text);
+            let call: Value = serde_json::from_str(&text).unwrap_or_default();
+            // Its helpers have no use for it.
+            if call["agent_id"].is_null() && let Some((project, me, _)) = whose(Path::new(copy)) {
+                names(project.workspace);
+                if let Some(news) = news(&project, &me, false) {
+                    let news = format!("News from the other agents. Keep out of what they are changing, and build on what they finished:\n{news}");
+                    println!("{}", json!({"hookSpecificOutput": {"hookEventName": call["hook_event_name"], "additionalContext": news}}));
+                }
+            }
+            Some(0)
         }
         ["--hello", copy] => {
             if let Some((project, me, i)) = whose(Path::new(copy)) {

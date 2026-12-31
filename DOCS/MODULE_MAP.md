@@ -123,16 +123,16 @@
 
 ### src/frame.rs — the window's own buttons: `buttons(maximized, message)`, `Act { Move, Menu, Minimize, Maximize, Close }`
 
-### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `.coming() -> Coming` (running, queued), `ahead(steps, coming, tests, docs) -> Vec<Ahead>` (what comes next), `Step { time, words, act }`, `tested(steps) -> Tested`
+### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `.coming() -> Coming` (running, queued), `ahead(steps, coming, Due { tests, docs, git, claimed, unsaved, lead }) -> Vec<Ahead>` (what comes next, never empty), `Step { time, words, act }`, `tested(steps) -> Tested`
 - `Act { Task, Tool, Passed, Failed, Docs, Edit }`, `Act::COLORED`. Ignored test `real_record` counts them in a real record (`AIDE_RECORD`).
 
 ### src/claim.rs — roadmap claims: `Claim { title, owner, agent, mine, done }`, `Mode { Shared, Local, Off }`
 `all(project)` — cheap, no network. `sync(project)` — with the Git server, slow. `accepted`, `discarded`. `run(args)` — `--claim TITLE`,
-`--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `MESSAGE` begins its commits.
+`--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `lend(project, i, text)`: a job from agent 1, `cannot_lend(folder)`. `MESSAGE` begins its commits.
 
 ### src/github.rs — pull requests and checks through `gh`: `follow(project, asked, tell)` (a thread's loop), `pull(project, i, about)`, `bring(project, i, claims)`, `forget(project, i)`, `has_all(project, i, pull)`, `fix(failed, what)`, `set(on)`; `News { pulls, commits }`, `Pull`, `Checked`, `Checks { None, Running, Passed, Failed }`, `Failure`
 ### src/review.rs — an agent's changes with comments on lines: `Review` (`.load(diff)`, `.step(by)`, `.next_file()`, `.press(On, control)`, `.keep()`, `.message()`, `.clear()`), `Sheet` draws it
-### src/in_use.rs — files each agent is changing: `all(project)`, `overlaps(&all) -> Vec<Overlap { agents, files }>`, `refresh(project, i, busy)` (slow), `clear(project, agent)`, `briefing(copy)`, `find(folder, text)` for `open FILE`. `note_place(project)` tells hooks the workspace. `run(args)` answers `--using`, `--hello`, `--save` and `--show`
+### src/in_use.rs — files each agent is changing: `all(project)`, `overlaps(&all) -> Vec<Overlap { agents, files }>`, `refresh(project, i, busy)` (slow), `clear(project, agent)`, `briefing(copy)`, `find(folder, text)` for `open FILE`. `note_place(project)` tells hooks the workspace. `run(args)` answers `--using`, `--news`, `--hello`, `--save` and `--show`
 ### src/notify.rs — `start(click) -> Sender<Note>`: messages on the desktop, one per agent. `Note { Show, Close }`
 
 ### src/glow.rs — `Ring`, what glows, and `Rings`, which moves and draws them. `Lamp`, a light. `set`, `glows()`, `moves()`, `ease`, `FRAME`

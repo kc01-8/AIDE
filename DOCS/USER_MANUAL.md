@@ -60,6 +60,10 @@ accept or undo in AIDE. If the project gets Git later, agents that are open stay
 - **A setup command,** such as `npm install`, runs once in each new copy before the agent starts. Set it for each project in Settings, Worktrees. If it fails, it runs again the next time.
 - **Ports:** each agent has five of its own, so that all of them can run your project at the same time. `$AIDE_PORT` is the first.
 
+#### Agents know what the others do
+Before and after everything an agent does, AIDE tells it what changed with the others: what they work on, which files they are changing and what they
+committed. If nothing changed, it hears nothing, so this costs few tokens.
+
 #### Two agents, one file
 AIDE knows which files each agent is changing and checks before every edit.
 
@@ -214,6 +218,8 @@ gives them work, hears when they are done, and reads their answers. The prompt s
 - `plan splitting main.rs into parts`: agent 1 writes the parts as rows on the roadmap. Look at them, and accept its work if you agree.
   Then it hands them out. A row can wait for another one: accept that one, and agent 1 gives out the next.
 
+What agent 1 hands out runs under its own roadmap claim, so the others can run programs, measure and test right away. Agent 1 claims a row first.
+
 ##### What agent 1 cannot do
 It cannot accept, discard, stop or open anything. It does not disturb an agent that is working, that is asking you something, or that has a line
 of yours you have not sent yet. Name another agent, as in `bravo: plan ...`, to keep the job to that one.
@@ -249,8 +255,9 @@ A yellow bar between two agents means that both changed the same file.
 Drag or use the arrows to move, the wheel or `+` and `-` to zoom, and End to come back to Now.
 
 #### What comes next
-Faint and dotted, to the right of Now, is what comes next. For a working agent that is a build or tests it is running, then a build, tests and docs
-it still owes after its last change, and messages you sent that wait their turn. For your project it is the next rows of the roadmap.
+Faint and dotted, to the right of Now, is what comes next. For a working agent that is a build or tests it is running, then edits, a build, tests,
+docs and a commit, as far as they are still due, and the messages that wait for it. An agent that works for agent 1 ends with its report. For your
+project it is what the roadmap has next.
 
 #### Full screen, with everyone's branches
 Alt+Down goes to the timeline, and again to full screen. The lines spread out, every commit shows its title, and every line the name of who made

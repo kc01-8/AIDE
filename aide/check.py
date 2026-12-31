@@ -691,7 +691,7 @@ try:
         expect("another file is fine, and so are documents", edit("bravo", "src/menu.rs")[0] == 0
                and edit("alpha", "DOCS/ROADMAP.md")[0] == 0 and edit("bravo", "DOCS/ROADMAP.md")[0] == 0)
         said = ask("charlie", "--brief", charlie)[1]
-        expect(f"Charlie hears about both: {said}", "Alpha (working): src/cart.rs" in said and "Bravo (working): src/menu.rs" in said)
+        expect(f"Charlie hears about both: {said}", "- Alpha: working. Changing src/cart.rs" in said and "- Bravo: working. Changing src/menu.rs" in said)
         said = ask("alpha", "--hello", alpha)[1]
         expect("Alpha is told its ports", str(ports[0]) in said and "You are Alpha" in said)
         edit("alpha", "src/cart.rs")
@@ -1406,6 +1406,23 @@ while True:
             except OSError:
                 return ""
 
+        def hook(agent, flag, **given):
+            done = subprocess.run([os.path.abspath(PROGRAM), flag, copy(agent)], cwd=copy(agent), env=dict(env, SHPOOL_SESSION_NAME=session(agent)),
+                                  input=json.dumps(given), capture_output=True, text=True)
+            return done.returncode, (done.stdout + done.stderr).strip()
+
+        def measure(agent):
+            return hook(agent, "--guard", tool_name="Bash", tool_input={"command": "node bench.js"})[0] == 0
+
+        def news(agent, **more):
+            said = hook(agent, "--news", hook_event_name="PreToolUse", tool_name="Read", **more)[1]
+            return json.loads(said)["hookSpecificOutput"]["additionalContext"] if said else ""
+
+        def crew_in(agent, *words):
+            done = subprocess.run([os.path.abspath(PROGRAM), "--crew", *words], cwd=copy(agent), env=dict(env, SHPOOL_SESSION_NAME=session(agent)),
+                                  capture_output=True, text=True)
+            return (done.stdout + done.stderr).strip()
+
         # The agents are shells here, where the first word of a message is a program.
         for word in ("From", "plan"):
             with open(f"{home}/bin/{word}", "w") as f:
@@ -1473,6 +1490,44 @@ while True:
         write("accept bravo\n")
         said = ends(waits, 8)
         expect(f"it hears that work was accepted: {said}", "accepted Bravo's work" in said)
+        # Work that agent 1 gives out goes under its own claim.
+        os.makedirs(f"{repo}/DOCS")
+        with open(f"{repo}/DOCS/ROADMAP.md", "w") as f:
+            f.write("| Item | Status | Owner |\n|---|---|---|\n| Speed | 🔲 | — |\n| Tea | 🔲 | — |\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "Roadmap")
+        for agent in ("alpha", "bravo", "charlie"):
+            subprocess.run(["git", "-C", copy(agent), "merge", "-q", "main"], env=env, check=True, capture_output=True)
+        say("ready", "alpha", "bravo", "charlie")
+        time.sleep(1)
+        said = crew_in("alpha", "send", "bravo", "Measure it")
+        expect(f"without a claim agent 1 gives out nothing: {said[:70]}", "First claim" in said and not measure("bravo"))
+        hook("alpha", "--news")
+        subprocess.run([os.path.abspath(PROGRAM), "--claim", "Speed"], cwd=copy("alpha"), env=env, check=True, capture_output=True)
+        expect("its claim alone frees nobody else", not measure("charlie"))
+        said = crew_in("alpha", "send", "bravo", "Measure it")
+        expect(f"with one it does: {said}", said == "Bravo has it.")
+        said = hook("bravo", "--brief", prompt="From Alpha: Measure it")[1]
+        expect(f"and Bravo may run programs for it: {said[:70]}", 'part of "Speed"' in said and measure("bravo") and not measure("charlie"))
+        say("working", "bravo", "alpha")
+        time.sleep(1)
+        shot("crew-ahead")  # What Bravo does next ends in: Report to Alpha
+        # What the others do, before and after each step.
+        say("working", "bravo")
+        news("alpha")
+        expect("nothing new, nothing said", news("alpha") == "")
+        hook("bravo", "--using", tool_name="Edit", tool_input={"file_path": f"{copy('bravo')}/bench.js"})
+        expect("its helpers are not told", news("alpha", agent_id="x") == "")
+        said = news("alpha")
+        expect(f"an agent hears what changed: {said.splitlines()[-1:]}", 'Bravo: working on "Speed". Changing From.txt, bench.js' in said and "Last commit" not in said)
+        expect("once", news("alpha") == "")
+        began = time.time()
+        for _ in range(10):
+            news("alpha")
+        each = (time.time() - began) * 100
+        expect(f"asking takes little ({each:.0f} ms)", each < 150)
+        hook("bravo", "--brief", prompt="Paint it blue")
+        expect("for something else from the user, Bravo needs a claim again", not measure("bravo"))
         waits = crew("wait", wait=False)
         app.terminate()
         app.wait()

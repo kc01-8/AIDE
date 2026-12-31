@@ -117,6 +117,10 @@ fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Opti
         // If it cannot run, the tool must not either.
         add("PreToolUse", "", json!({"type": "command", "command": asks.before_tool, "timeout": 20, "onFailure": "block"}));
         add("PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", json!({"type": "command", "command": asks.before_edit, "timeout": 20}));
+        // What the others did meanwhile, before and after everything it does.
+        for event in ["PreToolUse", "PostToolUse"] {
+            add(event, "", json!({"type": "command", "command": asks.around_tool, "timeout": 10}));
+        }
         add("UserPromptSubmit", "", json!({"type": "command", "command": asks.with_prompt, "timeout": 20}));
         add("SessionStart", "", json!({"type": "command", "command": asks.at_start, "timeout": 20}));
         add("Stop", "", json!({"type": "command", "command": asks.at_end, "timeout": 60}));
@@ -206,6 +210,7 @@ fn claims(name: &str, copy: &Path, app: &Path) -> Result<Asks, String> {
     Ok(Asks {
         before_tool: format!("[ -s {known} ] || exec {}", ask("--guard")),
         before_edit: ask("--using"),
+        around_tool: ask("--news"),
         with_prompt: ask("--brief"),
         at_start: ask("--hello"),
         at_end: ask("--save"),
@@ -216,6 +221,7 @@ fn claims(name: &str, copy: &Path, app: &Path) -> Result<Asks, String> {
 struct Asks {
     before_tool: String,
     before_edit: String,
+    around_tool: String,
     with_prompt: String,
     at_start: String,
     /// When it is done with what it was told.

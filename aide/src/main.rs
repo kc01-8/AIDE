@@ -2838,7 +2838,11 @@ impl App {
                 crew::Ask::Send(name, text) => self.mate(&name).and_then(|i| {
                     self.may_get(i, &text)?;
                     let from = agent::name(crew::LEAD);
-                    task = self.tell(i, &format!("From {from}: {}", text.trim()));
+                    let job = format!("From {from}: {}", text.trim());
+                    if let Some(project) = &self.here.project {
+                        claim::lend(project, i, &job);
+                    }
+                    task = self.tell(i, &job);
                     self.here.led[i] = true;
                     self.here.notice = Some(format!("{from} to {}: {}", agent::name(i), master::short(&text, 80)));
                     Ok(format!("{} has it.", agent::name(i)))
@@ -3393,7 +3397,18 @@ impl App {
         });
         let board = &self.here.board;
         let ahead = std::array::from_fn(|i| match self.here.states[i].busy() {
-            true => steps::ahead(&self.here.steps[i], &self.here.coming[i], board.tests, board.docs),
+            true => {
+                let git = self.here.project.as_ref().is_some_and(|p| p.git);
+                let due = steps::Due {
+                    tests: board.tests,
+                    docs: board.docs,
+                    claimed: self.claimed(i).is_some(),
+                    unsaved: git && self.here.work[i].files > 0,
+                    git,
+                    lead: self.here.led[i].then(|| agent::name(crew::LEAD)),
+                };
+                steps::ahead(&self.here.steps[i], &self.here.coming[i], due)
+            }
             false => Vec::new(),
         });
         let next = board.doing.iter().chain(&board.todo).take(NEXT).cloned().collect();

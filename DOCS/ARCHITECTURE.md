@@ -100,6 +100,11 @@ Rules for everything built here:
 - **Agents of the same project in the second workspace are named `alpha-2`** and so on (`Project::agent`), in folders, branches, sessions and merges.
 - **No agent changes anything without a claim** (`claim.rs`). A `PreToolUse` hook with `onFailure: "block"` asks `aide --guard`, unless
   `SESSION.claims` in the runtime folder says there is one. `harmless` lists what works without, and says no when in doubt.
+- **A job from agent 1 needs no claim of its own** (`claim::held`). `App::crew` writes its text to `SESSION.job`, and agent 1's claims count for that
+  agent until it gets another message (`--brief` compares). `crew send` is refused while agent 1 has no claim itself.
+- **Agents hear of each other before and after every tool** (`aide --news`, `in_use::news`): only lines that changed since the last time, which are in
+  `SESSION.news`. Helpers of an agent hear nothing. It takes about 6 ms.
+- **Hooks belong to a session from its start.** One that was open before an update keeps the old ones until it is closed and opened again.
 - **A claim is a ref,** `refs/aide/claims/KEY`, because Git makes a ref only once, here and on the server (`--force-with-lease` with
   nothing expected). KEY is a hash of the title, so `claim::key` and `same` must never change. The ref points to a commit of its own
   without files or parents: pushing the agent's commit would push the user's unpushed work with it.
