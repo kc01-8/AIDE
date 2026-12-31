@@ -129,7 +129,7 @@
 
 ### src/github.rs — pull requests and checks through `gh`: `follow(project, asked, tell)` (a thread's loop), `pull(project, i, about)`, `bring(project, i, claims)`, `forget(project, i)`, `has_all(project, i, pull)`, `fix(failed, what)`, `set(on)`; `News { pulls, commits }`, `Pull`, `Checked`, `Checks { None, Running, Passed, Failed }`, `Failure`
 ### src/review.rs — an agent's changes with comments on lines: `Review` (`.load(diff)`, `.step(by)`, `.next_file()`, `.press(On, control)`, `.keep()`, `.message()`, `.clear()`), `Sheet` draws it
-### src/in_use.rs — files each agent is changing: `all(project)`, `overlaps(&all) -> Vec<Overlap { agents, files }>`, `refresh(project, i, busy)` (slow), `clear(project, agent)`, `briefing(copy)`, `find(folder, text)` for `open FILE`. `run(args)` answers `--using`, `--hello` and `--show`
+### src/in_use.rs — files each agent is changing: `all(project)`, `overlaps(&all) -> Vec<Overlap { agents, files }>`, `refresh(project, i, busy)` (slow), `clear(project, agent)`, `briefing(copy)`, `find(folder, text)` for `open FILE`. `run(args)` answers `--using`, `--hello`, `--save` and `--show`
 ### src/notify.rs — `start(click) -> Sender<Note>`: messages on the desktop, one per agent. `Note { Show, Close }`
 
 ### src/glow.rs — `Ring`, what glows, and `Rings`, which moves and draws them. `Lamp`, a light. `set`, `glows()`, `moves()`, `ease`, `FRAME`
@@ -171,7 +171,7 @@
 - `Project::find(folder)`, `.running() -> Result<Vec<usize>>`, `.open(i, program) -> Result<command>` (slow).
 - `.remember(open)`, `.remembered()` — which agents were open. `.set()`, `Project::set_of(session)`. `.records(i, now)` — its session records so far.
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
-- Slow, run git: `.work(i)`, `.changes(i) -> Result<diff>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`.
+- Slow, run git: `.work(i)`, `.changes(i) -> Result<diff>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`, `.save_turn(i)` (commits after a turn), `.save_loose(i, about)`, `.renew(i, claims)`.
 - `AGENTS`, `branch(i)`, `accepted(message)` (whose work a merge brought in). `hash` names folders on disk and must never change.
 
 ### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, layout, team, names, colors, actions, keys, master, suggestions, background, ... }`

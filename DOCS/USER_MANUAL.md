@@ -47,6 +47,8 @@ In a Git project, each agent works in its own Git worktree on its own branch: `a
 
 - The copies are in `~/.local/share/aide/worktrees/`. Nothing reaches your own branch until you accept it.
 - A new copy starts from your last commit. Changes you have not committed are not in it.
+- **Agents commit as they go,** after each finished step. What is left when an agent stops is committed too, so its branch always has the full
+  history. To go back, tell the agent: "go back to the commit before the menu change".
 - Agents commit as you, with their own name behind yours, such as `Sam:Alpha`, and with your address.
 
 Without Git, or before the first commit, all agents work in the folder itself. Their changes are there at once, and there is nothing to

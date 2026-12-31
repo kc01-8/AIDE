@@ -236,7 +236,7 @@ fn whose(copy: &Path) -> Option<(Project, String, usize)> {
 
 /// What an agent is told once, when its session begins.
 fn hello(project: &Project, me: &str, i: usize) -> String {
-    let copy = if project.git { format!(" You work in your own copy of it, on the branch aide/{me}.") } else { String::new() };
+    let copy = if project.git { format!(" You work in your own copy of it, on the branch aide/{me}. Commit there after each finished step, without being asked, with a message that says what changed. Use that history to look back or undo.") } else { String::new() };
     let port = project.port(i, me.ends_with("-2"));
     let show = keep::show_script().map(|f| f.display().to_string()).unwrap_or_default();
     format!(
@@ -286,6 +286,13 @@ pub fn run(args: &[String]) -> Option<i32> {
             names();
             if let Some((project, me, i)) = whose(Path::new(copy)) {
                 println!("{}", hello(&project, &me, i));
+            }
+            Some(0)
+        }
+        // After each turn. Whatever goes wrong, the agent is not held up, and the next turn tries again.
+        ["--save", copy] => {
+            if let Some((project, _, i)) = whose(Path::new(copy)).filter(|(p, ..)| p.git) {
+                let _ = project.save_turn(i);
             }
             Some(0)
         }

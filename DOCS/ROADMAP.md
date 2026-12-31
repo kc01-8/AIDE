@@ -72,6 +72,7 @@ starting, claim what you take, and don't duplicate.
 | Files in use: a short list per agent, checked before every edit | 🚧 to check | kc / main | Names only, emptied when not in use. Overlaps stand out on the timeline |
 | Comments on lines of the changes, sent back together | 🚧 to check | kc / main | |
 | Pull requests and GitHub's checks | 🚧 to check | kc / main | Not tried on GitHub itself yet |
+| Agents commit as they go | 🚧 to check | kc / main | Not tried with the real Claude Code yet |
 | Other agents: Codex, Gemini, Grok Build, open ones | 🔲 | — | After the app is complete |
 | More of Claude Customizer's widgets | 🔲 | — | Scenes, companion, notifications, hover help, disk graphs |
 | Laptop to PC over SSH | 🧊 | — | Not tested with `shpool` |

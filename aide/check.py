@@ -669,6 +669,30 @@ try:
             now = opened()
             expect(f'"{line}": {now.replace(home, "")}', now == end)
         key("Alt_L+1")
+        # What a turn leaves behind is committed.
+        def log(agent):
+            return subprocess.run(["git", "-C", copy(agent), "log", "-1", "--format=%s|%an"], capture_output=True, text=True).stdout.strip()
+
+        def loose(agent):
+            return subprocess.run(["git", "-C", copy(agent), "status", "--porcelain"], capture_output=True, text=True).stdout.strip()
+
+        change("charlie", "src/menu.rs")
+        change("charlie", "new.txt")
+        done = ask("charlie", "--save", charlie)
+        expect(f"after a turn the rest is committed: {log('charlie')}", done == (0, "") and log("charlie").startswith("Charlie: menu.rs, new.txt|") and log("charlie").endswith(":Charlie") and loose("charlie") == "")
+        last = subprocess.run(["git", "-C", charlie, "rev-parse", "HEAD"], capture_output=True, text=True).stdout
+        ask("charlie", "--save", charlie)
+        expect("and nothing when there is nothing", subprocess.run(["git", "-C", charlie, "rev-parse", "HEAD"], capture_output=True, text=True).stdout == last)
+        change("charlie", "new.txt")
+        halfway = subprocess.run(["git", "-C", charlie, "rev-parse", "--git-path", "MERGE_HEAD"], capture_output=True, text=True).stdout.strip()
+        halfway = os.path.join(charlie, halfway)
+        with open(halfway, "w") as f:
+            f.write(last)
+        ask("charlie", "--save", charlie)
+        os.remove(halfway)
+        expect("an unfinished merge is left alone", loose("charlie") == "M new.txt")
+        subprocess.run(["git", "-C", charlie, "reset", "-q", "--hard", "HEAD~1"], check=True)
+
         write("clear; echo src/menu.rs:2\n")
         time.sleep(0.8)
         shot("path")

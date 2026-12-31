@@ -119,6 +119,7 @@ fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Opti
         add("PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", json!({"type": "command", "command": asks.before_edit, "timeout": 20}));
         add("UserPromptSubmit", "", json!({"type": "command", "command": asks.with_prompt, "timeout": 20}));
         add("SessionStart", "", json!({"type": "command", "command": asks.at_start, "timeout": 20}));
+        add("Stop", "", json!({"type": "command", "command": asks.at_end, "timeout": 60}));
         let scripts: Vec<String> = [claim_script(), crew_script(), show_script()].into_iter().flatten().map(|s| text(&s)).collect();
         // Also without anything after it.
         let may = scripts.iter().flat_map(|s| [format!("Bash({s})"), format!("Bash({s} *)")]).collect::<Vec<_>>();
@@ -207,6 +208,7 @@ fn claims(name: &str, copy: &Path, app: &Path) -> Result<Asks, String> {
         before_edit: ask("--using"),
         with_prompt: ask("--brief"),
         at_start: ask("--hello"),
+        at_end: ask("--save"),
     })
 }
 
@@ -216,6 +218,8 @@ struct Asks {
     before_edit: String,
     with_prompt: String,
     at_start: String,
+    /// When it is done with what it was told.
+    at_end: String,
 }
 
 /// This program's file, also after a new version took its place.

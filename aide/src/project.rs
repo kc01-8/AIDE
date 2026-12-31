@@ -408,6 +408,25 @@ git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv
         git(&copy, &["merge", "-q", "--ff-only", &on]).map(drop)
     }
 
+    /// The same after each turn, so that the history has every step. Not while a merge or the like is
+    /// unfinished, or conflicts would be committed too.
+    pub fn save_turn(&self, i: usize) -> Result<(), String> {
+        let copy = self.place(i)?;
+        let git_dir = PathBuf::from(git(&copy, &["rev-parse", "--absolute-git-dir"])?);
+        let halfway = ["MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply", "BISECT_LOG"];
+        if halfway.iter().any(|f| git_dir.join(f).exists()) || git(&copy, &["branch", "--show-current"])? != self.branch(i) {
+            return Ok(());
+        }
+        let files = git(&copy, &["-c", "core.quotePath=false", "status", "--porcelain", "--no-renames"])?;
+        let names: Vec<&str> = files.lines().filter_map(|l| l.trim_start().split_once(' ')?.1.trim_matches([' ', '"', '/']).rsplit('/').next()).collect();
+        let more = if names.len() > 3 { format!(" and {} more", names.len() - 3) } else { String::new() };
+        let names = names[..names.len().min(3)].join(", ") + &more;
+        // Not the user's own words: commits can end up where others read them.
+        let me = self.agent(i);
+        let title = claim::all(self).into_iter().find(|c| c.is_of(&me)).map(|c| c.title);
+        self.save_loose(i, &title.map_or(names.clone(), |t| format!("{t} ({names})")))
+    }
+
     /// Commits what the agent changed but did not commit itself.
     pub fn save_loose(&self, i: usize, about: &str) -> Result<(), String> {
         let copy = self.place(i)?;

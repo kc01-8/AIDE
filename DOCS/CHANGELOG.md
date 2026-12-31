@@ -13,6 +13,10 @@
 
 ---
 
+## 2026-12-31 — Agents commit as they go
+- **Every step is in the history:** agents are told to commit after each one, and what is left when they stop is committed for them.
+- Agents that are already open get this once they are closed and opened again.
+
 ## 2026-12-31 — Pull requests and GitHub's checks
 - **`pull request alpha`** opens a pull request with an agent's work, or adds to it. The strip above the agent shows how its checks went.
 - **A failed check goes to the agent** with **Fix** or `fix checks`. Commits on your branch turn green or red on the timeline.
