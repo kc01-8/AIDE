@@ -12,20 +12,15 @@
 
 <div align="center">
 
-One Claude Code is easy. With four, you spend the day hunting for the terminal that's waiting on you, and working out which
-one broke the build.
+Run four Claude Code agents on the same project and see what all of them are doing on one screen.
 
-AIDE puts all four on one screen, so you can see who's working, who's finished and who needs an answer. Tell any of them what
-to do from a single prompt, or describe the whole job and let the first agent split it up for the rest.
+Give each one a task, or describe the whole job and let the first agent split it up.
 
-They can all work on the same code at once. In a Git project each agent gets its own copy, so they can't overwrite each other,
-and nothing touches your branch until you accept it. If you don't like what one did, throw it out and send it back in.
+Every agent works in its own copy of your repo, so they don't get in each other's way, and you decide what gets merged.
 
-You don't have to sit and watch, either. Close the window and they keep going. When you come back, the timeline shows what
-each one did, which tests passed and what's coming next.
+Close the window and they keep working. The timeline shows you what you missed.
 
-It runs on Linux and doesn't need a graphics card. And it can look like a quiet gray editor or like Nyan Cat, whichever gets
-you through the day.
+For Linux. No graphics card needed.
 
 </div>
 
