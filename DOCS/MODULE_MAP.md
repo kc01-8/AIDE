@@ -128,6 +128,7 @@
 `--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `MESSAGE` begins its commits.
 
 ### src/glow.rs — `Ring`, what glows, and `Rings`, which moves and draws them. `Lamp`, a light. `set`, `glows()`, `moves()`, `ease`, `FRAME`
+### src/trust.rs — `given(root)`: whether Claude Code was told to trust a project. `file()`, where it keeps that
 ### src/tray.rs — `start(tell)` puts the icon in the tray and returns where to send its `Line`s. `Act`, what is done with it
 ### src/instance.rs — `show(project)` asks a running AIDE for its window. `open(project)` returns the `Door` that waits for that
 
@@ -154,7 +155,7 @@
 - `To { free, here }`. `Order::verb()` and `Order::who()` — shown on the right, `Order::check()` — the exact command to show first when Claude chose it.
 - `Order { Tell(who, message), Run(who, Command), Which(what), Stop(who), Open(who), Full(i), Changes(i), Accept(i), Discard(i), Graphs, Settings, Roadmap, Keys }`.
 
-### src/project.rs — the Git project and each agent's copy
+### src/project.rs — the project and, with Git, each agent's copy. `Project.git` says which; `SHARED` is why there is nothing to accept
 - `Project::find(folder)`, `.running() -> Result<Vec<usize>>`, `.open(i, program) -> Result<command>` (slow).
 - `.remember(open)`, `.remembered()` — which agents were open.
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.

@@ -45,6 +45,9 @@ starting, claim what you take, and don't duplicate.
 | Startup setup | 🚧 to check | kc / main | On the first start: project, agents, style and keys |
 | Paste a folder into the master prompt to set the project | 🚧 to check | kc / main | Asks [Y/n] first |
 | Clickable links in terminals | 🚧 to check | kc / main | Ctrl and a click |
+| Open any folder, without Git | 🚧 to check | kc / main | Agents then share the folder itself: no copies, no Accept |
+| First page: projects by when they were last open | 🚧 to check | kc / main | Today, yesterday, last week and so on; empty ones hidden |
+| Claude Code's trust question once, not in each agent | 🚧 to check | kc / main | The others open after the answer |
 | Glow and motion | 🚧 to check | kc / main | Focus glow that glides, a yellow one that closes in, dots that pop in. Off switches in Settings |
 | More of Claude Customizer's widgets | 🔲 | — | Scenes, companion, notifications, hover help, disk graphs |
 | Laptop to PC over SSH | 🧊 | — | Not tested with `shpool` |

@@ -5,7 +5,7 @@
 > code structure (that's [ARCHITECTURE.md](ARCHITECTURE.md) / [MODULE_MAP.md](MODULE_MAP.md)).
 > Keep it current — see [README.md](README.md).
 
-AIDE runs up to four Claude Code agents side by side on one Git project.
+AIDE runs up to four Claude Code agents side by side on one project.
 
 ## Part I — Concepts
 
@@ -18,7 +18,10 @@ AIDE runs up to four Claude Code agents side by side on one Git project.
 
 ## Part II — The app
 
-Run `aide FOLDER` on a Git project with at least one commit. It needs Claude Code, Git and shpool.
+Run `aide FOLDER` with any folder, or `aide` to choose from the projects you had open before. It needs Claude Code and shpool.
+
+With Git, each agent works in its own copy and you accept its work. Without Git, or before the first commit, all agents work in the folder itself:
+their changes are there at once, and there is nothing to accept or undo in AIDE. Give them different files then.
 
 It opens all four agents, or the ones you had open last time, and picks up those still running. `--agents 1` opens Alpha, and any
 still running.

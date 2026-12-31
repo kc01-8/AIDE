@@ -237,7 +237,12 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
 - **A see-through window stops the app at once on X11:** the renderer refuses that pixel format. So `wayland()` decides, and
   on X11 the app background is made solid.
 - **Each level of backgrounds is its own Iced layer,** because within a layer images always cover plain areas.
-- **A new worktree of a trusted project opens without Claude Code's trust question.** In an untrusted one, each agent asks.
+- **A new worktree of a trusted project opens without Claude Code's trust question.** In an untrusted one every agent would ask, so only the first
+  opens, and the others (`Space.held`) once the answer is in Claude Code's own file or the first agent reports something. AIDE never writes there.
+- **Without Git (`Project.git` is false) every agent's place is the user's folder itself.** Nothing of AIDE may be written there, and what resets or
+  commits must stop first: `work`, `changes`, `accept`, `discard`, and all of `claim.rs`. Its sessions have another ID than with Git, so that a
+  project that gets Git later does not continue sessions in the wrong folder.
+- **`projects` in the state folder has a line per project: workspace, time, folder.** Lines from before the time was kept have none.
 - **`shpool list` starts shpool's background process,** so `keep::running` is called before several sessions open at once.
 - **Never start Claude Code with `XDG_DATA_HOME` changed.** Its updater installs itself there and points the user's `claude`
   command at it, so removing a temporary folder breaks `claude`. `aide/check.py` runs a shell instead.

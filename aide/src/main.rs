@@ -31,6 +31,7 @@ mod style;
 mod team;
 mod timeline;
 mod tray;
+mod trust;
 mod ui;
 mod usage;
 
@@ -157,6 +158,8 @@ struct App {
     /// Handling news for the one that is not on show, so nothing is painted or focused.
     behind: bool,
     program: Vec<String>,
+    /// How many agents to open once a project is chosen, if the command line said so.
+    wanted: Option<usize>,
     /// Counts openings, so that late news about an ended agent is not taken for the next one's.
     runs: u32,
     spot: Spot,
@@ -231,7 +234,9 @@ enum Message {
     Scale(f32),
     Frame(frame::Act),
     Maximized(bool),
-    Found(Result<Vec<usize>, String>),
+    /// Which agents to open, and which only once the project is trusted.
+    Found(Result<(Vec<usize>, Vec<usize>), String>),
+    Trusted,
     Ready(usize, Result<Vec<String>, String>),
     Terminal(usize, u32, Event),
     Focus(usize),
@@ -410,7 +415,6 @@ fn main() -> iced::Result {
     let folder = o.folder.clone().unwrap_or(".".into());
     let mut project = match &o.bench {
         Some(_) => None,
-        // Started from a menu, say. It asks for one then.
         None if o.folder.is_none() => Project::find(&folder).ok(),
         None => Some(Project::find(&folder).unwrap_or_else(|e| fail(&e))),
     };
@@ -424,6 +428,17 @@ fn main() -> iced::Result {
     let loaded = Loaded::from(&file);
     let settings = loaded.settings.clone().unwrap_or_default();
 
+    let own_frame = !settings.system_frame;
+    let agents = o.agents;
+    let mut here = Space::new(0, 0);
+    let setup = new && o.agents.is_none() && o.bench.is_none();
+    if (setup || o.folder.is_none())
+        && let Some(project) = project.take()
+    {
+        // Started from a menu, it is in the home folder, which nobody means.
+        let meant = o.folder.is_some() || !std::env::home_dir().is_some_and(|home| home.starts_with(project.root()));
+        here.start.current = Some(project.root().to_owned()).filter(|_| meant);
+    }
     if let Some(project) = &project
         && instance::show(project)
     {
@@ -431,15 +446,8 @@ fn main() -> iced::Result {
         return Ok(());
     }
 
-    let own_frame = !settings.system_frame;
-    let mut here = Space::new(0, 0);
-    let setup = new && o.agents.is_none() && o.bench.is_none();
-    if setup || project.is_none() {
-        here.start.recent = workspace::recent(0);
-    }
-    if setup && let Some(project) = project.take() {
-        here.start.recent.retain(|p| p != project.root());
-        here.start.recent.insert(0, project.root().to_owned());
+    if project.is_none() {
+        here.start.recent = workspace::recent();
     }
     let asks = project.is_none() && o.bench.is_none();
     (here.project, here.commits, here.history) = (project, history.clone(), history);
@@ -449,6 +457,7 @@ fn main() -> iced::Result {
         serials: 0,
         behind: false,
         program: o.program,
+        wanted: agents.filter(|_| asks),
         runs: 0,
         spot: if asks { Spot::Start } else { Spot::Agent },
         setup,
@@ -493,7 +502,6 @@ fn main() -> iced::Result {
     // The window is not there yet, so it has nothing to do for it.
     let _ = app.wear(loaded);
     let start = RefCell::new(Some(app));
-    let agents = o.agents;
     // One that goes on without a window.
     iced::daemon(
         move || {
@@ -627,7 +635,7 @@ impl Message {
     fn within(self, serial: u32) -> Self {
         use Message::*;
         match self {
-            Found(..) | Ready(..) | Terminal(..) | Accepted(..) | Discarded(..) | Changes(..) | Deliver(..) | States(..) | Usage(..)
+            Found(..) | Trusted | Ready(..) | Terminal(..) | Accepted(..) | Discarded(..) | Changes(..) | Deliver(..) | States(..) | Usage(..)
             | Board(..) | Steps(..) | Counted(..) | Moved | History(..) | Look(..) | Work(..) | Chosen(..) | Offered(..) | Moving(..) => In(serial, Box::new(self)),
             other => other,
         }
@@ -864,17 +872,26 @@ impl App {
     fn enter(&mut self, agents: Option<usize>, usual: usize, also: Option<usize>) -> Task<Message> {
         let (Some(project), place) = (self.here.project.clone(), self.here.place) else { return Task::none() };
         let mut tasks = Vec::new();
-        let opened = project.clone();
+        let (opened, asks) = (project.clone(), self.program.is_empty());
         let find = move || {
             let _ = workspace::used(place, opened.root());
             // Also starts shpool, so it comes first.
-            let mut found = opened.running()?;
+            let running = opened.running()?;
+            let mut found = running.clone();
             match opened.remembered().filter(|_| agents.is_none()) {
                 Some(open) => found = open,
                 None => found.extend((0..agents.unwrap_or(usual)).filter(|i| !found.contains(i)).collect::<Vec<_>>()),
             }
             found.extend(also.filter(|i| !found.contains(i)));
-            Ok(found)
+            if !asks || trust::given(opened.root()) {
+                return Ok((found, Vec::new()));
+            }
+            let (mut now, mut held): (Vec<_>, Vec<_>) = found.into_iter().partition(|i| running.contains(i));
+            if now.is_empty() && !held.is_empty() {
+                let first = also.and_then(|a| held.iter().position(|&i| i == a)).unwrap_or(0);
+                now.push(held.remove(first));
+            }
+            Ok((now, held))
         };
         tasks.push(away(find, Message::Found));
 
@@ -963,6 +980,22 @@ impl App {
 
     fn is_open(&self, i: usize) -> bool {
         matches!(self.here.corners[i], Corner::Open { .. })
+    }
+
+    fn wait_for_trust(&self) -> Task<Message> {
+        let Some(root) = self.here.project.as_ref().map(|p| p.root().to_owned()) else { return Task::none() };
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        let alive = Arc::downgrade(&self.here.alive);
+        std::thread::spawn(move || {
+            while alive.strong_count() > 0 {
+                if trust::given(&root) {
+                    let _ = tx.unbounded_send(Message::Trusted);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(400));
+            }
+        });
+        Task::run(rx, |m| m)
     }
 
     fn open(&mut self, i: usize) -> Task<Message> {
@@ -1073,14 +1106,25 @@ impl App {
                     frame::Act::Close => self.close_window(),
                 };
             }
-            Message::Found(Ok(agents)) => {
+            Message::Found(Ok((agents, held))) => {
                 if !agents.contains(&self.here.focus) {
                     self.here.focus = agents.iter().copied().min().unwrap_or(0);
                 }
                 if agents.is_empty() {
                     self.here.notice = Some("No agents open".into());
                 }
-                return Task::batch(agents.into_iter().map(|i| self.open(i)).collect::<Vec<_>>());
+                let mut tasks: Vec<_> = agents.into_iter().map(|i| self.open(i)).collect();
+                if !held.is_empty() {
+                    held.iter().for_each(|&i| self.here.corners[i] = Corner::Opening);
+                    self.here.held = held;
+                    tasks.push(self.wait_for_trust());
+                }
+                return Task::batch(tasks);
+            }
+            Message::Trusted => {
+                let held = std::mem::take(&mut self.here.held);
+                held.iter().for_each(|&i| self.here.corners[i] = Corner::Empty);
+                return Task::batch(held.into_iter().map(|i| self.open(i)).collect::<Vec<_>>());
             }
             Message::Found(Err(why)) => self.here.notice = Some(why),
             Message::Ready(i, Ok(command)) => {
@@ -1171,7 +1215,12 @@ impl App {
                     self.here.finished[i] += 1;
                 }
                 self.here.states = new;
-                return Task::batch(changed.into_iter().map(|i| self.look(i)).collect::<Vec<_>>());
+                let mut tasks: Vec<_> = changed.iter().map(|&i| self.look(i)).collect();
+                // Claude Code says nothing before it is trusted.
+                if !self.here.held.is_empty() && changed.iter().any(|&i| self.is_open(i) && new[i] != State::Unknown) {
+                    tasks.push(self.handle(Message::Trusted));
+                }
+                return Task::batch(tasks);
             }
             Message::Usage(new) => {
                 self.here.usage = *new;
@@ -2053,6 +2102,10 @@ impl App {
             }
             Order::Accept(_) | Order::Discard(_) => {
                 let (Order::Accept(i) | Order::Discard(i)) = order else { return Task::none() };
+                if self.here.project.as_ref().is_some_and(|p| !p.git) {
+                    self.here.notice = Some(project::SHARED.into());
+                    return Task::none();
+                }
                 let nothing = matches!(order, Order::Accept(_)) && !self.here.work[i].any();
                 if nothing || !self.may_move(i) {
                     self.here.notice = closed(self, &[i]).or_else(|| {
@@ -2155,6 +2208,10 @@ impl App {
                 }
                 self.here.corners[i] = Corner::Empty;
                 self.here.told[i] = false;
+                // Not trusted, or closed before that was said.
+                if (0..4).all(|i| !self.is_open(i)) {
+                    std::mem::take(&mut self.here.held).into_iter().for_each(|i| self.here.corners[i] = Corner::Empty);
+                }
                 let why = why.map(|w| format!(": {w}")).unwrap_or_default();
                 let name = agent::name(i);
                 self.here.notice =
@@ -2390,6 +2447,7 @@ impl App {
             let open = self.is_open(i);
             let words = match (&self.here.corners[i], self.here.states[i]) {
                 (Corner::Empty, _) => "open it",
+                (Corner::Opening, _) if self.here.held.contains(&i) => "waits",
                 (Corner::Opening, _) => "opening",
                 (_, state) => state.words(),
             };

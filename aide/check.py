@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|spaces|tray|setup|glow|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|spaces|tray|setup|glow|anywhere|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
@@ -17,7 +17,7 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79", "anywhere": ":78"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
 SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "spaces") else "1200x760"
 if WHAT == "settings":
@@ -409,7 +409,7 @@ try:
         shot("timeline-percent")
         time.sleep(7)
         shot("timeline-tokens")  # The same place says 39,625tk.
-        strips = [subprocess.run(["magick", f"target/check-timeline-{n}.png", "-crop", "700x30+900+735", "+repage", "rgb:-"],
+        strips = [subprocess.run([*(MAGICK or ["convert"]), f"target/check-timeline-{n}.png", "-crop", "700x30+900+735", "+repage", "rgb:-"],
                                  capture_output=True, check=True).stdout for n in ("percent", "tokens")]
         expect("the context switches between percent and tokens", strips[0] != strips[1])
     elif WHAT == "claims":
@@ -1336,8 +1336,8 @@ try:
         time.sleep(1)
         shot("setup")
         expect("nothing runs before Start", copies() == [])
-        click(372, 272)
-        click(232, 388)
+        click(372, 297)
+        click(232, 413)
         shot("setup-chosen")
         click(160, 730)
         time.sleep(1.5)
@@ -1352,7 +1352,7 @@ try:
         shot("setup-same")  # It is open here already.
         os.mkdir(f"{home}/plain")
         paste(f"{home}/plain")
-        shot("setup-plain")  # Not a Git project.
+        shot("setup-plain")  # Without Git. Set project to plain? [Y/n]
         paste(bakery)
         shot("setup-asks")  # Set project to bakery? [Y/n]
         write("n")
@@ -1384,6 +1384,98 @@ try:
         shot("setup-from-menu")
         expect("it opens the project that was picked", app.poll() is None and "shop-" in subprocess.run(
             ["pgrep", "-af", f"shpool .*{home}/run/aide/.* attach"], capture_output=True, text=True).stdout)
+    elif WHAT == "anywhere":
+        program = os.path.abspath(PROGRAM)
+
+        def copies(name):
+            place = f"{home}/data/aide/worktrees"
+            folders = [f for f in os.listdir(place) if f.startswith(name)] if os.path.exists(place) else []
+            return sorted(agent for f in folders for agent in os.listdir(f"{place}/{f}"))
+
+        def folder(name, **files):
+            os.mkdir(f"{home}/{name}")
+            for i, text in files.items():
+                with open(f"{home}/{name}/{i.replace('_', '.')}", "w") as f:
+                    f.write(text)
+            return f"{home}/{name}"
+
+        def close():
+            app.terminate()
+            app.wait()
+
+        with open(f"{home}/some.toml", "w") as f:
+            f.write("")
+        common = ("--size", SIZE, "--settings", f"{home}/some.toml")
+        cafe = folder("cafe", a_txt="a", b_txt="b")
+        app = hidden_screen.start(env, program, *common, "--agents", "2", cafe, "--", "bash", "--norc")
+        time.sleep(2)
+        shot("anywhere-opens")
+        write("echo here > c.txt\n")
+        time.sleep(0.5)
+        expect("a folder without Git opens, and its agents work in it", sorted(os.listdir(cafe)) == ["a.txt", "b.txt", "c.txt"])
+        expect("nothing is copied", copies("cafe") == [])
+        key("Alt_L+Up")
+        write("accept alpha\n")
+        time.sleep(0.6)
+        shot("anywhere-accept")  # There is nothing to accept.
+        close()
+
+        # The first page, with projects from long ago.
+        day = 86400
+        past = [("today", 0), ("yesterday", 1), ("week", 4), ("week2", 6), ("year", 100), ("old", 500)]
+        with open(f"{home}/state/aide/projects", "w") as f:
+            for name, days in past:
+                f.write(f"0 {int(time.time()) - days * day} {folder(name)}\n")
+        line = f"cd {cafe} && exec {shlex.quote(program)} --size {SIZE} --settings {home}/some.toml --agents 1 -- bash --norc"
+        app = hidden_screen.start(env, "sh", "-c", line)
+        time.sleep(1.2)
+        shot("anywhere-page")  # This folder, Today, Yesterday, Last week, Last year, Over a year ago. No Last month.
+        write("old")
+        time.sleep(0.3)
+        shot("anywhere-search")
+        key("Return")
+        time.sleep(2)
+        write("echo here > d.txt\n")
+        time.sleep(0.5)
+        expect("one that is picked opens", os.listdir(f"{home}/old") == ["d.txt"])
+        with open(f"{home}/state/aide/projects") as f:
+            first = f.readline().split()
+        expect("and is the last one used from then on", first[2] == f"{home}/old" and time.time() - int(first[1]) < 30)
+        close()
+
+        # Claude Code asks whether the project is trusted, and keeps the answer for all of its copies.
+        os.mkdir(f"{home}/account")
+        env["CLAUDE_CONFIG_DIR"] = f"{home}/account"
+        with open(f"{home}/bin/claude", "w") as f:
+            f.write(f"""#!/bin/sh
+case $1 in plugin) echo '[]'; exit ;; auth) echo '{{}}'; exit ;; esac
+case " $* " in *" -p "*) exec cat >/dev/null ;; esac
+root=$(pwd)
+echo "$root" >> {home}/questions
+grep -qs "$root" {home}/account/.claude.json || {{
+  printf 'Trust? '
+  read -r answer
+  [ "$answer" = y ] || exit 1
+  printf '{{"projects": {{"%s": {{"hasTrustDialogAccepted": true}}}}}}' "$root" > {home}/account/.claude.json
+}}
+exec bash --norc
+""")
+        app = hidden_screen.start(env, program, *common, "--agents", "4", f"{home}/today")
+        time.sleep(3)
+        shot("anywhere-trust")  # Alpha asks, and the others wait.
+        questions = lambda: open(f"{home}/questions").read().count("/today")
+        expect(f"one agent asks about trust ({questions()})", questions() == 1)
+        write("n\n")
+        time.sleep(1.5)
+        shot("anywhere-distrust")
+        expect("after a no the others stay closed", questions() == 1)
+        close()
+        app = hidden_screen.start(env, program, *common, "--agents", "4", f"{home}/today")
+        time.sleep(3)
+        write("y\n")
+        time.sleep(3)
+        shot("anywhere-trusted")
+        expect(f"after a yes they open ({questions()})", questions() == 5)
     elif WHAT == "tray":
         from hidden_screen import windows
         w = int(SIZE.split("x")[0])

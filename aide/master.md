@@ -13,8 +13,7 @@ have no tools and cannot read files or run anything.
 ## The agents
 {agents}
 
-Each one works on its own branch, in its own copy of the project. What another agent made is not in that
-copy until the person accepts it, but an agent can read it if you tell it the other one's branch and folder.
+{copies}
 
 ## What you can do
 Answer only with JSON, one object per line, and one line for each thing to do:

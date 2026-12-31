@@ -2,7 +2,6 @@
 //! status line.
 
 use serde_json::Value;
-use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Meter {
@@ -115,8 +114,7 @@ impl Plan {
         let out = std::process::Command::new("claude").args(["auth", "status", "--json"]).output();
         let auth: Value = out.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default();
         let word = |v: &Value| v.as_str().unwrap_or_default().to_owned();
-        let folder = std::env::var_os("CLAUDE_CONFIG_DIR").map(Into::into).or_else(std::env::home_dir);
-        let account = folder.and_then(|f| std::fs::read_to_string(Path::new(&f).join(".claude.json")).ok());
+        let account = crate::trust::file().and_then(|f| std::fs::read_to_string(f).ok());
         let account: Value = account.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         Self {
             name: word(&auth["subscriptionType"]),

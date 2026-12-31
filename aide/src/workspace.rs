@@ -18,7 +18,7 @@ pub const NAMES: [&str; 2] = ["Blue", "Violet"];
 /// The field on the page that asks for a project.
 pub const FOLDER: &str = "folder";
 /// More than this is not worth looking through.
-const MOST: usize = 12;
+const MOST: usize = 40;
 
 pub struct Space {
     /// Never used twice, so that late news does not reach a later one in the same place.
@@ -30,6 +30,8 @@ pub struct Space {
     /// None while measuring, and until one is chosen.
     pub project: Option<Project>,
     pub corners: [Corner; 4],
+    /// They open once Claude Code was told in another one that the project is trusted.
+    pub held: Vec<usize>,
     pub focus: usize,
     pub full: bool,
     pub prompt: String,
@@ -77,8 +79,10 @@ pub struct Space {
 #[derive(Debug, Default)]
 pub struct Start {
     pub typed: String,
-    /// Projects used before, the likeliest first.
-    pub recent: Vec<PathBuf>,
+    /// The folder AIDE was started in or with.
+    pub current: Option<PathBuf>,
+    /// Projects used before and when, the last one first.
+    pub recent: Vec<(i64, PathBuf)>,
     pub at: usize,
     /// Why it was not opened.
     pub wrong: Option<String>,
@@ -92,6 +96,7 @@ impl Space {
             alive: Arc::new(()),
             project: None,
             corners: [const { Corner::Empty }; 4],
+            held: Vec::new(),
             focus: 0,
             full: false,
             prompt: String::new(),
@@ -136,16 +141,19 @@ impl Space {
 }
 
 impl Start {
-    /// Those that fit what is typed, or the folder itself if it is one.
-    pub fn choices(&self) -> Vec<PathBuf> {
+    /// Those that fit what is typed, or the folder itself if it is one. Each with the heading it goes under.
+    pub fn choices(&self) -> Vec<(&'static str, PathBuf)> {
         let typed = self.typed.trim();
         if typed.starts_with(['/', '~']) {
             let home = std::env::home_dir().unwrap_or_default();
             let path = typed.strip_prefix('~').map_or(PathBuf::from(typed), |rest| home.join(rest.trim_start_matches('/')));
-            return vec![path];
+            return vec![("", path)];
         }
-        let fits = |p: &&PathBuf| p.to_string_lossy().to_lowercase().contains(&typed.to_lowercase());
-        self.recent.iter().filter(fits).cloned().collect()
+        let now = usage::now();
+        let current = self.current.iter().map(|p| ("This folder", p));
+        let recent = self.recent.iter().filter(|(_, p)| self.current.as_ref() != Some(p)).map(|(at, p)| (heading(*at, now), p));
+        let fits = |(_, p): &(&str, &PathBuf)| p.to_string_lossy().to_lowercase().contains(&typed.to_lowercase());
+        current.chain(recent).filter(fits).map(|(when, p)| (when, p.clone())).collect()
     }
 }
 
@@ -153,19 +161,39 @@ fn list() -> Result<PathBuf, String> {
     Ok(terminal::keep::account_file()?.with_file_name("projects"))
 }
 
-/// The projects used before that are still there, newest first. Those of the second workspace come
-/// first if that is what is asked for.
-pub fn recent(place: usize) -> Vec<PathBuf> {
-    let text = list().ok().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
-    let all: Vec<(usize, PathBuf)> = text.lines().filter_map(|l| {
-        let (place, path) = l.split_once(' ')?;
-        Some((place.parse().ok()?, PathBuf::from(path)))
-    }).collect();
-    let (own, other): (Vec<_>, Vec<_>) = all.into_iter().filter(|(_, p)| p.is_dir()).partition(|(at, _)| *at == place);
-    let mut all: Vec<PathBuf> = Vec::new();
-    for (_, path) in own.into_iter().chain(other) {
-        if !all.contains(&path) {
-            all.push(path);
+/// How long ago that was, in days of the user's own time zone.
+fn heading(at: i64, now: i64) -> &'static str {
+    let day = |t: i64| (t + usage::local(t).tm_gmtoff).div_euclid(86_400);
+    match day(now) - day(at) {
+        ..=0 => "Today",
+        1 => "Yesterday",
+        2..=7 => "Last week",
+        8..=31 => "Last month",
+        32..=365 => "Last year",
+        _ => "Over a year ago",
+    }
+}
+
+/// Workspace, time and folder. Files of earlier versions have no time, so `usual` stands in.
+fn entry(line: &str, usual: i64) -> Option<(usize, i64, &str)> {
+    let (place, rest) = line.split_once(' ')?;
+    let (at, path) = if rest.starts_with('/') { (usual, rest) } else { rest.split_once(' ').and_then(|(at, path)| Some((at.parse().ok()?, path)))? };
+    Some((place.parse().ok()?, at, path))
+}
+
+/// The projects used before that are still there, the last one first.
+pub fn recent() -> Vec<(i64, PathBuf)> {
+    let Ok(file) = list() else { return Vec::new() };
+    let saved = std::fs::metadata(&file).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+    let saved = saved.map_or(0, |t| t.as_secs() as i64);
+    let text = std::fs::read_to_string(&file).unwrap_or_default();
+    let mut lines: Vec<_> = text.lines().filter_map(|l| entry(l, saved)).collect();
+    lines.sort_by_key(|&(_, at, _)| std::cmp::Reverse(at));
+    let mut all: Vec<(i64, PathBuf)> = Vec::new();
+    for (_, at, path) in lines {
+        let path = PathBuf::from(path);
+        if path.is_dir() && !all.iter().any(|(_, p)| *p == path) {
+            all.push((at, path));
         }
     }
     all.truncate(MOST);
@@ -207,9 +235,11 @@ fn decoded(address: &str) -> String {
 /// Puts a project at the top of that list.
 pub fn used(place: usize, root: &Path) -> Result<(), String> {
     let file = list()?;
-    let own = format!("{place} {}", root.display());
+    let path = root.to_string_lossy();
+    let own = format!("{place} {} {path}", usage::now());
     let before = std::fs::read_to_string(&file).unwrap_or_default();
-    let lines: Vec<&str> = std::iter::once(own.as_str()).chain(before.lines().filter(|l| *l != own)).take(2 * MOST).collect();
+    let others = before.lines().filter(|l| entry(l, 0).is_some_and(|(at, _, p)| (at, p) != (place, &path)));
+    let lines: Vec<&str> = std::iter::once(own.as_str()).chain(others).take(2 * MOST).collect();
     std::fs::write(&file, lines.join("\n") + "\n").map_err(|e| format!("could not write {}: {e}", file.display()))
 }
 
@@ -217,7 +247,8 @@ impl App {
     /// Asks which project this workspace is for.
     pub(super) fn start_page(&self) -> Element<'_, Message> {
         let page = column![text("Open a project").size(16).font(ui::bold()).color(style::ink()), self.project_list()].spacing(12);
-        container(page).center_x(Length::Fill).padding(iced::Padding { top: 70.0, ..Default::default() }).into()
+        let page = container(page).center_x(Length::Fill).padding(iced::Padding { top: 70.0, bottom: 20.0, ..Default::default() });
+        ui::scroll(page).height(Length::Fill).into()
     }
 
     pub(super) fn project_list(&self) -> Element<'_, Message> {
@@ -229,7 +260,14 @@ impl App {
         };
         let field = ui::field(&start.typed, "Search, or type a folder", 420.0, Message::Folder).on_submit(Message::Open(None)).id(FOLDER);
         let mut list = column![].spacing(4);
-        for (i, path) in start.choices().into_iter().enumerate() {
+        let mut last = "";
+        for (i, (heading, path)) in start.choices().into_iter().enumerate() {
+            if heading != last {
+                let above = if last.is_empty() { 2.0 } else { 10.0 };
+                let words = container(words(heading).size(12).color(style::quiet()));
+                list = list.push(words.padding(iced::Padding { top: above, bottom: 2.0, ..Default::default() }));
+                last = heading;
+            }
             let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
             let folder = path.parent().map(&short).unwrap_or_default();
             let on = i == start.at;
@@ -267,19 +305,13 @@ impl App {
         if self.here.project.is_some() {
             return iced::Task::batch([leave, self.paint()]);
         }
-        let mut recent = recent(place);
-        if let Some(project) = self.other.as_ref().and_then(|o| o.project.as_ref())
-            && !recent.iter().any(|p| p == project.root())
-        {
-            recent.push(project.root().to_owned());
-        }
-        self.here.start = Start { recent, ..Start::default() };
+        self.here.start = Start { recent: recent(), ..Start::default() };
         iced::Task::batch([leave, self.go(crate::Spot::Start), self.paint()])
     }
 
     /// Opens the chosen project, with the agents it had last time and also `agent`.
     pub(super) fn choose_project(&mut self, at: usize, agent: Option<usize>) -> iced::Task<Message> {
-        let Some(folder) = self.here.start.choices().into_iter().nth(at) else { return iced::Task::none() };
+        let Some((_, folder)) = self.here.start.choices().into_iter().nth(at) else { return iced::Task::none() };
         let ready = self.ready();
         crate::away(move || ready(Project::find(&folder)?), move |found| Message::Chosen(found, agent))
     }
@@ -329,7 +361,8 @@ impl App {
             (None, 0) => self.agents_at_first(),
             (None, _) => 1,
         };
-        let enter = self.enter(None, usual, agent);
+        let asked = if agent.is_none() { self.wanted.take() } else { None };
+        let enter = self.enter(asked, usual, agent);
         iced::Task::batch([enter, self.go(crate::Spot::Agent), self.paint()])
     }
 }
@@ -337,6 +370,19 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn projects_are_grouped_by_day() {
+        // Noon, so that no time zone's midnight is near for its own day.
+        let now = 1_767_182_400 - i64::from(usage::local(1_767_182_400).tm_gmtoff);
+        let days = [(0, "Today"), (1, "Yesterday"), (2, "Last week"), (7, "Last week"), (8, "Last month"), (31, "Last month"), (90, "Last year"), (400, "Over a year ago")];
+        for (days, name) in days {
+            assert_eq!(heading(now - days * 86_400, now), name, "{days}");
+        }
+        assert_eq!(entry("0 /a b/c", 5), Some((0, 5, "/a b/c")));
+        assert_eq!(entry("1 99 /a b/c", 5), Some((1, 99, "/a b/c")));
+        assert_eq!(entry("x", 5), None);
+    }
 
     #[test]
     fn only_what_is_new_counts_as_typed() {

@@ -125,12 +125,34 @@ fn git(root: &Path, args: &[&str]) -> String {
     out.map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default()
 }
 
+/// Whether a folder has more in it than one project, such as the home folder. Reading it all could take
+/// minutes.
+fn vast(root: &Path) -> bool {
+    let (mut left, mut folders) = (50_000, vec![root.to_owned()]);
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            left -= 1;
+            if left == 0 {
+                return true;
+            }
+            if entry.file_type().is_ok_and(|t| t.is_dir()) {
+                folders.push(entry.path());
+            }
+        }
+    }
+    false
+}
+
 /// All graphs, in the order of `specs`. Slow: reads the whole history and runs the user's commands.
 pub fn load(root: &Path, specs: &Specs) -> Vec<Graph> {
     let most = format!("--max-count={MOST}");
     let format = "--format=%x01%ct%x09%an";
     let log = git(root, &["-c", "core.quotepath=off", "log", &most, "--no-renames", "--numstat", format]);
-    let files = git(root, &["-c", "core.quotepath=off", "grep", "-cI", ""]);
+    let files = match git(root, &["rev-parse", "--git-dir"]).is_empty() {
+        true if vast(root) => String::new(),
+        true => git(root, &["-c", "core.quotepath=off", "grep", "--no-index", "--exclude-standard", "-cI", ""]),
+        false => git(root, &["-c", "core.quotepath=off", "grep", "-cI", ""]),
+    };
     let commits = commits(&log);
     let facts = Facts {
         files: files.lines().filter_map(|l| l.rsplit_once(':')).filter_map(|(f, n)| Some((f.to_owned(), n.parse().ok()?))).collect(),

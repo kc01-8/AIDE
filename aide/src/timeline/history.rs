@@ -86,6 +86,15 @@ const MOST: &str = "--max-count=20000";
 /// `agents` have a branch to show, even before their first commit.
 pub fn load(project: &Project, agents: [bool; 4]) -> Result<History, String> {
     let repo = project.root();
+    if !project.git {
+        // Only what the agents do is known, so their lines begin at the folder itself.
+        let made = std::fs::metadata(repo).and_then(|m| m.created()).ok();
+        let time = made.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_secs() as i64);
+        let date = if time > 0 { crate::usage::when(time, c"%b %d %H:%M") } else { String::new() };
+        let start = Raw { id: "start".into(), parents: Vec::new(), time, date, tag: None, subject: "Folder created".into() };
+        let tips: Vec<_> = (0..4).filter(|&i| agents[i]).map(|i| (i, "start".to_owned())).collect();
+        return arrange(vec![start], "start", &tips, project.second);
+    }
     let head = git(repo, &["rev-parse", "HEAD"])?.trim().to_owned();
     let log = git(
         repo,

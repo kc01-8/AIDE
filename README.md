@@ -1,8 +1,9 @@
 # AIDE
 
-Runs up to four Claude Code agents side by side on one Git project. Linux only.
+Runs up to four Claude Code agents side by side on one project. Linux only.
 
-- Each agent works in its own Git worktree and branch. Nothing reaches your branch until you accept it.
+- With Git, each agent works in its own worktree and branch, and nothing reaches your branch until you accept it.
+- Without Git, any folder works: the agents share it.
 - Agents keep running when the window closes.
 - A live timeline of your commits and what the agents are doing.
 - Drawn on the CPU, so it needs no graphics card.

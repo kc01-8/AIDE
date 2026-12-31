@@ -214,6 +214,9 @@ fn read(project: &Project) -> Result<[HashMap<String, Claim>; 2], String> {
 
 /// Every claim that holds now, oldest first. Cheap: asks Git once, and never the server.
 pub fn all(project: &Project) -> Vec<Claim> {
+    if !project.git {
+        return Vec::new();
+    }
     let Ok([here, shared]) = read(project) else { return Vec::new() };
     // One of ours that is only on the server was given back, and that is still to be told there.
     let others = shared.into_iter().filter(|(key, c)| !c.mine && !here.contains_key(key)).map(|(_, c)| c);
@@ -464,6 +467,9 @@ pub fn accepted(project: &Project, agent: &str, mode: Mode) {
 /// Tells the server what is new here and the other way round. Returns what the user should know.
 /// Slow: uses the network.
 pub fn sync(project: &Project) -> Result<Option<String>, String> {
+    if !project.git {
+        return Ok(None);
+    }
     let Some(server) = Server::of(project) else { return Ok(None) };
     let known = std::fs::read_to_string(project.root().join(ROADMAP)).is_ok_and(|t| claimable(&t));
     if !known {
@@ -505,14 +511,18 @@ pub fn mode() -> Mode {
     crate::settings_path().map(|file| crate::look::Settings::load(&file).unwrap_or_default().claims).unwrap_or_default()
 }
 
-/// Whether agents in this copy have to claim.
+/// Whether agents in this copy have to claim. Claims are kept in Git, so without it they do not.
 fn needed(copy: &Path) -> bool {
-    mode() != Mode::Off && std::fs::read_to_string(copy.join(ROADMAP)).is_ok_and(|text| claimable(&text))
+    let known = || std::fs::read_to_string(copy.join(ROADMAP)).is_ok_and(|text| claimable(&text));
+    mode() != Mode::Off && known() && !Project::find(copy).is_ok_and(|p| !p.git)
 }
 
 /// The project and the agent's name, from a folder within its copy.
 fn whose(folder: &Path) -> Result<(Project, String, PathBuf), String> {
     let project = Project::find(folder)?;
+    if !project.git {
+        return Err("Claims need Git, which this project does not use. Go ahead without one.".into());
+    }
     let copy = PathBuf::from(Project::git_in(folder, &["rev-parse", "--show-toplevel"])?);
     let agent = project.agent_in(&copy).ok_or("This is not an agent's copy of a project. Run it from your working folder.")?;
     Ok((project, agent, copy))

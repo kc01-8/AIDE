@@ -209,8 +209,21 @@ fn quickstart(about: &About) -> String {
     let agents = (0..4).map(|i| {
         let color = commands::color_word(i).map(|c| format!(", the {c} one")).unwrap_or_default();
         let folder = project.place(i).unwrap_or_default();
-        format!("- {}{color}: branch {}, folder {}", agent::name(i), project.branch(i), folder.display())
+        match project.git {
+            true => format!("- {}{color}: branch {}, folder {}", agent::name(i), project.branch(i), folder.display()),
+            false => format!("- {}{color}", agent::name(i)),
+        }
     });
+    let copies = match project.git {
+        true => {
+            "Each one works on its own branch, in its own copy of the project. What another agent made is not in that\n\
+             copy until the person accepts it, but an agent can read it if you tell it the other one's branch and folder."
+        }
+        false => {
+            "The project does not use Git. All agents work in the same folder and see each other's changes at once, so do\n\
+             not give two of them the same files. There is nothing to accept, discard or compare."
+        }
+    };
     let commands = commands::ALL.iter().map(|c| format!("- {}: sends `{}`", c.name, c.send)).collect::<Vec<_>>();
     let tests = tests(project.root());
     include_str!("../master.md")
@@ -219,6 +232,7 @@ fn quickstart(about: &About) -> String {
         .replace("{workspace}", about.workspace)
         .replace("{tests}", if tests.is_empty() { "none found" } else { &tests })
         .replace("{agents}", &agents.collect::<Vec<_>>().join("\n"))
+        .replace("{copies}", copies)
         .replace("{first}", agent::name(0))
         .replace("{commands}", &commands.join("\n"))
 }

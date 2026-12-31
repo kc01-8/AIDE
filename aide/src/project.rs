@@ -22,6 +22,9 @@ pub struct Project {
     id: String,
     /// The other workspace has this project too, so the agents here are four others.
     pub second: bool,
+    /// Without Git, or without a commit yet, there are no copies: all agents work in the folder itself,
+    /// and there is nothing to accept.
+    pub git: bool,
 }
 
 const ACCEPT: &str = "Accept ";
@@ -59,28 +62,35 @@ fn data() -> Result<PathBuf, String> {
     Ok(data.ok_or("could not find your home folder")?.join("aide"))
 }
 
+/// Why there is nothing to accept, discard or compare.
+pub const SHARED: &str = "Without Git, agents work in the folder itself, so their changes are already in it";
+
 impl Project {
     /// The project that `folder` belongs to, also from a subfolder or an agent's copy.
     pub fn find(folder: &Path) -> Result<Self, String> {
         if !folder.is_dir() {
             return Err(format!("{} is not a folder", folder.display()));
         }
-        let shared = git(folder, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
-            .map_err(|_| {
-                format!("{} is not a Git project. To make it one, run: git init", folder.display())
-            })?;
-        if git(folder, &["rev-parse", "--verify", "HEAD"]).is_err() {
-            return Err("this project has no commits yet, and agents start from the last one".into());
-        }
-        let shared = PathBuf::from(shared);
-        let root = match shared.parent() {
-            Some(parent) if shared.ends_with(".git") => parent.to_owned(),
-            _ => shared.clone(),
+        let found = git_with(folder, &["rev-parse", "--path-format=absolute", "--git-common-dir"], &[("LC_ALL", "C")]);
+        let begun = || git(folder, &["rev-parse", "--verify", "HEAD"]).is_ok();
+        let (root, shared, git) = match found {
+            Ok(shared) if begun() => {
+                let shared = PathBuf::from(shared);
+                let root = shared.parent().filter(|_| shared.ends_with(".git")).unwrap_or(&shared).to_owned();
+                (root, shared, true)
+            }
+            // Agents must not end up in the user's own files just because Git refuses to read them.
+            Err(why) if why.contains("dubious ownership") => return Err(why),
+            _ => {
+                let root = folder.canonicalize().map_err(|e| format!("could not open {}: {e}", folder.display()))?;
+                (root.clone(), root, false)
+            }
         };
         let name = root.file_name().map_or("project".into(), |n| n.to_string_lossy().into_owned());
         let plain = name.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', "-");
-        let id = format!("{plain}-{:08x}", hash(&root.to_string_lossy()));
-        Ok(Self { name, root, shared, id, second: false })
+        // Other sessions than with Git, because those are in copies.
+        let id = format!("{plain}-{:08x}", hash(&format!("{}{}", root.display(), if git { "" } else { "/" })));
+        Ok(Self { name, root, shared, id, second: false, git })
     }
 
     /// Agent `i` in the names of branches, folders and sessions.
@@ -150,18 +160,23 @@ impl Project {
         Ok((0..4).filter(|&i| names.contains(&self.session(i))).collect())
     }
 
-    /// The command that opens agent `i`, in its own copy of the project. Slow: runs git and shpool.
+    /// The command that opens agent `i`, in its own copy of the project if it can have one. Slow: runs git and shpool.
     pub fn open(&self, i: usize, program: Vec<String>) -> Result<Vec<String>, String> {
         // One at a time: Git and shpool both dislike being set up twice at once.
         static ONE: Mutex<()> = Mutex::new(());
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let copy = self.place(i)?;
-        self.copy(&copy, &self.branch(i))?;
+        if self.git {
+            self.copy(&copy, &self.branch(i))?;
+        }
         let docs = docs::plugin(&data()?)?;
         keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)))
     }
 
     pub fn place(&self, i: usize) -> Result<PathBuf, String> {
+        if !self.git {
+            return Ok(self.root.clone());
+        }
         let copies = data()?.join("worktrees");
         Ok(copies.join(&self.id).join(self.agent(i)))
     }
@@ -222,6 +237,9 @@ impl Project {
 
     /// What agent `i` has made that the project does not have. Slow: runs git.
     pub fn work(&self, i: usize) -> Result<Work, String> {
+        if !self.git {
+            return Ok(Work::default());
+        }
         // A claim is not work yet.
         let own = format!("--grep=^{}", claim::MESSAGE);
         let commits = git(&self.root, &["rev-list", "--count", "--invert-grep", &own, &format!("HEAD..{}", self.branch(i))])?;
@@ -233,6 +251,9 @@ impl Project {
 
     /// The command that shows agent `i`'s changes, also in files Git does not know yet.
     pub fn changes(&self, i: usize) -> Result<Vec<String>, String> {
+        if !self.git {
+            return Err(SHARED.into());
+        }
         let copy = self.place(i)?.to_string_lossy().into_owned();
         let base = git(&self.root, &["merge-base", "HEAD", &self.branch(i)])?;
         // In a scratch index, so that the agent's own one stays as it is.
@@ -248,6 +269,9 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
     /// Saves agent `i`'s work and merges it into the branch the project is on. Either all of it
     /// goes in, or the project stays exactly as it was. Nothing is pushed. Slow: runs git.
     pub fn accept(&self, i: usize, about: &str, claims: claim::Mode) -> Result<(), String> {
+        if !self.git {
+            return Err(SHARED.into());
+        }
         let (branch, copy) = (self.branch(i), self.place(i)?);
         let name = AGENTS[i].to_owned() + if self.second { SECOND } else { "" };
         let on = git(&self.root, &["branch", "--show-current"])?;
@@ -296,6 +320,9 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
     /// Puts agent `i`'s copy back to where the project is. Returns the hidden ref that still holds
     /// what was there, in case it was a mistake. Slow: runs git.
     pub fn discard(&self, i: usize, claims: claim::Mode) -> Result<String, String> {
+        if !self.git {
+            return Err(SHARED.into());
+        }
         let copy = self.place(i)?;
         let target = git(&self.root, &["rev-parse", "HEAD"])?;
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
@@ -356,9 +383,18 @@ mod tests {
     fn copies_are_made_once_and_belong_to_the_same_project() {
         let dir = repo("copies");
         let root = dir.0.join("my app");
-        assert!(Project::find(&root).unwrap_err().contains("git init"));
+        let plain = Project::find(&root).unwrap();
+        assert!(!plain.git && plain.root == root.canonicalize().unwrap());
+        assert_eq!((plain.place(0).unwrap(), plain.place(3).unwrap()), (plain.root.clone(), plain.root.clone()));
+        assert!(!plain.work(0).unwrap().any());
+        std::fs::write(root.join("kept.txt"), "").unwrap();
+        assert_eq!(plain.discard(0, claim::Mode::Off).unwrap_err(), SHARED);
+        assert_eq!(plain.accept(0, "", claim::Mode::Off).unwrap_err(), SHARED);
+        assert!(plain.changes(0).is_err() && root.join("kept.txt").exists());
+        assert_eq!(crate::timeline::history::load(&plain, [true; 4]).unwrap().lanes, 5);
+        std::fs::remove_file(root.join("kept.txt")).unwrap();
         git(&root, &["init", "-q"]).unwrap();
-        assert!(Project::find(&root).unwrap_err().contains("no commits"));
+        assert!(!Project::find(&root).unwrap().git, "nothing to start copies from yet");
         commit(&root);
         let project = Project::find(&root).unwrap();
         assert_eq!(project.name, "my app");

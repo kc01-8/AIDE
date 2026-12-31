@@ -13,6 +13,15 @@
 
 ---
 
+## 2026-12-31 — Open any folder
+- **Git is not needed any more.** Any folder opens. Without Git, or before the first commit, all agents work in the folder itself, so there is
+  nothing to accept or discard, and claims are off.
+- **`aide` without a folder always shows the first page.** Projects are grouped by when they were last open: today, yesterday, last week, last
+  month, last year, over a year ago. Groups without a project are hidden, and the folder AIDE was started in comes first.
+- **Claude Code asks once whether it can trust a project.** The other agents open after the answer.
+- `--agents` also counts for a project chosen on the first page.
+- Code: `Project.git`, `project::SHARED`, `workspace::recent` with times, new `trust.rs`, `check.py anywhere`.
+
 ## 2026-12-31 — Glow and motion
 - **What has the keys glows,** and the glow glides to the next agent, prompt or timeline, also to and from full screen.
 - **An agent that needs you gets a yellow glow** that closes in on it once. Lights of agents at work shine.
