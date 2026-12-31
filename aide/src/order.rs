@@ -1,5 +1,5 @@
-//! Reads what is typed in the master prompt. Known commands run at once and need no AI. What is left
-//! is a task for an agent, unless the local model finds that it means one of the commands.
+//! Reads what is typed in the master prompt. Exact commands and lines that begin with a name run at
+//! once and need no AI. The rest is for the master prompt's own Claude: see `master.rs`.
 
 use crate::agent;
 use crate::commands::{self, Command, agent_word};
@@ -76,7 +76,7 @@ fn target(words: &[String]) -> (usize, Option<Vec<usize>>) {
     (start, Some(who))
 }
 
-/// `to` gets what has no name in it.
+/// Without Claude, `to` gets what has no name in it.
 pub fn read(line: &str, to: &To) -> Option<Order> {
     let line = line.trim();
     if line.is_empty() {
@@ -108,44 +108,6 @@ pub fn exact(line: &str, to: &To) -> Option<Order> {
     }
     let (who, message) = addressed(line)?;
     Some(told(who, &message))
-}
-
-/// A command with spelling mistakes: `exact`, once the words that are nearly one of its words are.
-pub fn misspelled(line: &str, to: &To) -> Option<Order> {
-    let known = commands::vocabulary();
-    let mut changed = false;
-    let mended = line.split_whitespace().map(|raw| {
-        let word = raw.trim_matches([',', '.', '!', '?', ':']).to_lowercase();
-        let length = word.chars().count();
-        if length < 4 || known.contains(&word) || agent_word(&word).is_some() {
-            return raw.to_owned();
-        }
-        let most = if length < 8 { 1 } else { 2 };
-        let near = known.iter().filter(|k| k.len() > 3).map(|k| (apart(&word, k), k)).filter(|(far, _)| *far <= most).min();
-        let Some((_, near)) = near else { return raw.to_owned() };
-        changed = true;
-        raw.to_lowercase().replace(&word, near)
-    });
-    let mended = mended.collect::<Vec<_>>().join(" ");
-    exact(&mended, to).filter(|order| changed && !matches!(order, Order::Tell(..)))
-}
-
-/// How many letters were left out, added, changed or swapped with the next one.
-fn apart(a: &str, b: &str) -> usize {
-    let (a, b): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
-    let mut rows = vec![(0..=b.len()).collect::<Vec<_>>()];
-    for i in 1..=a.len() {
-        let mut row = vec![i];
-        for j in 1..=b.len() {
-            let mut least = (rows[i - 1][j - 1] + usize::from(a[i - 1] != b[j - 1])).min(rows[i - 1][j] + 1).min(row[j - 1] + 1);
-            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] {
-                least = least.min(rows[i - 2][j - 2] + 1);
-            }
-            row.push(least);
-        }
-        rows.push(row);
-    }
-    rows[a.len()][b.len()]
 }
 
 /// "stop" to Bravo is "stop bravo", and anything unknown is a message.
@@ -250,44 +212,6 @@ fn addressed(line: &str) -> Option<(Vec<usize>, String)> {
     (!who.is_empty() && !message.is_empty()).then_some((who, message))
 }
 
-/// The agents a sentence is about, wherever they are in it.
-fn mentioned(line: &str) -> Option<Vec<usize>> {
-    let words = words(line);
-    let mut who = Vec::new();
-    for (i, word) in words.iter().enumerate() {
-        let word = word.trim_end_matches("'s");
-        let next = words.get(i + 1).map_or("", String::as_str);
-        let before = if i > 0 { words[i - 1].as_str() } else { "" };
-        if matches!(word, "everyone" | "everybody")
-            || word == "all" && (matches!(next, "of" | "agents" | "four" | "") || before == "you")
-        {
-            who.extend(0..4);
-        } else if let Some(i) = agent::named(word) {
-            who.push(i);
-        } else if matches!(next, "one" | "agent") && word.parse::<usize>().is_err() {
-            who.extend(agent_word(word));
-        }
-    }
-    who.sort_unstable();
-    who.dedup();
-    (!who.is_empty()).then_some(who)
-}
-
-/// What a line does once the local model found the command it means, by that command's name.
-pub fn meant(line: &str, name: &str, to: &To) -> Option<Order> {
-    let who = mentioned(line);
-    if commands::APP.iter().any(|(app, ..)| *app == name) {
-        // Without one, "app" would not know what to open.
-        return match (name, &who) {
-            ("open", None) => None,
-            ("graphs" | "settings" | "roadmap" | "keys", _) => app(name, None),
-            _ => app(name, who),
-        };
-    }
-    let command = commands::find(name)?;
-    Some(Order::Run(who.unwrap_or_else(|| to.here.clone()), command))
-}
-
 impl Order {
     /// What Enter will do: the exact text of a command for agents, or what AIDE does. Nothing for a
     /// plain message, which is there to read already.
@@ -317,14 +241,12 @@ impl Order {
         }
     }
 
-    /// The exact command to put in the prompt first, when this was not typed exactly: for what cannot
-    /// be taken back, and for all that reaches an agent if it was the model that chose it (`loose`).
-    pub fn check(&self, loose: bool) -> Option<String> {
+    /// The exact command to put in the prompt first, when it was Claude that chose this. Discarding asks
+    /// on the agent itself.
+    pub fn check(&self) -> Option<String> {
         let name = match self {
-            Self::Run(_, command) if loose || command.send == "/clear" => &command.name,
-            Self::Stop(_) if loose => "stop",
+            Self::Run(_, command) if command.send == "/clear" => &command.name,
             Self::Accept(_) => "accept",
-            Self::Discard(_) => "discard",
             _ => return None,
         };
         let who = match self.who() {
@@ -380,7 +302,6 @@ mod tests {
             ("compact all", "[0, 1, 2, 3] <compact>"),
             ("run all tests", "[3] <run all tests>"),
             ("run the tests on bravo", "[1] <run all tests>"),
-            ("test everything", "[3] <run all tests>"),
             ("have everyone run the tests", "[0, 1, 2, 3] <run all tests>"),
             ("status", "[3] <status>"),
             ("bravo: commit", "[1] <commit>"),
@@ -411,43 +332,11 @@ mod tests {
     }
 
     #[test]
-    fn spelling_mistakes_in_commands() {
-        for (line, sends, who) in [
-            ("claer all", "/clear", &[0, 1, 2, 3][..]),
-            ("comapct bravo", "/compact", &[1]),
-            ("stauts", "Give me a short status update.", &[3]),
-            ("rnu all tetss on chralie", "Run all tests.", &[2]),
-            ("bravo: comit", "Commit your changes.", &[1]),
-            ("commit yuor chnages please", "Commit your changes.", &[3]),
-            ("disacrd bravo", "discard", &[1]),
-        ] {
-            // "rnu" is too short to say what it was.
-            let found = misspelled(&line.replace("rnu", "run"), &to());
-            assert_eq!(found.as_ref().map(|o| (o.verb(), o.who())), Some((sends, who)), "{line}");
-        }
-        for line in ["clear all", "fix the crash", "commit the parser", "tset the parser", "make a compcat layout", "bravo: use CSV"] {
-            assert_eq!(misspelled(line, &to()), None, "{line}");
-        }
-    }
-
-    #[test]
-    fn a_meaning_found_by_the_model() {
-        let order = |line, name| meant(line, name, &to());
-        let clear = order("wipe everyone's memory", "clear").unwrap();
-        assert_eq!((clear.verb(), clear.who().len(), clear.check(false).unwrap().as_str()), ("/clear", 4, "clear all"));
-        let shrink = order("bravo is running out of room, shrink it", "compact").unwrap();
-        assert_eq!((shrink.verb(), shrink.who(), shrink.check(false)), ("/compact", &[1][..], None));
-        assert_eq!(shrink.check(true).unwrap(), "compact Bravo");
-        let stop = order("everybody hold it", "stop").unwrap();
-        assert_eq!((stop.check(true).as_deref(), stop.check(false)), (Some("stop all"), None));
-        assert_eq!(read("compact Bravo", &to()), Some(shrink));
-        // The agents get the command, not the words that led to it.
-        let status = order("how is everyone doing", "status").unwrap();
-        assert_eq!((status.verb(), status.who()), ("Give me a short status update.", &[0, 1, 2, 3][..]));
-        assert_eq!(order("take alpha's work", "accept"), Some(Order::Accept(0)));
-        assert_eq!(order("take it", "accept"), Some(Order::Which("accept")));
-        assert_eq!(order("show me the charts", "graphs"), Some(Order::Graphs));
-        assert_eq!(order("nonsense", "no such command"), None);
+    fn what_is_written_out_first() {
+        let check = |line| read(line, &to()).unwrap().check();
+        assert_eq!(check("clear all").as_deref(), Some("clear all"));
+        assert_eq!(check("accept 2").as_deref(), Some("accept Bravo"));
+        assert_eq!((check("compact all"), check("stop"), check("discard 1")), (None, None, None));
     }
 
     #[test]

@@ -13,10 +13,6 @@ use std::sync::{Arc, LazyLock, RwLock};
 pub struct Command {
     pub name: String,
     pub send: String,
-    #[serde(default)]
-    also: Vec<String>,
-    #[serde(default)]
-    hint: String,
     /// The text is the user's, for a command of theirs or in place of ours.
     #[serde(skip)]
     pub own: bool,
@@ -27,15 +23,6 @@ impl Command {
     pub fn is_slash(&self) -> bool {
         self.send.starts_with('/')
     }
-
-    /// What it is for, for the local model.
-    pub fn hint(&self) -> &str {
-        if self.hint.is_empty() { &self.send } else { &self.hint }
-    }
-
-    fn is(&self, words: &[String]) -> bool {
-        std::iter::once(&self.name).chain(&self.also).any(|s| plain(s) == words)
-    }
 }
 
 #[derive(Deserialize)]
@@ -43,18 +30,18 @@ struct File {
     command: Vec<Command>,
 }
 
-/// What the app does itself: a name, what the settings say about it, and a hint for the local model.
-pub const APP: [(&str, &str, &str); 10] = [
-    ("stop", "Stop agents that are working", "Make the agents stop working now"),
-    ("open", "Open a closed agent", "Open an agent that is closed"),
-    ("full", "Show one agent full screen", "Show one agent full screen"),
-    ("changes", "Show an agent's changes", "Show the changes an agent made"),
-    ("accept", "Accept an agent's work", "Take an agent's finished work into the project"),
-    ("discard", "Throw away an agent's work", "Throw an agent's work away"),
-    ("graphs", "Open the graphs", "Open the page with graphs about the project"),
-    ("settings", "Open the settings", "Open the settings of this app"),
-    ("roadmap", "Show or hide the roadmap", "Show or hide this app's roadmap panel"),
-    ("keys", "Show the keyboard shortcuts", "Show the keyboard shortcuts of this app"),
+/// What the app does itself, and what the settings say about it.
+pub const APP: [(&str, &str); 10] = [
+    ("stop", "Stop agents that are working"),
+    ("open", "Open a closed agent"),
+    ("full", "Show one agent full screen"),
+    ("changes", "Show an agent's changes"),
+    ("accept", "Accept an agent's work"),
+    ("discard", "Throw away an agent's work"),
+    ("graphs", "Open the graphs"),
+    ("settings", "Open the settings"),
+    ("roadmap", "Show or hide the roadmap"),
+    ("keys", "Show the keyboard shortcuts"),
 ];
 
 static NOW: LazyLock<RwLock<Arc<Vec<Command>>>> = LazyLock::new(|| RwLock::new(Arc::new(ours())));
@@ -78,7 +65,7 @@ fn with(own: &BTreeMap<String, String>) -> Vec<Command> {
         let send = send.trim().to_owned();
         match all.iter_mut().find(|c| same(&c.name, name)) {
             Some(ours) => (ours.send, ours.own) = (send, true),
-            None => all.push(Command { name: name.clone(), send, also: Vec::new(), hint: String::new(), own: true }),
+            None => all.push(Command { name: name.clone(), send, own: true }),
         }
     }
     all
@@ -99,7 +86,7 @@ pub fn bad(name: &str, send: &str) -> Option<&'static str> {
         Some("Needs a name")
     } else if name.chars().count() > 40 || name.contains(':') || name.contains('\n') {
         Some("At most 40 letters, no colon")
-    } else if APP.iter().any(|(app, ..)| words == [*app]) || words.iter().all(|w| agent_word(w).is_some()) {
+    } else if APP.iter().any(|(app, _)| words == [*app]) || words.iter().all(|w| agent_word(w).is_some()) {
         Some("AIDE uses that word itself")
     } else if send.trim().is_empty() {
         Some("Needs a text to send")
@@ -119,25 +106,21 @@ pub fn find(text: &str) -> Option<Command> {
     if words.is_empty() {
         return None;
     }
-    let all = now();
-    // The user's names go before our other ways to write one.
-    all.iter().find(|c| plain(&c.name) == words).or_else(|| all.iter().find(|c| c.is(&words))).cloned()
-}
-
-pub fn vocabulary() -> Vec<String> {
-    let all = now();
-    let names = all.iter().flat_map(|c| c.also.iter().chain([&c.name])).flat_map(|name| name.split_whitespace());
-    let words = names.chain(APP.iter().map(|app| app.0)).chain(["everyone", "please", "your"]);
-    let mut words: Vec<String> = words.map(str::to_lowercase).chain((0..4).map(|i| agent::name(i).to_lowercase())).collect();
-    words.sort_unstable();
-    words.dedup();
-    words
+    now().iter().find(|c| plain(&c.name) == words).cloned()
 }
 
 /// The agent with this name or number, or else the one whose colour this is.
 pub fn agent_word(word: &str) -> Option<usize> {
     let number = word.parse::<usize>().ok().filter(|n| (1..=4).contains(n)).map(|n| n - 1);
     number.or_else(|| agent::named(word)).or_else(|| colored(word, &style::now().agents))
+}
+
+/// The word that means agent `i`'s colour, if one does.
+pub fn color_word(i: usize) -> Option<&'static str> {
+    const WORDS: [&str; 13] =
+        ["blue", "pink", "orange", "purple", "green", "red", "yellow", "cyan", "teal", "magenta", "lime", "gold", "white"];
+    let agents = style::now().agents;
+    WORDS.into_iter().find(|word| colored(word, &agents) == Some(i))
 }
 
 pub fn colored(word: &str, agents: &[Rgb8; 4]) -> Option<usize> {
@@ -186,11 +169,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn our_commands_are_known_by_every_way_to_write_them() {
+    fn our_commands_are_known_by_name() {
         for command in ours() {
-            for text in command.also.iter().chain([&command.name]) {
-                assert_eq!(find(text), Some(command.clone()), "{text}");
-            }
+            assert_eq!(find(&command.name), Some(command.clone()));
         }
         assert_eq!(find("Run the tests, please!").unwrap().send, "Run all tests.");
         assert!(find("clear the cache").is_none() && find("all").is_none() && find("add tests").is_none());

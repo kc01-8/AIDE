@@ -47,7 +47,7 @@
 ### bench.sh — `./bench.sh [agent|tui|flood|typing] [plain|images]`: four terminals on a private Xvfb display
 
 ### check.py — `agents|use|commands|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
-- Its own project, settings and sessions, removed afterwards, and a stand-in for Ollama. Screenshots in `target/check-*.png`. `clear` needs KDE.
+- Its own project, settings and sessions, removed afterwards, and a stand-in for the `claude` of the master prompt (`means(line, orders)`, `asked(kind)`). Screenshots in `target/check-*.png`. `clear` needs KDE.
 
 ### settings.example.toml — written to `~/.config/aide/settings.toml` on the first start. `#: ` marks lines a test uncomments
 
@@ -59,7 +59,7 @@
   `app_key(spot, key, mods)` — keys the app takes. `later(wait, message)`. `lamp`, `gauge` — small widgets.
 - `Loaded { settings, looks, specs, wrong }`: `::from(file)`, `::stamp(file)`; `.wear(loaded)` takes it over. `.change(changes)` sends
   changes to the watcher thread, which writes them. `new_key`, `open_file(path)`, `theme()`.
-- `.type_in(line)`, `.submit()`, `.order() -> (Order, exact command to show first)`, `.unread()`, `.ask()`, `.job(job)`, `.suggestion()`, `Hint` — the prompt.
+- `.type_in(line)`, `.submit()`, `.order()` (None if Claude has to say), `.asks()`, `.seen(i)`, `.heard(news)`, `.next_check()`, `.suggestion()`, `Hint` — the prompt.
 - `wayland()`, `away(work, done)` — runs slow work off the drawing thread.
 - `.count()`, `.nine()`, `.usual(n)`, `.choose(i)`, `.remember()` — the graphs. `usage_line`, `panel`, `gauge` — the widgets around the agents.
 
@@ -116,25 +116,27 @@
 
 ### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `Step { time, words, task }`
 
-### commands.toml — the commands for agents: `name`, `send` (the exact text), `also` (other ways to write it) and `hint` (only for the local model)
+### commands.toml — the commands for agents: `name` and `send` (the exact text)
 
-### src/commands.rs — the dictionary: `now()`, `set(&own)`, `find(text) -> Option<Command>`, `is_ours(name)`, `same(a, b)`, `bad(name, send)`, `vocabulary()`, `Command { name, send, own }` (`.hint()`), `APP` (what AIDE does itself)
-- `Command::is_slash()`. `agent_word(word)`, `colored(word, agents)` — names, numbers and colours.
+### src/commands.rs — the commands: `now()`, `set(&own)`, `find(text) -> Option<Command>`, `is_ours(name)`, `same(a, b)`, `bad(name, send)`, `Command { name, send, own }`, `APP` (what AIDE does itself)
+- `Command::is_slash()`. `agent_word(word)`, `colored(word, agents)`, `color_word(i)` — names, numbers and colours.
 
-### src/reader.rs — the local model, through Ollama: `start(tell) -> Sender<Job>`, `download(model, far)` (slow), `worth(line)`
-- `Job { Look(model), Ask(model, line), Warm(model) }`, `News { Health(Health), Heard(line, Result<Option<name>>) }`.
-- `Health { Unknown, NoOllama, Old(version), Missing, Downloading(percent), Ready, Slow }`, `OLDEST`.
+### src/master.rs — the master prompt's own Claude: `start(tell) -> Sender<Job>`, `installed()`, `short(text, most)`, `OFF`
+- `Job { Warm(About), Ask(About, seen, line) }`, `News = (line, Result<Vec<Said>>)`, `Said { Do(Order), Say(text) }`.
+- `About { project, model }`, `Seen { open, in_use, state, work, task, context }` — what goes along with a line.
 
-### model-lines.txt — lines to test a model on, with what each one means. Its first lines say how
+### master.md — its quickstart: what it is, the project, the agents, what it can do. `{words}` are filled in by `master.rs`
 
-### src/order.rs — the master prompt: `read(line, &To) -> Option<Order>`, `exact(line, &To)` (no guessing), `misspelled(line, &To)`, `meant(line, name, &To)` (what the model found)
-- `To { free, here }`. `Order::verb()` and `Order::who()` — shown on the right, `Order::check(loose)` — the exact command to show first.
+### master-lines.txt — lines to try it on, with what each one should do. Its first lines say how
+
+### src/order.rs — the master prompt: `read(line, &To) -> Option<Order>`, `exact(line, &To)` (nothing for Claude to decide)
+- `To { free, here }`. `Order::verb()` and `Order::who()` — shown on the right, `Order::check()` — the exact command to show first when Claude chose it.
 - `Order { Tell(who, message), Run(who, Command), Which(what), Stop(who), Open(who), Full(i), Changes(i), Accept(i), Discard(i), Graphs, Settings, Roadmap, Keys }`.
 
 ### src/project.rs — the Git project and each agent's copy
 - `Project::find(folder)`, `.running() -> Result<Vec<usize>>`, `.open(i, program) -> Result<command>` (slow).
 - `.remember(open)`, `.remembered()` — which agents were open.
-- `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.root()`.
+- `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
 - Slow, run git: `.work(i)`, `.changes(i) -> Result<command>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`.
 - `AGENTS`, `branch(i)`. `hash` names folders on disk and must never change.
 

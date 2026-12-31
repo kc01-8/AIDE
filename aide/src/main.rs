@@ -12,11 +12,11 @@ mod hotkeys;
 mod icon;
 mod keys;
 mod look;
+mod master;
 mod order;
 mod places;
 mod press;
 mod project;
-mod reader;
 mod screen;
 mod settings_page;
 mod steps;
@@ -40,7 +40,7 @@ use graphs::Picker;
 use keys::{Act, Combo};
 use look::{Area, Backdrop, Change, Settings};
 use order::{Order, To};
-use reader::{Health, Job, News};
+use master::{About, Job, News, Said, Seen};
 use places::{Extras, Page, Places};
 use project::Project;
 use screen::Spot;
@@ -49,7 +49,7 @@ use steps::{Follower, Step};
 use style::Look;
 use ui::Kind;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -88,10 +88,12 @@ Alt+Down            go to the timeline. Again: full screen, and back. Arrows mov
 Escape              from the prompt, timeline or graphs back to the agent
 
 In the prompt, \"Bravo: use CSV instead\" or \"tell bravo to use CSV\" goes to Bravo, and \"all: ...\" to
-everyone. Without a name it goes to a free agent, and Tab picks another one. Also known:
-stop, open, full, changes, accept, discard, clear, compact, run all tests, build, commit, review,
+everyone, just as you wrote it. Tab picks an agent without a name. These commands also run at once: stop, open, full, changes, accept, discard, clear, compact, run all tests, build, commit, review,
 status, continue, graphs, settings, roadmap, keys. Add a name or \"all\", such as \"compact all\". The
-settings have the whole list, commands of your own, and other keys for everything.";
+settings have the whole list, commands of your own, and other keys for everything.
+
+Everything else is read by Claude, which decides who gets what. That counts toward your Claude plan. The
+settings can change its model or turn it off. Then such lines go to a free agent.";
 
 const STRIP: f32 = 30.0;
 const PROMPT: &str = "prompt";
@@ -171,15 +173,12 @@ struct App {
     aim: Option<usize>,
     /// The user picked them, so commands go there too.
     chosen: bool,
-    /// Counts changes to the prompt, to ask the model only once someone stops typing.
-    typed: u32,
-    reader: Option<std::sync::mpsc::Sender<Job>>,
-    health: Health,
-    asked: Option<String>,
-    /// The last line it read, and the command that means.
-    heard: Option<(String, Option<String>)>,
-    /// Enter was pressed, and only its answer is missing.
-    hurry: bool,
+    /// None if Claude Code is not installed.
+    master: Option<std::sync::mpsc::Sender<Job>>,
+    /// Lines it has not answered yet.
+    asked: Vec<String>,
+    /// Exact commands that wait for an Enter, and the lines they come from.
+    checks: VecDeque<(String, String)>,
     sent: String,
     /// The exact command that was written out, and what was typed before that.
     replaced: Option<(String, String)>,
@@ -229,14 +228,7 @@ enum Message {
     Spot(Spot),
     Prompt(String),
     Submit,
-    /// The user stopped typing, if this is still the last change.
-    Paused(u32),
-    /// The model took too long for this line.
-    GiveUp(String),
-    Reader(News),
-    Download,
-    Downloaded(Result<(), String>),
-    GetOllama,
+    Master(News),
     Give(Order),
     Full(usize),
     SendBack(usize),
@@ -447,12 +439,9 @@ fn main() -> iced::Result {
         steps: Default::default(),
         aim: None,
         chosen: false,
-        typed: 0,
-        reader: None,
-        health: Health::default(),
-        asked: None,
-        heard: None,
-        hurry: false,
+        master: None,
+        asked: Vec::new(),
+        checks: VecDeque::new(),
         sent: String::new(),
         replaced: None,
         passed: HashSet::new(),
@@ -644,10 +633,7 @@ impl App {
                 (extras, picks)
             };
             let (tx, rx) = iced::futures::channel::mpsc::unbounded();
-            self.reader = Some(reader::start(move |news| {
-                let _ = tx.unbounded_send(Message::Reader(news));
-            }));
-            self.job(Job::Look);
+            self.master = master::installed().then(|| master::start(move |news| drop(tx.unbounded_send(Message::Master(news)))));
             tasks.push(Task::run(rx, |m| m));
             tasks.push(away(remembered, |(extras, picks)| Message::Remembered(extras, picks)));
         }
@@ -840,58 +826,7 @@ impl App {
                 return self.type_in(line);
             }
             Message::Submit => return self.submit(),
-            Message::Paused(typed) if typed == self.typed => self.ask(),
-            Message::Paused(_) => {}
-            Message::GiveUp(line) => {
-                if self.hurry && self.prompt.trim() == line {
-                    self.heard = Some((line, None));
-                    return self.submit();
-                }
-            }
-            Message::Reader(News::Health(health)) => {
-                if health == Health::Slow && self.hurry {
-                    self.health = health;
-                    return self.submit();
-                }
-                let new = health == Health::Ready && self.health != health;
-                self.health = health;
-                if new && self.spot == Spot::Prompt {
-                    self.job(Job::Warm);
-                }
-            }
-            Message::Reader(News::Heard(line, answer)) => {
-                self.asked.take_if(|asked| *asked == line);
-                if answer.is_err() && self.health == Health::Ready {
-                    // It may have been closed or updated.
-                    self.job(Job::Look);
-                }
-                if self.prompt.trim() == line {
-                    self.heard = Some((line, answer.unwrap_or_default()));
-                    if self.hurry {
-                        return self.submit();
-                    }
-                }
-            }
-            Message::Download => {
-                self.health = Health::Downloading(0);
-                let model = self.settings.model.clone();
-                let (tx, rx) = iced::futures::channel::mpsc::unbounded();
-                std::thread::spawn(move || {
-                    let far = |percent| {
-                        let _ = tx.unbounded_send(Message::Reader(News::Health(Health::Downloading(percent))));
-                    };
-                    let done = reader::download(&model, far);
-                    let _ = tx.unbounded_send(Message::Downloaded(done));
-                });
-                return Task::run(rx, |m| m);
-            }
-            Message::Downloaded(result) => {
-                self.notice = result.err();
-                self.job(Job::Look);
-            }
-            Message::GetOllama => {
-                return away(|| open_file(Path::new("https://ollama.com/download")), |r| Message::Said(r.err().unwrap_or_default()));
-            }
+            Message::Master(news) => return self.heard(news),
             Message::Give(order) => return self.give(order),
             Message::Full(i) => {
                 self.full = !(self.full && self.focus == i);
@@ -1136,15 +1071,17 @@ impl App {
             (Spot::Prompt, TAB) => match self.suggestion() {
                 Some((_, words)) if self.prompt.is_empty() => self.put(words),
                 _ => {
-                    (self.aim, self.chosen) = (Some(self.next_aim()), true);
+                    // Nobody is shown before the first Tab, so that one shows the likeliest.
+                    let next = if self.chosen || !self.asks() { self.next_aim() } else { self.guess() };
+                    (self.aim, self.chosen) = (Some(next), true);
                     Task::none()
                 }
             },
             (Spot::Prompt, UP) if self.replaced.as_ref().is_some_and(|(exact, _)| *exact == self.prompt) => {
                 let (_, typed) = self.replaced.take().unwrap_or_default();
                 let back = self.put(typed);
-                // It is not that command, so it is a message.
-                self.heard = Some((self.prompt.trim().to_owned(), None));
+                // It did not mean that, so it is a message.
+                self.chosen = true;
                 back
             }
             (Spot::Prompt, UP) if self.prompt.is_empty() => self.put(self.sent.clone()),
@@ -1211,7 +1148,6 @@ impl App {
     fn wear(&mut self, loaded: Loaded) -> Task<Message> {
         let mut wrong = loaded.wrong;
         let blur = self.settings.blur;
-        let model = self.settings.model.clone();
         match loaded.settings {
             Ok(new) => self.settings = new,
             Err(why) => wrong.insert(0, why),
@@ -1231,12 +1167,6 @@ impl App {
         self.theme = theme();
         agent::rename(self.settings.names.all());
         commands::set(&self.settings.commands);
-        // The same line may mean something else now.
-        self.heard = None;
-        if self.settings.model != model {
-            self.health = Health::Unknown;
-            self.job(Job::Look);
-        }
         match keys::Keys::new(&self.settings.keys) {
             Ok(keys) => keys::set(keys),
             Err(why) => wrong.push(why),
@@ -1355,87 +1285,129 @@ impl App {
 
     fn type_in(&mut self, line: String) -> Task<Message> {
         self.prompt = line;
-        self.hurry = false;
-        self.typed = self.typed.wrapping_add(1);
+        self.notice = None;
         if self.prompt.trim().is_empty() {
             (self.aim, self.chosen) = (None, false);
             return Task::none();
         }
         // Chosen once, so that it cannot change just before Enter.
         self.aim = self.aim.or_else(|| Some(self.guess()));
-        match self.unread() {
-            true => later(Duration::from_millis(250), Message::Paused(self.typed)),
-            false => Task::none(),
-        }
+        Task::none()
     }
 
-    /// Whether only the local model can tell if the line means a command, and it has not said so yet.
-    fn unread(&self) -> bool {
-        let line = self.prompt.trim();
-        self.health == Health::Ready
-            && reader::worth(line)
-            && self.heard.as_ref().is_none_or(|(heard, _)| heard != line)
-            && order::exact(line, &self.aimed()).is_none()
-            && order::misspelled(line, &self.aimed()).is_none()
+    /// Whether Claude reads what is not exact, rather than a free agent or the one that was picked.
+    fn asks(&self) -> bool {
+        self.master.is_some() && self.settings.master != master::OFF && !self.chosen
     }
 
-    fn job(&self, job: impl FnOnce(String) -> Job) {
-        if let Some(reader) = self.reader.as_ref().filter(|_| self.settings.model != look::NO_MODEL) {
-            let _ = reader.send(job(self.settings.model.clone()));
-        }
+    fn known(&self) -> Option<About> {
+        Some(About { project: self.project.clone()?, model: self.settings.master.clone() })
     }
 
-    fn ask(&mut self) {
-        let line = self.prompt.trim().to_owned();
-        if self.unread() && self.asked.as_ref() != Some(&line) {
-            self.asked = Some(line.clone());
-            self.job(|model| Job::Ask(model, line));
-        }
-    }
-
-    /// What Enter does now, and the exact command to write out before that, if it needs a look first.
-    fn order(&self) -> Option<(Order, Option<String>)> {
-        let to = self.aimed();
-        let line = self.prompt.trim();
-        if let Some(order) = order::exact(line, &to) {
-            return Some((order, None));
-        }
-        let heard = self.heard.as_ref().filter(|(heard, _)| heard == line);
-        // Heard as nothing, also when the user took their own words back.
-        if !heard.is_some_and(|(_, name)| name.is_none())
-            && let Some(order) = order::misspelled(line, &to)
-        {
-            let check = order.check(false);
-            return Some((order, check));
-        }
-        let meant = heard.and_then(|(_, name)| order::meant(line, name.as_deref()?, &to));
-        match meant {
-            Some(order) => {
-                let check = order.check(true);
-                Some((order, check))
-            }
-            None => Some((order::read(line, &to)?, None)),
-        }
+    /// What Enter does now, unless that is for Claude to say.
+    fn order(&self) -> Option<Order> {
+        let (line, to) = (self.prompt.trim(), self.aimed());
+        order::read(line, &to).filter(|_| !self.asks() || order::exact(line, &to).is_some())
     }
 
     fn submit(&mut self) -> Task<Message> {
-        if self.unread() {
-            self.hurry = true;
-            self.ask();
-            return later(Duration::from_millis(1500), Message::GiveUp(self.prompt.trim().to_owned()));
-        }
-        let Some((order, check)) = self.order() else { return Task::none() };
-        // The next Enter does it, and Up brings back what was typed.
-        if let Some(exact) = check {
-            self.replaced = Some((exact.clone(), std::mem::take(&mut self.prompt)));
-            return self.put(exact);
+        let line = self.prompt.trim().to_owned();
+        let order = self.order();
+        if order.is_none() && order::read(&line, &self.aimed()).is_none() {
+            return Task::none();
         }
         if let Some((hint, _)) = self.suggestion() {
             self.passed.insert(hint);
         }
         self.sent = std::mem::take(&mut self.prompt);
-        (self.aim, self.chosen, self.hurry) = (None, false, false);
-        self.give(order)
+        (self.aim, self.chosen, self.replaced) = (None, false, None);
+        let done = match order {
+            Some(order) => self.give(order),
+            None => {
+                self.notice = None;
+                if let (Some(master), Some(about)) = (&self.master, self.known()) {
+                    let _ = master.send(Job::Ask(about, Box::new(std::array::from_fn(|i| self.seen(i))), line.clone()));
+                    self.asked.push(line);
+                }
+                Task::none()
+            }
+        };
+        Task::batch([done, self.next_check()])
+    }
+
+    fn seen(&self, i: usize) -> Seen {
+        Seen {
+            open: self.is_open(i),
+            in_use: self.focus == i,
+            state: self.states[i],
+            work: self.work[i],
+            task: self.steps[i].iter().rev().find(|s| s.task).map(|s| s.words.clone()),
+            context: self.usage.sessions[i].context,
+        }
+    }
+
+    /// Does what Claude made of a line.
+    fn heard(&mut self, (line, said): News) -> Task<Message> {
+        if let Some(at) = self.asked.iter().position(|l| *l == line) {
+            self.asked.remove(at);
+        }
+        let mut tasks = Vec::new();
+        let mut notices = Vec::new();
+        match said {
+            Ok(said) => {
+                for said in said {
+                    let order = match said {
+                        Said::Say(words) => {
+                            notices.push(words);
+                            continue;
+                        }
+                        Said::Do(order) => order,
+                    };
+                    if let Some(exact) = order.check() {
+                        self.checks.push_back((exact, line.clone()));
+                        continue;
+                    }
+                    // It asks for a page to be there, not to be gone.
+                    let shown = match order {
+                        Order::Graphs => self.extras.page == Some(Page::Graphs),
+                        Order::Settings => self.extras.page == Some(Page::Settings),
+                        Order::Roadmap => self.extras.panel,
+                        Order::Keys => self.keys,
+                        _ => false,
+                    };
+                    if shown {
+                        continue;
+                    }
+                    let names = order.who().iter().map(|&i| agent::name(i)).collect::<Vec<_>>().join(", ");
+                    let sent = match &order {
+                        Order::Tell(_, words) => Some(format!("{names}: {}", master::short(words, 90))),
+                        Order::Run(_, command) => Some(format!("{names}: {}", master::short(&command.send, 90))),
+                        _ => None,
+                    };
+                    tasks.push(self.give(order));
+                    notices.extend(self.notice.take().or(sent));
+                }
+                tasks.push(self.next_check());
+            }
+            Err(why) => {
+                // Up brings it back, if something else is there by now.
+                if self.prompt.is_empty() { tasks.push(self.put(line)) } else { self.sent = line }
+                notices.push(why);
+            }
+        }
+        self.notice = Some(notices.join("   ")).filter(|n| !n.is_empty());
+        tasks.push(self.paint());
+        Task::batch(tasks)
+    }
+
+    /// Writes out the next exact command that waits for an Enter. Up brings back what was typed.
+    fn next_check(&mut self) -> Task<Message> {
+        if !self.prompt.is_empty() {
+            return Task::none();
+        }
+        let Some((exact, typed)) = self.checks.pop_front() else { return Task::none() };
+        self.replaced = Some((exact.clone(), typed));
+        self.put(exact)
     }
 
     /// A command that fits what is going on. The same one does not come back once the user did
@@ -1489,8 +1461,10 @@ impl App {
         if spot != Spot::Capture {
             self.draft.capture = None;
         }
-        if spot == Spot::Prompt && self.spot != spot && self.health == Health::Ready {
-            self.job(Job::Warm);
+        if spot == Spot::Prompt && self.spot != spot && self.asks()
+            && let (Some(master), Some(about)) = (&self.master, self.known())
+        {
+            let _ = master.send(Job::Warm(about));
         }
         // A click on the page means whichever is open.
         let spot = match self.extras.page {
@@ -1656,6 +1630,7 @@ impl App {
                 self.remember();
                 return self.paint();
             }
+            Order::Open(who) if matches!(who[..], [i] if self.is_open(i)) => return self.update(Message::Focus(who[0])),
             Order::Open(who) => {
                 self.full = false;
                 let back = if self.extras.page.is_some() || self.extras.timeline { self.go(Spot::Agent) } else { Task::none() };
@@ -2027,7 +2002,7 @@ impl App {
             });
         let mut line = row![text(">").size(16).color(style::accent()), input].spacing(10).align_y(MIDDLE);
         let waiting = (0..4).find(|&i| self.is_open(i) && self.states[i] == State::Waiting);
-        if let Some((order, _)) = self.order() {
+        if let Some(order) = self.order() {
             let mut what: String = order.verb().chars().take(60).collect();
             if what.len() < order.verb().len() {
                 what.push('…');
@@ -2041,6 +2016,9 @@ impl App {
                     }
                 }
             }
+        } else if let Some(asked) = self.asked.last() {
+            let words = format!("{} …", master::short(asked, 60));
+            line = line.push(text(words).size(12).color(style::quiet()).wrapping(text::Wrapping::None));
         } else if let Some(notice) = &self.notice {
             line = line.push(text(notice.as_str()).size(12).color(style::ink()).wrapping(text::Wrapping::None));
         } else if let Some(i) = waiting {

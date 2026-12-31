@@ -108,6 +108,11 @@ impl Project {
         Ok(copies.join(&self.id).join(AGENTS[i].to_lowercase()))
     }
 
+    /// Where the master prompt's Claude runs.
+    pub fn master(&self) -> Result<PathBuf, String> {
+        Ok(data()?.join("master").join(&self.id))
+    }
+
     pub fn root(&self) -> &Path {
         &self.root
     }

@@ -20,14 +20,13 @@ starting, claim what you take, and don't duplicate.
 | Four agents in Git worktrees | 🚧 to check | kc / main | Use on real work |
 | Alt+Plus and Alt+Minus add and remove agents | 🚧 to check | kc / main |  |
 | Accept, Send back, Discard | 🚧 to check | kc / main | Missing: test results beside the buttons |
-| Master prompt | 🚧 to check | kc / main | Picks a free agent; Tab changes it |
-| Command dictionary | 🚧 to decide | kc / main | Comparing the local model with a light Claude model that sees what the agents are doing |
+| Master prompt run by Claude | 🚧 to check | kc / main | Sonnet hands out what is not an exact command. Use on real work |
 | Full-screen timeline on Alt+Down, with more room per agent | 🚧 to check | kc / main | Alt+Down twice |
 | Timeline | 🚧 to check | kc / main | Missing: running tests, queued work, opening a past point |
 | Graphs page and `graphs.toml` | 🚧 to check | kc / main |  |
 | Roadmap panel | 🚧 to check | kc / main |  |
 | Usage line | 🚧 to check | kc / main |  |
-| Settings page | 🚧 to check | kc / main | Needs a test with real Ollama: model download |
+| Settings page | 🚧 to check | kc / main |  |
 | Styles | 🚧 to check | kc / main |  |
 | Backgrounds and transparency | 🚧 to check | kc / main | `blur` untested |
 | Window frame, top bar, keys overlay | 🚧 to check | kc / main |  |
@@ -39,7 +38,9 @@ starting, claim what you take, and don't duplicate.
 | Glow and motion | 🔲 | — | The rest of the Septabee look |
 | More of Claude Customizer's widgets | 🔲 | — | Scenes, companion, notifications, hover help, disk graphs |
 | Laptop to PC over SSH | 🧊 | — | Not tested with `shpool` |
-| Voice, other agents, drawing on plans, sound | 🧊 | — | Voice test: 62 of 70 commands correct |
+| Pick the program for roles 1 to 5 | 🧊 | — | Agents 1 to 4 and the master prompt. After AIDE is complete with Claude. Gemini, Codex, Grok Build and open agents, each as stripped down as the Claude one |
+| A basic harness of our own | 🧊 | — | For open agents that have none |
+| Voice, drawing on plans, sound | 🧊 | — | Voice test: 62 of 70 commands correct |
 
 ## Decisions
 | Item | Status | Owner | Notes |

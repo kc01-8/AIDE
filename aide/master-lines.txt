@@ -1,0 +1,78 @@
+# Lines to try the master prompt on, and what each one should do. Alpha is free and in use, Bravo writes the
+# CSV import parser, Charlie waits for an answer about a database migration, Delta finished the login page.
+#     cargo test --release real_master -- --ignored --nocapture
+clear alpha|forget this whole conversation
+clear all|everyone gets a new chat
+clear all|lceared all
+compact alpha|summarise the chat so there is space again
+compact charlie or open charlie|free up some context on charlie
+compact all|compcat all
+review alpha or review delta or send alpha or send delta|is what you wrote any good, look again
+review alpha or review delta or send delta or send alpha|proofread your changes
+send alpha|does it all still pass
+send alpha|kick off the test suite
+send alpha|run teh tests
+send alpha|does the project compile
+send alpha|do a full build
+send alpha or send delta|commit what you did
+send alpha or send delta|store your work in a commit
+send all|commti all
+say|what is bravo up to
+say|how is it going
+say|progress on delta
+send alpha or open charlie or say|you can go on now
+send alpha or open charlie or say|proceed
+stop all|quit working, everybody
+stop all|halt
+changes delta|what is different in delta's copy
+accept bravo or say|I like what bravo did, use it
+discard charlie or say|bin charlie's changes
+graphs|statistics please
+settings|show the preferences
+keys|what are the hotkeys
+send alpha|make the tests pass again
+send alpha|the docs are out of date, update them
+send alpha|build a page that lists all orders
+send alpha or send bravo|run the import script again
+send alpha or send all or send alpha bravo delta|commit messages need a ticket number
+send alpha|tests for the date picker are missing
+send alpha|clear button does nothing on mobile
+send alpha or send delta or review delta|check the login form for mistakes
+send alpha|the status bar flickers
+send alpha|update the docs of the payment module
+send alpha|continue where the csv export stopped
+send alpha|compact the database once a week
+send alpha|stop sending two emails
+send alpha|move the graphs to the left
+send alpha|settings should be saved per user
+send alpha|review how we handle time zones
+send alpha|fix the test for negative prices
+send alpha|why are the docs so slow to load
+send alpha|build it with clang instead
+send alpha|discard old sessions after a day
+send alpha|accept only numbers in the age field
+send alpha|open a socket on port 8080
+send alpha|do the same for the footer
+send alpha|use tabs, not spaces
+send alpha|rename the main window
+send alpha|show progress while uploading
+send alpha or send delta or say|undo the last thing you did
+send alpha|write a short summary of the project in the readme
+send alpha|have whoever's free fix the login test
+send bravo|tell the one working on the parser to use tabs too
+send bravo + send charlie or send bravo + open charlie or say|split the todo list between bravo and charlie
+send bravo + open charlie or send bravo + send charlie or send bravo charlie|bravo and charlie both edit config.rs, tell them to watch out for each other
+open charlie|the one waiting for me can go ahead
+send alpha bravo delta or send alpha delta or send alpha bravo delta + open charlie|everyone except charlie commit
+stop bravo|stop whoever is touching the parser
+discard delta|throw away what delta did
+accept delta|take the login page
+send delta|have delta look over what bravo wrote
+send alpha|alpha write the tests for what delta made
+send bravo|the parser should also accept semicolons
+clear delta or clear alpha delta|clear the ones that are finished
+say|get rid of all of it
+say|who is free
+say|is anything running right now
+open charlie or say|what does charlie want from me
+send alpha or send alpha bravo or say|when bravo is done have alpha document it

@@ -61,7 +61,7 @@ On the right is the agent that gets the line, and the command if it is one. Ente
 | `Bravo: use CSV instead` | Send that to Bravo. `alpha, delta: ...` and `all: ...` work too, and so do numbers |
 | `tell bravo to use CSV`, `bravo, use CSV` | The same |
 | `the blue one: ...`, `tell purple to ...` | The agent with that color, as long as only one has it |
-| Anything else without a name | Send it to a free agent, rather one that has not begun anything. Tab picks another, or all |
+| Anything else | Claude decides who gets what. Tab picks an agent yourself, or all |
 | `stop everything`, `stop bravo` | Stop them. Their work is kept |
 | `open delta`, `full alpha` | Open an agent, show it full screen |
 | `graphs`, `settings`, `roadmap`, `keys` | Open or close them |
@@ -86,14 +86,22 @@ choose: `compact all`, `run all tests on bravo`.
 Change what they send, or add your own, in Settings, Commands. Texts that start with `/` are Claude Code's own commands and skip
 agents that are still working. Up brings back the last line you sent.
 
-**Typos.** `comapct bravo` and `stauts` work like the right spelling. For clear, accept and discard, the first Enter only corrects the
-line, and the second does it.
+**Everything else is read by Claude.** It knows the agents, what each one is doing, your project and your commands, so you can write
+as you would to a person:
 
-**Other wordings.** A local model finds the command you meant. For `wipe everyone's memory`, Enter writes `clear all` in the prompt, and
-Enter again sends it. Up brings your own words back, and Enter then sends those as a message. The model only chooses from the list. A
-line that says more than a command, such as `run only the parser tests`, should stay a message, but it is not always right about that.
-It runs on your computer and needs [Ollama](https://ollama.com/download) 0.40.9 or newer, a graphics card, and a download of 3.2 GB:
-Settings, Commands.
+- `have whoever's free fix the login test`
+- `split the todo list between bravo and charlie`
+- `wipe everyone's memory` or `lceared all`
+- `who is free`
+
+It takes about a second, and you can go on typing. The right side of the prompt then says who got what. Clear and accept are written
+out first, and Enter does them. Up brings your own words back instead. If Claude cannot be reached, your line comes back with the
+reason, and Tab and Enter send it to an agent directly.
+
+This Claude has no tools: it cannot read your files or run anything, only hand out work. It counts toward your Claude plan. Exact
+commands and lines that begin with a name never go through it. Settings, Commands has the choice between Sonnet and Haiku, which is faster but
+makes more mistakes, and Off, which sends such lines to a free agent as they are. What it is told about your project is in
+`~/.local/share/aide/master/`.
 
 **Suggestions.** The empty prompt sometimes shows a command in gray: compacting when a conversation is getting full, or running the
 tests and looking at the changes when an agent has finished. Tab takes it. They can be turned off in Settings.
@@ -150,7 +158,7 @@ The Settings button is at the top right. Everything shows at once and is written
 |---|---|
 | Style | 28 looks for the whole app, its terminals and its graphs. **Make your own** copies the current one to a file and opens it |
 | Agents | Names and colors. **Style's color** goes back to the one from the style |
-| Commands | Each command and what it sends, commands of your own, the local model, suggestions |
+| Commands | Each command and what it sends, commands of your own, the model that reads the master prompt, suggestions |
 | Keys | Four sets of keys, and a key of your choice for anything. Click one, then press the new one. Escape keeps the old one |
 | Terminals | Text size and font |
 | Window | System title bar and borders, opacity, and blur. The last two need Wayland |

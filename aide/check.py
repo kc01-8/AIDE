@@ -6,7 +6,7 @@ AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
 """
-import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
+import json, os, shutil, subprocess, sys, tempfile, time
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, "../tools")
@@ -33,52 +33,45 @@ env["PS1"] = "$ "
 env["GIT_CONFIG_GLOBAL"] = f"{home}/gitconfig"
 with open(env["GIT_CONFIG_GLOBAL"], "w") as f:
     f.write("[user]\nname = check\nemail = check@localhost\n")
-# A stand-in for Ollama, so that nothing depends on a model and the user's own is left alone.
-MEANS = {"wipe the memory of everyone": "clear", "show me the charts": "graphs", "make it shorter": "note it", "touch mine.txt": "note it"}
-model = {"here": True, "asked": [], "wait": 0}
+# A stand-in for Claude in the master prompt, so that nothing is asked for real. `answers` says what it replies.
+answers = {}
+os.mkdir(f"{home}/bin")
+with open(f"{home}/bin/claude", "w") as f:
+    f.write(f"""#!{sys.executable}
+import json, sys, time
+def log(kind, what):
+    with open("{home}/asked.jsonl", "a") as f:
+        f.write(json.dumps([kind, what]) + chr(10))
+log("start", sys.argv[1:])
+for line in sys.stdin:
+    typed = json.loads(line)["message"]["content"].rsplit("The person typed: ", 1)[1]
+    log("line", typed)
+    with open("{home}/answers.json") as f:
+        wait, orders = json.load(f).get(typed, [0, [dict(do="say", text="No answer for: " + typed)]])
+    time.sleep(wait)
+    if orders is None:
+        sys.exit("Not logged in")
+    text = chr(10).join(json.dumps(o) for o in orders)
+    print(json.dumps(dict(type="result", is_error=False, result=text)), flush=True)
+""")
+os.chmod(f"{home}/bin/claude", 0o755)
+if WHAT != "clear":
+    env["PATH"] = f"{home}/bin:{env['PATH']}"
 
 
-class Ollama(http.server.BaseHTTPRequestHandler):
-    def reply(self, status, answer):
-        self.send_response(status)
-        self.end_headers()
-        self.wfile.write((json.dumps(answer) + "\n").encode())
-
-    def do_GET(self):
-        self.reply(200, {"version": "0.40.9"})
-
-    def do_POST(self):
-        ask = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        if self.path == "/api/show":
-            return self.reply(200 if model["here"] else 404, {})
-        if self.path == "/api/pull":
-            self.send_response(200)
-            self.end_headers()
-            for part in (2, 5, 9):
-                self.wfile.write((json.dumps({"status": "pulling", "completed": part * 10**8, "total": 10**9}) + "\n").encode())
-                self.wfile.flush()
-                time.sleep(0.5)
-            model["here"] = True
-            return self.wfile.write(b'{"status": "success"}\n')
-        model["asked"].append(ask["state"])
-        time.sleep(model["wait"])
-        answers = {}
-        for name, question in ask["questions"].items():
-            if question["type"] == "noul":
-                answers[name] = {"noul": 0.1}
-            else:
-                means = MEANS.get(ask["state"], "task")
-                means = means if means in question["criteria"] else "task"
-                answers[name] = {"choice": means, "probabilities": {means: 0.9}}
-        self.reply(200, {"answers": answers})
-
-    def log_message(self, *_):
-        pass
+def asked(kind):
+    if not os.path.exists(f"{home}/asked.jsonl"):
+        return []
+    with open(f"{home}/asked.jsonl") as f:
+        return [what for k, what in map(json.loads, f) if k == kind]
 
 
-ollama = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ollama)
-threading.Thread(target=ollama.serve_forever, daemon=True).start()
-env["OLLAMA_HOST"] = f"127.0.0.1:{ollama.server_port}"
+def means(line, *orders, wait=0):
+    answers[line] = [wait, None if orders == (None,) else orders]
+    with open(f"{home}/answers.json", "w") as f:
+        json.dump(answers, f)
+
+
 repo = f"{home}/shop"
 
 
@@ -187,6 +180,9 @@ try:
 
         for n in range(6):
             git("commit", "-q", "--allow-empty", "-m", f"Step {n + 1} of the shop")
+        os.makedirs(f"{home}/config/aide")
+        with open(f"{home}/config/aide/settings.toml", "w") as f:
+            f.write('master = "off"\n')
         app = start()
         time.sleep(3)
         shot("use-start")  # Four agents, all ready to use.
@@ -327,51 +323,74 @@ try:
         key("Return")
         time.sleep(1)
         expect("so do names", has("delta", "noted.txt"))
-        expect("the model is not asked about known commands", set(model["asked"]) <= {"hello", "good morning"})
-        write("wipe the memory of everyone")
-        time.sleep(0.9)
-        shot("commands-meant")  # clear: all agents
-        key("Return")
-        time.sleep(0.6)
+        expect("Claude is not asked about commands", asked("line") == [])
+        options = asked("start")[-1]
+        expect("it has no tools and none of the user's add-ons", "--safe-mode" in options and options[options.index("--tools") + 1] == "")
+
+        def noted(agent):
+            with open(f"{copy(agent)}/noted.txt") as f:
+                return f.read().count("noted")
+
+        means("wipe the memory of everyone", {"do": "run", "command": "clear", "to": ["all"]})
+        write("wipe the memory of everyone\n")
+        time.sleep(0.8)
         shot("commands-check")  # Written out as "clear all", and not done yet.
-        for _ in range(9):
-            key("BackSpace")
-        time.sleep(0.3)
-        # Enter comes before the answer.
-        model["wait"] = 0.6
-        write("make it shorter\n")
-        time.sleep(1.8)
-        with open(f"{copy('alpha')}/noted.txt") as f:
-            expect("the model's choice is only written out first", f.read().count("noted") == 1)
-        shot("commands-written")  # note it Alpha
-        key("Return")
-        time.sleep(0.8)
-        with open(f"{copy('alpha')}/noted.txt") as f:
-            expect("Enter waits for the answer", f.read().count("noted") == 2)
-        model["wait"] = 4
-        write("touch late.txt\n")
-        time.sleep(3)
-        expect("but not for long", any(has(a, "late.txt") for a in ("alpha", "bravo", "charlie", "delta")))
-        model["wait"] = 0
-        time.sleep(1.5)
-        write("noet it brvao\n")
-        time.sleep(0.8)
-        with open(f"{copy('bravo')}/noted.txt") as f:
-            expect("spelling mistakes go through at once", f.read().count("noted") == 2)
-        write("touch mine.txt")
-        time.sleep(0.9)
-        key("Return")
-        time.sleep(0.4)
-        agents = ("alpha", "bravo", "charlie", "delta")
-        expect("nothing is sent while it is written out", not any(has(a, "mine.txt") for a in agents))
         key("Up")
         time.sleep(0.4)
-        shot("commands-back")  # touch mine.txt, for a free agent
+        shot("commands-back")  # The user's own words, for a free agent.
+        for _ in range(30):
+            key("BackSpace")
+        master = f"{home}/data/aide/master"
+        with open(f"{master}/{os.listdir(master)[0]}/CLAUDE.md") as f:
+            quickstart = f.read()
+        expect("its file has the project, the agents' names and the user's commands",
+               all(w in quickstart for w in ("Name: shop", "- Dora,", "- note it: sends", "## Now", "- Alpha: free, in use")))
+        means("make a note", {"do": "run", "command": "note it", "to": ["alpha"]}, wait=3)
+        write("make a note\n")
+        time.sleep(0.5)
+        shot("commands-waiting")  # make a note …
+        write("bravo: note it\n")
+        time.sleep(0.6)
+        expect(f"the prompt can be used while Claude reads {noted('bravo'), noted('alpha')}", noted("bravo") == 2 and noted("alpha") == 1)
+        time.sleep(2)
+        expect("then its order is carried out", noted("alpha") == 2)
+        means("split it", {"do": "send", "to": ["alpha"], "text": "echo 1 > first.txt"}, {"do": "send", "to": ["Dora"], "text": "echo 2 > second.txt"})
+        write("split it\n")
+        time.sleep(1.2)
+        shot("commands-split")  # Says who got what.
+        expect("one line can give two agents different work", has("alpha", "first.txt") and has("delta", "second.txt"))
+        means("tidy up", {"do": "send", "to": ["alpha"], "text": "!touch shell.txt"})
+        write("tidy up\n")
+        time.sleep(0.8)
+        shot("commands-refused")
+        for _ in range(8):
+            key("BackSpace")
+        means("who is free", {"do": "say", "text": "Alpha and Charlie are free."})
+        write("who is free\n")
+        time.sleep(0.8)
+        shot("commands-say")
+        means("touch lost.txt", None)
+        write("touch lost.txt\n")
+        time.sleep(1)
+        shot("commands-failed")  # The line is back, with the reason.
+        agents = ("alpha", "bravo", "charlie", "delta")
+        expect("without an answer nothing is sent", not any(has(a, "lost.txt") for a in agents))
+        key("Tab")
+        time.sleep(0.3)
+        shot("commands-tab")
         key("Return")
         time.sleep(0.8)
-        expect("Up brings back one's own words, and they go as they are", any(has(a, "mine.txt") for a in agents))
+        expect("Tab sends it to an agent without Claude", any(has(a, "lost.txt") for a in agents))
+        before = len(asked("start"))
+        for n in range(9):
+            means(f"line {n}", {"do": "say", "text": f"Read {n}"})
+            write(f"line {n}\n")
+            time.sleep(0.35)
+        time.sleep(0.5)
+        expect("it starts afresh after some lines", len(asked("start")) == before + 2)
+        means("show me the charts", {"do": "show", "page": "graphs"})
         write("show me the charts\n")
-        time.sleep(1.2)
+        time.sleep(1)
         shot("commands-graphs")  # The graphs.
         key("Alt_L+Up")
         with open(copy("bravo") + "/more.txt", "w") as f:
@@ -385,19 +404,12 @@ try:
         key("Return")
         time.sleep(1.2)
         shot("commands-next")  # changes Bravo
-        # On a slow computer Enter never waits for the model.
         app.kill()
         app.wait()
-        model["wait"] = 1.3
-        app = start()
-        time.sleep(2)
-        key("Alt_L+Up")
-        time.sleep(3)
-        before = time.time()
-        write("touch slow.txt\n")
-        while time.time() - before < 5 and not any(has(a, "slow.txt") for a in ("alpha", "bravo", "charlie", "delta")):
-            time.sleep(0.05)
-        expect(f"a slow model is left out, {time.time() - before:.1f} s", "touch slow.txt" not in model["asked"])
+        app = None
+        time.sleep(0.5)
+        left = subprocess.run(["pgrep", "-f", f"{home}/bin/claude"], capture_output=True, text=True).stdout
+        expect("it ends with the app", left == "")
     elif WHAT == "widgets":
         def click(x, y):
             move(x, y)
@@ -573,7 +585,6 @@ try:
             ember = f.read()
         with open(f"{home}/config/aide/styles/mine.toml", "w") as f:
             f.write(ember.replace('name = "', 'name = "My '))
-        model["here"] = False
         app = start()
         time.sleep(2.5)
         write("echo plain")
@@ -598,13 +609,7 @@ try:
             time.sleep(0.5)
 
         scroll(5)
-        shot("settings-download")
-        click(592, 348)
-        time.sleep(0.7)
-        shot("settings-downloading")
-        time.sleep(1.8)
-        expect("the model is downloaded", model["here"])
-        shot("settings-downloaded")
+        shot("settings-master")
         click(140, 754)
         write("ship it")
         click(450, 754)

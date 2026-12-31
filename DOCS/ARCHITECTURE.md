@@ -71,10 +71,14 @@ Rules for everything built here:
   session's record, whose place Claude Code gives its status line. Its format is not promised, so `steps.rs` skips what it does
   not know, and the timeline then shows commits only.
 - **The prompt chooses an agent once, at the first letter** (`App::guess`), so that it cannot change just before Enter.
-- **The local model only picks a command,** and only for lines `order::exact` cannot read. Nothing it chooses reaches an agent
-  on its word: `Order::check` puts the exact command in the prompt first, and Up takes it back. After a typo that goes for clear,
-  accept and discard only. **The agent always gets the command's own text,** never the
-  words that led to it, so a line with details of its own has to stay a message. Enter waits at most 1.5 s for it.
+- **Exact lines never reach a model:** `order::exact` reads commands and lines that begin with a name. Everything else goes to the
+  master prompt's own Claude (`master.rs`), unless the user picked an agent with Tab or `master` is "off".
+- **The master prompt's Claude has no tools** and only answers with orders. The app carries them out, with its usual checks: clear
+  and accept are written out in the prompt first (`Order::check`), Discard asks on the agent. A text that begins with `/`, `!` or
+  `#` is sent only if the person typed it. If anything goes wrong the line comes back and nothing is sent.
+- **What it knows is one short file,** made from `master.md`. Add to that rather than to the code, and keep it short: it is sent
+  with every new conversation. After a change run `real_master` (the numbers are below, under The master prompt).
+- **Only `master.rs` knows which program that is.** Another one needs its own `Talk`: text in, JSON lines out.
 - **Names and colours are looked up when a line is read,** so the prompt always knows what the settings say now.
 - **Names are labels.** `agent::name(i)` is for people; branches, folders and sessions use `project::AGENTS`.
 - **Late news about an ended agent must not reach the next one in its corner:** compare `run` first (`App::terminal`).
@@ -109,8 +113,8 @@ Usage: Claude Code gives its status line command JSON → our stand-in (`keep::U
 `Project::documents` → `Message::Board` → the panel. Graphs: `facts::load` →
 `Message::Counted` → `charts::paint` → `Message::Sheet` → `graphs::Sheet`.
 
-Master prompt: a line → `order::exact` → an `Order`. If that finds nothing: 0.25 s after the last key → `Job::Ask` → the thread in
-`reader.rs` → Ollama's `/v1/systemone` → `News::Heard` → `order::meant`. Without an answer it is a task for an agent.
+Master prompt: a line → `order::exact` → an `Order`. If that finds nothing: `Job::Ask` with what each agent is doing → the thread in
+`master.rs`, which keeps one `claude -p` running → `Message::Master` → `App::heard` → one or more `Order`s.
 
 `terminal`: program → pty → `alacritty_terminal` parses it on its own thread into `Session.term` → `Proxy` sends
 at most one wake-up until the next frame → `Terminal::read_screen` copies the visible cells to `Look`s and frees the
@@ -129,9 +133,12 @@ docs-system plugin (MIT), used with `--plugin-dir` in new sessions of users who 
 The last known account limits are in `$XDG_STATE_HOME/aide/account.json` (default `~/.local/state`), because a session knows them
 only after its first answer. `view` beside it holds the open panel and the chosen graphs. `$XDG_DATA_HOME/aide/open/PROJECT-HASH` lists the
 agents that were open, for the next start. The plan's name comes from
-`claude auth status`. AIDE itself uses no network, except that **Download** on the settings page has Ollama fetch the model.
-The local model runs in Ollama (MIT, 0.40.9 or newer) at `OLLAMA_HOST` or `127.0.0.1:11434`. If none answers, AIDE runs `ollama serve`
-itself, which ends with AIDE. The model is `d3:2b` (Apache 2.0, 3.2 GB) and leaves memory after 10 minutes.
+`claude auth status`. AIDE itself uses no network.
+The master prompt's Claude runs in `$XDG_DATA_HOME/aide/master/PROJECT-HASH/`. The `CLAUDE.md` there is its quickstart, rewritten with
+the current state for every line, and handed over as its system prompt, because `--safe-mode` keeps the user's add-ons and instructions
+out. It gets the project's name and folder, the agents and their last tasks, the commands, and the names of programs running in the
+project (without options, which can hold passwords). It counts toward the user's plan, starts afresh after 8 lines so that old ones
+do not get mixed into new ones, and leaves memory after 5 minutes without a line.
 `aide --install-icon` writes `aide.desktop` and two icons to `$XDG_DATA_HOME`; nothing else does.
 Its own libraries: `serde_json` (Claude Code's JSON), `image` (backgrounds), `toml`, `toml_edit` and `serde` (settings), `tiny-skia` (graphs;
 BSD), the rest MIT or Apache 2.0. The styles and the look of the graphs are ported from Claude Customizer (MIT, by kc).
@@ -293,27 +300,18 @@ for the screen, so the four terminals mostly land in frames of their own. On a r
 Idle CPU 0.000%. Scrolling the settings page takes 1.2 ms a step (`check.py scroll`). Counting the graphs takes about 3.5 s of Git
 with 5,000 commits, the most it reads. With the real Claude Code, idle: `aide` 0.2% of a core and 29 MB, each session 104 to 111 MB.
 
-### The local model, 2026-12-30
-`aide/model-lines.txt` has commands with typos and in other wordings, and tasks that look like commands. AIDE mends typos itself
-(`order::misspelled`) and asks `d3:2b` about the rest. One line takes about 60 ms.
+### The master prompt, 2026-12-30
+`AIDE_MODEL=sonnet cargo test --release real_master -- --ignored --nocapture` asks the real Claude about `aide/master-lines.txt`. It counts
+toward your plan. `AIDE_LINES` is a file with other lines.
 
-| Lines | Commands found | Lines taken for a command wrongly |
-|---|---|---|
-| The 145 used to choose the wording | 68 of 83 | 4 |
-| 57 others | 25 of 31 | 5 |
+| Model | The 75 lines used to word `master.md` | 30 others | Wait, median | Longest |
+|---|---|---|---|---|
+| **Sonnet 5.6** | 72 | 28 | 1.1 s | 3.5 s |
+| Haiku 5.5 | 60 | 26 | 0.7 to 1.0 s | 2.9 s |
 
-What the model chooses is therefore written out in the prompt before it reaches an agent. Without the three yes/no questions in
-`reader::MORE`, 13 of the 145 lines were taken wrongly, most of them with details that the command would have dropped. Without hints
-in `commands.toml` it found 52 of 83. Models compared earlier, on 116 lines:
-
-| Model | Commands found | Lines wrongly acted on | Time |
-|---|---|---|---|
-| **`d3:2b`, as AIDE asks it** | 33 of 38 | 2 of 116, both only open a page | 25 ms |
-| `tev1:4b`, 2.8 GB, best way of asking | 29 of 38 | 3 of 116 | about 0.1 s |
-| `tev1:0.8b`, 0.8 GB, first 60 lines, all commands | 20 of 34 | 9 of 26 tasks | 20 ms |
-
-Times are on an RTX 3080 Ti, using 3 GB of its memory. **On two processor cores without a graphics card a line takes 10 s,** so AIDE times the
-model when the prompt gets the focus and leaves it out if an answer takes over a second. More commands in the list make it less sure: rerun the test after changing one.
+Sonnet's misses were all sensible choices the list does not have. Haiku sometimes takes a line to be about itself or sends it to everyone.
+At API prices 100 lines cost about 19 cents with Sonnet and 2 with Haiku, measured with a shorter quickstart, so expect somewhat more. The local model used before (`d3:2b` in Ollama) found 25 of 31
+commands on other lines, could not use what the agents are doing, and needed a graphics card.
 
 ### Which tool keeps agents running, 2026-12-29
 `cd session-test && ./run.sh check|programs|claude|speed [TOOL...]`. Needs tmux 3.8a and shpool 0.11.8, or `TMUX_BIN` and

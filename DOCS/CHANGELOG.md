@@ -13,6 +13,14 @@
 
 ---
 
+## 2026-12-30 — Claude runs the master prompt
+- **Lines that are not an exact command are read by Sonnet,** which knows the agents, their tasks, the project, its tests and what is
+  running. One line can give several agents different work. Exact commands and `bravo: ...` still go straight through.
+- **Clear and accept are written out first,** Discard asks on the agent, and a line that fails comes back.
+- **Settings:** `master` is "sonnet", "haiku", another Claude model or "off". `model` is gone.
+- **Removed:** the local model and Ollama, the typo correction, and `also` and `hint` in `commands.toml`.
+- Code: new `master.rs`, `master.md`, `master-lines.txt`; gone: `reader.rs`, `model-lines.txt`, `order::{misspelled, meant}`.
+
 ## 2026-12-30 — Full-screen timeline
 - **Alt+Down again** makes the timeline full screen, and back. Escape or an agent's key also leaves it. The lines spread
   over the height, and each one shows its names instead of only the chosen one.

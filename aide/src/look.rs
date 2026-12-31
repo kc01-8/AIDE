@@ -12,11 +12,6 @@ use crate::style::{Rgb, Rgb8};
 use std::collections::BTreeMap;
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
-/// Small enough for most computers, and the first one that is good enough: see "The local model" in
-/// ARCHITECTURE.md.
-pub const MODEL: &str = "d3:2b";
-pub const NO_MODEL: &str = "off";
-
 pub const EXAMPLE: &str = include_str!("../settings.example.toml");
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -34,7 +29,8 @@ pub struct Settings {
     /// `schema`, and actions with a key of their own.
     pub keys: BTreeMap<String, String>,
     pub commands: BTreeMap<String, String>,
-    pub model: String,
+    /// The Claude model that reads the master prompt, or "off".
+    pub master: String,
     pub suggestions: bool,
     pub background: Backdrop,
     pub workspace: Workspaces,
@@ -54,7 +50,7 @@ impl Default for Settings {
             colors: Default::default(),
             keys: Default::default(),
             commands: Default::default(),
-            model: MODEL.into(),
+            master: "sonnet".into(),
             suggestions: true,
             background: Default::default(),
             workspace: Default::default(),
@@ -205,6 +201,9 @@ impl Settings {
             if let Some(why) = crate::commands::bad(name, send) {
                 return Err(format!("settings: the command \"{name}\" does not work. {why}"));
             }
+        }
+        if s.master.is_empty() || s.master.starts_with('-') || s.master.contains(char::is_whitespace) {
+            return Err("settings: master is a Claude model, such as \"sonnet\", or \"off\"".into());
         }
         if s.text.is_some_and(|t| !TEXT.contains(&t)) {
             return Err("settings: text goes from 6 to 40 points".into());

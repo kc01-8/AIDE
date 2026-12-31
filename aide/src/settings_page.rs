@@ -6,9 +6,9 @@ use crate::look::{Change, TEXT};
 use crate::press::{Face, Press, Status};
 use crate::project::AGENTS;
 use crate::style::{self, Fill, Look, Rgb8};
-use crate::reader::{Health, OLDEST};
+use crate::master;
 use crate::ui::{self, Kind, field, push, swatch, switch, words};
-use crate::{App, MIDDLE, Message, agent, commands, look, wayland};
+use crate::{App, MIDDLE, Message, agent, commands, wayland};
 use iced::widget::{column, container, row, space, text};
 use iced::{Element, Length, Theme};
 
@@ -149,26 +149,15 @@ impl App {
     }
 
     fn command_list(&self) -> Element<'_, Message> {
-        let on = self.settings.model != look::NO_MODEL;
-        let turn = |on| {
-            let change = if on { Change::none(&["model"]) } else { Change::new(&["model"], look::NO_MODEL) };
-            Message::Change(vec![change])
+        let now = self.settings.master.as_str();
+        let models = [("Sonnet", "sonnet"), ("Haiku", "haiku"), ("Off", master::OFF)];
+        let models = models.map(|(label, model)| choice(label, now == model, Message::Change(vec![Change::new(&["master"], model)])));
+        let about = match now {
+            master::OFF => "Lines that are not a command go to a free agent.",
+            _ if self.master.is_none() => "Needs Claude Code.",
+            _ => "Reads lines that are not a command. Counts toward your Claude plan.",
         };
-        let mut model = line("Match other wordings", LONG, switch(on, turn));
-        let (state, next) = match &self.health {
-            _ if !on => (String::new(), None),
-            Health::Unknown => ("Looking for the local model".into(), None),
-            Health::Ready => ("Uses a local model. Nothing you type leaves this computer.".into(), None),
-            Health::Slow => ("This computer is too slow for the local model.".into(), None),
-            Health::Downloading(percent) => (format!("Downloading, {percent}%"), None),
-            Health::Missing => ("Needs a local model, 3.2 GB".into(), Some(("Download", Message::Download))),
-            Health::NoOllama => ("Needs Ollama, a free program".into(), Some(("Get Ollama", Message::GetOllama))),
-            Health::Old(has) => (format!("Needs Ollama {OLDEST} or newer. You have {has}."), Some(("Update Ollama", Message::GetOllama))),
-        };
-        model = model.push(note(state));
-        if let Some((label, press)) = next {
-            model = model.push(push(label, Kind::Main, press));
-        }
+        let model = line("Master prompt", LONG, row(models).spacing(6)).push(note(about));
         let suggest = |on| Message::Change(vec![Change::new(&["suggestions"], on)]);
         let suggest = line("Suggest commands", LONG, switch(self.settings.suggestions, suggest));
         let switches = column![model.height(30), suggest.height(30)].spacing(4);
@@ -198,7 +187,7 @@ impl App {
         let list = list.push(space().height(2)).push(new.spacing(9).align_y(MIDDLE));
 
         let mut app: Vec<Element<_>> =
-            commands::APP.iter().map(|(name, does, _)| line(*name, 110.0, note(*does)).height(22).into()).collect();
+            commands::APP.iter().map(|(name, does)| line(*name, 110.0, note(*does)).height(22).into()).collect();
         let rest = app.split_off(app.len().div_ceil(2));
         let app = row![column(app).width(LABEL + 130.0), column(rest)].spacing(16);
         let app = column![note("In AIDE itself"), app].spacing(6);
