@@ -3,7 +3,9 @@
 use crate::project::AGENTS;
 use crate::style;
 use iced::Color;
+use std::cell::Cell;
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// One colour per agent, used for everything that is about it. From the style, or the user's own.
 pub fn color(i: usize) -> Color {
@@ -14,19 +16,44 @@ pub fn color(i: usize) -> Color {
 #[cfg(test)]
 pub static NAMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-static NAMES: RwLock<[&str; 4]> = RwLock::new(AGENTS);
+/// Of both workspaces.
+static NAMES: RwLock<[[&str; 4]; 2]> = RwLock::new([AGENTS; 2]);
+
+/// The workspace on show.
+static PLACE: AtomicUsize = AtomicUsize::new(0);
+
+thread_local! {
+    /// What this thread is busy with, if that is not what is on show.
+    static BEHIND: Cell<Option<usize>> = const { Cell::new(None) };
+}
 
 /// What the user calls the agent. Branches and folders keep the names in `AGENTS`.
 pub fn name(i: usize) -> &'static str {
-    NAMES.read().unwrap_or_else(|e| e.into_inner())[i]
+    name_in(BEHIND.get().unwrap_or_else(|| PLACE.load(Ordering::Relaxed)), i)
 }
 
-pub fn rename(names: [&str; 4]) {
+pub fn name_in(place: usize, i: usize) -> &'static str {
+    NAMES.read().unwrap_or_else(|e| e.into_inner())[place][i]
+}
+
+pub fn visit(place: usize) {
+    PLACE.store(place, Ordering::Relaxed);
+}
+
+/// Has the names be those of another workspace while `work` runs.
+pub fn within<T>(place: usize, work: impl FnOnce() -> T) -> T {
+    let before = BEHIND.replace(Some(place));
+    let done = work();
+    BEHIND.set(before);
+    done
+}
+
+pub fn rename(place: usize, names: [&str; 4]) {
     let mut now = NAMES.write().unwrap_or_else(|e| e.into_inner());
-    for (i, new) in names.into_iter().enumerate() {
-        if now[i] != new {
+    for (now, new) in now[place].iter_mut().zip(names) {
+        if *now != new {
             // Never given back, which is fine for the few times anyone renames an agent.
-            now[i] = String::from(new).leak();
+            *now = String::from(new).leak();
         }
     }
 }

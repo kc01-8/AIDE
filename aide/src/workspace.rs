@@ -105,6 +105,10 @@ pub struct Start {
     /// Projects used before and when, the last one first.
     pub recent: Vec<(i64, PathBuf)>,
     pub at: usize,
+    /// Those that are open already, here or in another window.
+    pub running: Vec<PathBuf>,
+    /// One that is open in the other workspace, and the agent to open, until the user said that this is meant.
+    pub twice: Option<(Project, Option<usize>)>,
     /// Why it was not opened.
     pub wrong: Option<String>,
 }
@@ -173,6 +177,14 @@ impl Space {
 }
 
 impl Start {
+    /// `other` is what the other workspace has open.
+    pub fn new(current: Option<PathBuf>, other: Option<&Path>) -> Self {
+        let recent = recent();
+        let all = current.iter().chain(recent.iter().map(|(_, p)| p));
+        let running = all.filter(|p| other == Some(p.as_path()) || instance::is_open(p)).cloned().collect();
+        Self { current, recent, running, ..Self::default() }
+    }
+
     /// Those that fit what is typed, or the folder itself if it is one. Each with the heading it goes under.
     pub fn choices(&self) -> Vec<(&'static str, PathBuf)> {
         let typed = self.typed.trim();
@@ -278,9 +290,34 @@ pub fn used(place: usize, root: &Path) -> Result<(), String> {
 impl App {
     /// Asks which project this workspace is for.
     pub(super) fn start_page(&self) -> Element<'_, Message> {
-        let page = column![text("Open a project").size(16).font(ui::bold()).color(style::ink()), self.project_list()].spacing(12);
+        // One part of its own, so that the field below stays the same one and keeps the keys.
+        let head = column![text("Open a project").size(16).font(ui::bold()).color(style::ink())].push_maybe(self.twice()).spacing(12);
+        let page = column![head, self.project_list()].spacing(12);
         let page = container(page).center_x(Length::Fill).padding(iced::Padding { top: 70.0, bottom: 20.0, ..Default::default() });
         ui::scroll(page).height(Length::Fill).into()
+    }
+
+    /// Asks whether opening a project a second time is meant.
+    fn twice(&self) -> Option<Element<'_, Message>> {
+        let (project, _) = self.here.start.twice.as_ref()?;
+        let place = self.elsewhere()?.0;
+        let what = match project.git {
+            true => "Here it would get four more agents, with copies of their own, at work on the same project.",
+            false => "Agents in both workspaces would work in the same folder and change the same files.",
+        };
+        let color = style::attention();
+        let open = ui::button_in(words("Open it here too"), color, Kind::Main).on_press(Message::Open(None));
+        let go = ui::button_in(words(format!("Go to {}", NAMES[place])), style::ink(), Kind::Plain).on_press(Message::Visit(place));
+        let title = text(format!("{} is already open in {}", project.name, NAMES[place])).font(ui::bold()).color(color);
+        let inside = column![title, text(what).size(12).color(style::ink()), row![open, go].spacing(8)].spacing(9);
+        let face = move |_: &iced::Theme| container::Style { background: Some(color.scale_alpha(0.08).into()), border: iced::border::rounded(ui::ROUND).width(1).color(color.scale_alpha(0.5)), ..Default::default() };
+        Some(container(inside).width(420).padding(14).style(face).into())
+    }
+
+    /// The other workspace and its project, if it has one.
+    fn elsewhere(&self) -> Option<(usize, &Project)> {
+        let other = self.other.as_ref()?;
+        Some((other.place, other.project.as_ref()?))
     }
 
     pub(super) fn project_list(&self) -> Element<'_, Message> {
@@ -303,7 +340,8 @@ impl App {
             let name = path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned());
             let folder = path.parent().map(&short).unwrap_or_default();
             let on = i == start.at;
-            let line = row![words(name), text(folder).size(12).color(style::quiet()).wrapping(text::Wrapping::None)].spacing(12).align_y(MIDDLE);
+            let running = start.running.contains(&path).then(|| words("[running]").size(12).color(style::accent()));
+            let line = row![words(name)].push_maybe(running).push(text(folder).size(12).color(style::quiet()).wrapping(text::Wrapping::None)).spacing(12).align_y(MIDDLE);
             let line = container(line).width(400).clip(true);
             list = list.push(ui::button_in(line, style::accent(), if on { Kind::On } else { Kind::Bare }).on_press(if self.setup { Message::Mark(i) } else { Message::Open(Some(i)) }));
         }
@@ -329,7 +367,8 @@ impl App {
             self.other = Some(Box::new(left));
         }
         style::visit(place);
-        self.theme = crate::theme();
+        agent::visit(place);
+        self.dress();
         self.version += 1;
         (self.sheet, self.keys) = (None, false);
         self.here.stale = true;
@@ -337,12 +376,13 @@ impl App {
         if self.here.project.is_some() {
             return iced::Task::batch([leave, self.paint()]);
         }
-        self.here.start = Start { recent: recent(), ..Start::default() };
+        self.here.start = Start::new(None, self.elsewhere().map(|(_, p)| p.root()));
         iced::Task::batch([leave, self.go(crate::Spot::Start), self.paint()])
     }
 
     /// Opens the chosen project, with the agents it had last time and also `agent`.
     pub(super) fn choose_project(&mut self, at: usize, agent: Option<usize>) -> iced::Task<Message> {
+        self.here.start.twice = None;
         let Some((_, folder)) = self.here.start.choices().into_iter().nth(at) else { return iced::Task::none() };
         let ready = self.ready();
         crate::away(move || ready(Project::find(&folder)?), move |found| Message::Chosen(found, agent))
@@ -359,6 +399,11 @@ impl App {
                 false => Ok(project),
             }
         }
+    }
+
+    /// Whether the other workspace has this project, and which one that is.
+    pub(super) fn also_in(&self, project: &Project) -> Option<&'static str> {
+        self.elsewhere().filter(|(_, p)| p.root() == project.root()).map(|(place, _)| NAMES[place])
     }
 
     /// Looks whether a line that was pasted is a project's folder.
@@ -379,12 +424,13 @@ impl App {
     }
 
     /// Opens a project here, in place of the one that was.
-    pub(super) fn open_project(&mut self, project: Project, agent: Option<usize>) -> iced::Task<Message> {
+    pub(super) fn open_project(&mut self, mut project: Project, agent: Option<usize>) -> iced::Task<Message> {
         self.setup = false;
         if self.here.project.is_some() {
             self.serials += 1;
             self.here = Space::new(self.serials, self.here.place);
         }
+        project.workspace = self.here.place;
         self.here.project = Some(project);
         self.here.focus = agent.unwrap_or(0);
         self.version += 1;

@@ -85,7 +85,8 @@ pub fn start(tell: impl Fn(News) + Send + 'static) -> Sender<Job> {
                 }
                 Err(RecvTimeoutError::Disconnected) => return,
             };
-            match job {
+            let (Job::Warm(about) | Job::Ask(about, ..) | Job::Suggest(about, ..)) = &job;
+            agent::within(about.project.workspace, || match job {
                 Job::Warm(about) => drop(ready(&mut talk, &about)),
                 Job::Suggest(about, seen, next, serial) => {
                     let mut now = now(&about.project, &seen);
@@ -116,7 +117,7 @@ pub fn start(tell: impl Fn(News) + Send + 'static) -> Sender<Job> {
                         let _ = ready(&mut talk, &about);
                     }
                 }
-            }
+            });
         }
     });
     jobs

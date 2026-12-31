@@ -38,6 +38,8 @@ pub struct Settings {
     pub team: String,
     pub names: Names,
     pub colors: Colors,
+    /// The same three for the second workspace.
+    pub violet: Violet,
     pub actions: Actions,
     /// `schema`, and actions with a key of their own.
     pub keys: BTreeMap<String, String>,
@@ -79,6 +81,7 @@ impl Default for Settings {
             team: "default".into(),
             names: Default::default(),
             colors: Default::default(),
+            violet: Violet::default(),
             actions: Default::default(),
             keys: Default::default(),
             master: "sonnet".into(),
@@ -110,6 +113,26 @@ pub struct Colors {
 impl Colors {
     pub fn all(&self) -> [Option<Rgb8>; 4] {
         [self.alpha, self.bravo, self.charlie, self.delta].map(|c| c.map(|c| c.0))
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Violet {
+    pub team: Option<String>,
+    pub names: Names,
+    pub colors: Colors,
+}
+
+impl Settings {
+    /// The agent style of a workspace, and the names and colours that go before those in it.
+    pub fn agents_of(&self, place: usize) -> (&str, &Names, &Colors) {
+        if place == 0 {
+            return (&self.team, &self.names, &self.colors);
+        }
+        // Others than in the first one, so that nobody takes one for the other.
+        let usual = if self.team == "planets" { "stars" } else { "planets" };
+        (self.violet.team.as_deref().unwrap_or(usual), &self.violet.names, &self.violet.colors)
     }
 }
 
@@ -268,6 +291,7 @@ impl Settings {
             format!("settings, line {line}: {}", e.message().lines().next().unwrap_or_default())
         })?;
         s.names.check()?;
+        s.violet.names.check()?;
         Keys::new(&s.keys)?;
         if s.master.is_empty() || s.master.starts_with('-') || s.master.contains(char::is_whitespace) {
             return Err("settings: master is a Claude model, such as \"sonnet\", or \"off\"".into());

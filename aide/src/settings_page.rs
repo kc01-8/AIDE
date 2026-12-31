@@ -1,6 +1,7 @@
 //! The page behind the Settings button. Everything on it is written to the settings file, and shows
 //! once that has been read again.
 
+use crate::workspace::NAMES;
 use crate::keys::{self, Act, SCHEMAS};
 use crate::look::{Area, Backdrop, Change, FAINTEST, TEXT};
 use crate::press::{Face, Press, Status};
@@ -17,6 +18,8 @@ use iced::{Color, Element, Length, Rectangle, Renderer, Size, Theme, mouse};
 /// What is on the page but not in the file yet.
 #[derive(Debug, Default)]
 pub struct Draft {
+    /// The workspace whose agents are on show.
+    pub place: usize,
     pub names: [String; 4],
     /// What to save the agents as.
     pub team: String,
@@ -53,13 +56,23 @@ const COLOR_KEYS: [&str; 4] = ["alpha", "bravo", "charlie", "delta"];
 
 const ACTION_KEYS: [&str; 5] = ["passed", "failed", "docs", "edits", "claims"];
 
-pub fn about(table: &'static str, i: usize) -> [&'static str; 2] {
-    [table, COLOR_KEYS[i]]
+/// Where the settings have something about the agents of a workspace.
+fn within(place: usize, path: &[&'static str]) -> Vec<&'static str> {
+    if place == 0 { path.to_vec() } else { [&["violet"], path].concat() }
+}
+
+pub fn about(place: usize, table: &'static str, i: usize) -> Vec<&'static str> {
+    within(place, &[table, COLOR_KEYS[i]])
 }
 
 /// The setting behind a field of `Draft::hex`.
-pub fn color_of(i: usize) -> [&'static str; 2] {
-    if i < 4 { about("colors", i) } else { ["actions", ACTION_KEYS[i - 4]] }
+pub fn color_of(place: usize, i: usize) -> Vec<&'static str> {
+    if i < 4 { about(place, "colors", i) } else { vec!["actions", ACTION_KEYS[i - 4]] }
+}
+
+/// Has a workspace use an agent style. What was changed by hand gives way to it.
+pub fn put_on(place: usize, team: &str) -> Vec<Change> {
+    vec![Change::none(&within(place, &["names"])), Change::none(&within(place, &["colors"])), Change::new(&within(place, &["team"]), team)]
 }
 
 pub fn fonts() -> Vec<String> {
@@ -243,21 +256,23 @@ impl App {
     }
 
     fn agents(&self) -> Element<'_, Message> {
-        let (own, names) = (self.settings.colors.all(), self.settings.names.all());
+        let place = self.draft.place;
+        let (_, names, own) = self.settings.agents_of(place);
+        let (own, names, worn) = (own.all(), names.all(), &self.teams_on[place]);
         let [_, _, yellow, blue, magenta, cyan] = self.look.hues;
         let mix = style::mix;
         // No red or green: those mean failing and passing.
         let choices = [cyan, blue, magenta, yellow, mix(blue, magenta, 0.5), mix(cyan, blue, 0.5), self.look.text];
         let rows = (0..4).map(|i| {
-            let name = field(&self.draft.names[i], &self.team.names[i], 150.0, move |name| Message::Name(i, name));
-            let usual = self.team.colors[i].unwrap_or(self.look.agents[i]);
+            let name = field(&self.draft.names[i], &worn.names[i], 150.0, move |name| Message::Name(i, name));
+            let usual = worn.colors[i].unwrap_or(self.look.agents[i]);
             let set = |change| Message::Change(vec![change]);
-            let mut colors = row![swatch(usual, own[i].is_none(), true, set(Change::none(&about("colors", i))))].spacing(2);
+            let mut colors = row![swatch(usual, own[i].is_none(), true, set(Change::none(&about(place, "colors", i))))].spacing(2);
             for c in choices {
-                colors = colors.push(swatch(c, own[i] == Some(c), false, set(Change::new(&about("colors", i), style::hex(c)))));
+                colors = colors.push(swatch(c, own[i] == Some(c), false, set(Change::new(&about(place, "colors", i), style::hex(c)))));
             }
-            let hex = field(&self.draft.hex[i], &style::hex(style::now().agents[i]), 86.0, move |hex| Message::Hex(i, hex));
-            let shown = words(agent::name(i)).font(ui::bold()).color(agent::color(i));
+            let hex = field(&self.draft.hex[i], &style::hex(own[i].unwrap_or(usual)), 86.0, move |hex| Message::Hex(i, hex));
+            let shown = words(agent::name_in(place, i)).font(ui::bold()).color(style::color(own[i].unwrap_or(usual)));
             let mut line = row![name, colors, hex].spacing(9).align_y(MIDDLE);
             if own[i].is_some() || names[i].is_some() {
                 line = line.push(ui::undo(Message::UndoAgent(i)));
@@ -273,12 +288,13 @@ impl App {
         let ready = !self.draft.team.trim().is_empty() && self.draft.bad_name.is_none();
         let save = ui::button_in(words("Save"), style::accent(), Kind::On).on_press_maybe(ready.then_some(Message::SaveTeam));
         let save = row![name.on_submit_maybe(ready.then_some(Message::SaveTeam)), save].spacing(9).align_y(MIDDLE);
-        column![wrapped(teams), column(rows).spacing(9), save].spacing(14).into()
+        let which = (0..2).map(|p| choice(NAMES[p].to_owned(), p == place, Message::AgentsOf(p)));
+        column![line("Workspace", LABEL, row(which).spacing(6)), wrapped(teams), column(rows).spacing(9), save].spacing(14).into()
     }
 
     /// Everyone's name in their color.
     fn team_card<'a>(&self, team: &'a Team) -> Element<'a, Message> {
-        let on = team.key == self.team.key;
+        let on = team.key == self.teams_on[self.draft.place].key;
         let names = (0..4).map(|i| {
             let color = team.colors[i].unwrap_or(self.look.agents[i]);
             text(team.names[i].as_str()).size(11).wrapping(text::Wrapping::None).color(style::color(color)).into()
@@ -293,8 +309,7 @@ impl App {
             };
             Face { back: ink.scale_alpha(0.03), ink, line, thick, round: ui::ROUND }
         };
-        // What was changed by hand gives way to it.
-        let load = vec![Change::none(&["names"]), Change::none(&["colors"]), Change::new(&["team"], team.key.as_str())];
+        let load = put_on(self.draft.place, &team.key);
         Press::new(inside, face).width(CARD).height(SAMPLE.1).padding([8, 12]).on_press(Message::Change(load)).into()
     }
 
@@ -370,7 +385,7 @@ impl App {
         let names = ["Tests passed", "Tests failed", "Docs", "Edits", "Roadmap claims"];
         let usual = [Some(green), Some(red), Some(yellow), None, Some(blue)];
         let rows = (0..5).map(|i| {
-            let path = color_of(4 + i);
+            let path = color_of(0, 4 + i);
             let set = |value: String| Message::Change(vec![Change::new(&path, value)]);
             let none = Message::Change(vec![Change::none(&path)]);
             // Red and green stay with the tests.

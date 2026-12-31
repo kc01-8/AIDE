@@ -67,6 +67,11 @@ Rules for everything built here:
   because `FORCE_HYPERLINK` is in the settings it is started with, so one broken over two lines opens whole.
 - **AIDE can be without a window.** `App.window` is None in the tray, and nothing is painted then. `close_window` and `show_window` are the only
   places that close and open it. On Wayland a window cannot raise itself, so `show_window` replaces one that is behind others.
+- **Agents' names belong to a workspace** (`agent::name_in`, `Settings::agents_of`). `agent::name` means the one on show, or on another thread and for
+  news from the one behind, the one that `agent::within` says. Projects know theirs (`Project.workspace`), and hooks read it from
+  `SET.workspace` in the runtime folder.
+- **A message to an agent is only sent once it is seen in its text box:** its first or its last 16 letters, because Claude Code scrolls a long one
+  (`App::deliver`).
 - **A start without a project brings up an AIDE that is open.** Each one listens at `.aide-PID.window` in the runtime folder
   (`instance::open_own`, `show_any`), besides the socket of each project. There is no tray icon while no project is open.
 - **The tray decides whether closing may hide the window** (`App.in_tray`): if the desktop's tray goes away, the window comes back.

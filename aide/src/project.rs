@@ -23,6 +23,8 @@ pub struct Project {
     id: String,
     /// The other workspace has this project too, so the agents here are four others.
     pub second: bool,
+    /// Where it is open, which decides what its agents are called.
+    pub workspace: usize,
     /// Without Git, or without a commit yet, there are no copies: all agents work in the folder itself,
     /// and there is nothing to accept.
     pub git: bool,
@@ -103,10 +105,9 @@ impl Project {
             }
         };
         let name = root.file_name().map_or("project".into(), |n| n.to_string_lossy().into_owned());
-        let plain = name.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', "-");
         // Other sessions than with Git, because those are in copies.
-        let id = format!("{plain}-{:08x}", hash(&format!("{}{}", root.display(), if git { "" } else { "/" })));
-        Ok(Self { name, root, shared, id, second: false, git })
+        let id = Self::id_of(&root, if git { "" } else { "/" });
+        Ok(Self { name, root, shared, id, second: false, workspace: 0, git })
     }
 
     /// The same project as it is, or was, without Git.
@@ -179,9 +180,27 @@ impl Project {
         &self.shared
     }
 
+    /// The sets that a project in the folder `root` can have, with Git and without.
+    pub fn sets(root: &Path) -> [String; 4] {
+        let ids = ["", "/"].map(|end| Self::id_of(root, end));
+        let more = ids.clone().map(|id| id + SECOND);
+        let ([a, b], [c, d]) = (ids, more);
+        [a, b, c, d]
+    }
+
+    fn id_of(root: &Path, end: &str) -> String {
+        let name = root.file_name().map_or("project".into(), |n| n.to_string_lossy().into_owned());
+        let plain = name.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', "-");
+        format!("{plain}-{:08x}", hash(&format!("{}{end}", root.display())))
+    }
+
     /// Names this project with this set of agents.
     pub fn set(&self) -> String {
-        format!("{}{}", self.id, if self.second { SECOND } else { "" })
+        self.set_with(self.second)
+    }
+
+    pub fn set_with(&self, second: bool) -> String {
+        format!("{}{}", self.id, if second { SECOND } else { "" })
     }
 
     /// The set that the session `name` belongs to, if it is one of an agent.
@@ -272,7 +291,7 @@ impl Project {
     /// Has what agent `i` commits say so, as in "Sam:Alpha". The address stays the user's.
     fn signed(&self, i: usize) -> Vec<(&'static str, String)> {
         let own = git(&self.root, &["config", "user.name"]).unwrap_or_default();
-        if own.is_empty() { Vec::new() } else { vec![("GIT_AUTHOR_NAME", format!("{own}:{}", crate::agent::name(i)))] }
+        if own.is_empty() { Vec::new() } else { vec![("GIT_AUTHOR_NAME", format!("{own}:{}", crate::agent::name_in(self.workspace, i)))] }
     }
 
     pub fn place(&self, i: usize) -> Result<PathBuf, String> {

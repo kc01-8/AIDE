@@ -158,7 +158,7 @@ pub fn load(project: &Project, agents: [bool; 4]) -> Result<History, String> {
         tips.push((i, tip.map_or_else(|| head.clone(), |t| t.trim().to_owned())));
     }
     let mut h = arrange(raw, &head, &tips, project.second)?;
-    h.name_agents(git(repo, &["config", "user.name"]).unwrap_or_default().trim());
+    h.name_agents(git(repo, &["config", "user.name"]).unwrap_or_default().trim(), project.workspace, project.second);
     Ok(h)
 }
 
@@ -323,10 +323,15 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)], second: 
 
 impl History {
     /// Finds which people are agents of `own`, the user's name in Git.
-    fn name_agents(&mut self, own: &str) {
+    fn name_agents(&mut self, own: &str, place: usize, second: bool) {
         for p in &mut self.people {
             let agent = p.name.strip_prefix(own).filter(|_| !own.is_empty()).and_then(|rest| rest.strip_prefix(':'));
-            p.agent = agent.and_then(|name| (0..4).find(|&i| [crate::agent::name(i), project::AGENTS[i]].iter().any(|n| n.eq_ignore_ascii_case(name))));
+            p.agent = agent.and_then(|name| {
+                let is = |n: &str| n.eq_ignore_ascii_case(name);
+                let named = (0..4).find(|&i| is(crate::agent::name_in(place, i)));
+                // By their first names those of the first workspace are meant.
+                named.or_else(|| (0..4).find(|&i| !second && is(project::AGENTS[i])))
+            });
         }
     }
 
@@ -581,13 +586,13 @@ mod tests {
         let by = |id: &str, parents: &[&str], author: &str| Raw { author: author.into(), ..raw(id, parents) };
         let all = vec![by("a", &[], "Kim"), by("b", &["a"], "Sam"), by("c", &["b"], "Sam"), by("d", &["a"], "Kim:Alpha"), by("e", &["a", "c"], "Kim"), by("f", &["e", "d"], "Kim")];
         let mut h = arrange(all, "f", &[], false).unwrap();
-        h.name_agents("Kim");
+        h.name_agents("Kim", 0, false);
         assert_eq!(h.people.iter().map(|p| (p.name.as_str(), p.agent)).collect::<Vec<_>>(), [("Kim", None), ("Sam", None), ("Kim:Alpha", Some(0))]);
         let mut makers: Vec<_> = h.branches[1..].iter().filter_map(|b| h.maker(b)).collect();
         makers.sort();
         assert_eq!(makers, [("Kim:Alpha".to_owned(), Some(0)), ("Sam".to_owned(), None)]);
         // Somebody else's Alpha is not the user's.
-        h.name_agents("Sam");
+        h.name_agents("Sam", 0, false);
         assert!(h.people.iter().all(|p| p.agent.is_none()));
     }
 

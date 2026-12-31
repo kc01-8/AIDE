@@ -536,6 +536,9 @@ To share a style, share the file. One with the name of a built-in style, such as
 Change them yourself, or pick a set: Default, Greek, Planets, Roles, Stars. The first color, with an outline, is the usual one, and the arrow goes back
 to what was saved. To keep your own set, give it a name and press Save. It becomes a small file in `~/.config/aide/agents/`.
 
+**Each workspace has its own.** Choose Blue or Violet above the sets. Until you pick another one, the agents in Violet are called Mercury, Venus, Mars
+and Saturn, so that you can tell them from those in Blue.
+
 A name is one word. The master prompt then knows the new name and the first one, and branches and folders keep the first one.
 
 </blockquote>
@@ -676,8 +679,10 @@ leaves the text alone. Agents of the project before keep running, and are there 
 <blockquote>
 
 Alt+Right goes to a second workspace, in violet, and Alt+Left back to the first one. The second one asks for a project: pick one with the
-arrows and Enter, search, or type a folder. If you choose the project you already have, you get four more agents on it, with branches such as
-`aide/alpha-2`.
+arrows and Enter, search, or type a folder. A project that is open already says `[running]`.
+
+If you choose one that is open in the other workspace, AIDE warns you first. Open it here too, and you get four more agents on it, with branches
+such as `aide/alpha-2`. Agents in the second workspace have names of their own, see Agent names and colors.
 
 Going there and back without opening anything leaves nothing running. Once it has an agent, it keeps working while you are in the other one. Two
 lights beside Settings then show both, and a yellow one has an agent that needs you.

@@ -212,16 +212,29 @@ fn brief(project: &Project, me: &str) -> Option<String> {
 }
 
 /// The agents are called what the user calls them, also in here.
-fn names() {
+fn names(place: usize) {
     let Ok(file) = settings_path() else { return };
     let settings = look::Settings::load(&file).unwrap_or_default();
     editor::choose(settings.editor.clone());
+    agent::visit(place);
     let teams = team::load(&file.with_file_name("agents")).0;
-    let Some(team) = teams.iter().find(|t| t.key == settings.team) else { return };
-    let own = settings.names.all();
+    let (key, own, _) = settings.agents_of(place);
+    let Some(team) = teams.iter().find(|t| t.key == key) else { return };
+    let own = own.all();
     let names = std::array::from_fn(|i| own[i].unwrap_or(&team.names[i]));
     if team::twice(&names).is_none() {
-        agent::rename(names);
+        agent::rename(place, names);
+    }
+}
+
+fn place_file(set: &str) -> Option<PathBuf> {
+    Some(keep::status_file(set).ok()?.with_extension("workspace"))
+}
+
+/// Has the hooks of this project's agents know in which workspace it is.
+pub fn note_place(project: &Project) {
+    if let Some(file) = place_file(&project.set()) {
+        let _ = std::fs::write(file, project.workspace.to_string());
     }
 }
 
@@ -229,8 +242,11 @@ fn names() {
 fn whose(copy: &Path) -> Option<(Project, String, usize)> {
     let session = std::env::var("SHPOOL_SESSION_NAME").ok()?;
     let i = Project::agent_of(&session)?;
-    let project = Project::find(copy).ok()?.of_session(&session);
+    let mut project = Project::find(copy).ok()?.of_session(&session);
     let me = [AGENTS[i].to_lowercase(), format!("{}-2", AGENTS[i].to_lowercase())].into_iter().find(|a| project.session_of(a) == session)?;
+    // Written when it was opened there.
+    let note = place_file(&project.set_with(me.ends_with("-2")));
+    project.workspace = note.and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|t| t.trim() == "1").into();
     Some((project, me, i))
 }
 
@@ -252,7 +268,7 @@ fn hello(project: &Project, me: &str, i: usize) -> String {
 /// The same for the session this runs in.
 pub fn briefing(copy: &Path) -> Option<String> {
     let (project, me, _) = whose(copy)?;
-    names();
+    names(project.workspace);
     brief(&project, &me)
 }
 
@@ -273,7 +289,7 @@ pub fn run(args: &[String]) -> Option<i32> {
             if claim::lacks(copy, &project, &me) {
                 return Some(0);
             }
-            names();
+            names(project.workspace);
             match begin(&project, &me, copy, &file) {
                 Ok(()) => Some(0),
                 Err(why) => {
@@ -283,21 +299,24 @@ pub fn run(args: &[String]) -> Option<i32> {
             }
         }
         ["--hello", copy] => {
-            names();
             if let Some((project, me, i)) = whose(Path::new(copy)) {
+                names(project.workspace);
                 println!("{}", hello(&project, &me, i));
             }
             Some(0)
         }
         // After each turn. Whatever goes wrong, the agent is not held up, and the next turn tries again.
         ["--save", copy] => {
-            if let Some((project, _, i)) = whose(Path::new(copy)).filter(|(p, ..)| p.git) {
+            if let Some((mut project, me, i)) = whose(Path::new(copy)).filter(|(p, ..)| p.git) {
+                names(project.workspace);
+                // Its own copy, not that of the one with the same number in the first workspace.
+                project.second = me.ends_with("-2");
                 let _ = project.save_turn(i);
             }
             Some(0)
         }
         ["--show", ref file @ ..] if !file.is_empty() => {
-            names();
+            names(0);
             let text = file.join(" ");
             let found = terminal::find_file(&text, Path::new(".")).ok_or(format!("There is no file {text}"));
             Some(match found.and_then(|(file, line)| editor::open(&file, line)) {

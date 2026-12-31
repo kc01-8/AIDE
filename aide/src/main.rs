@@ -138,9 +138,9 @@ enum Corner {
 struct Delivery {
     to: usize,
     run: u32,
-    /// The start of the message, and how often that was on the screen before.
-    look_for: String,
-    before: usize,
+    /// The start of the message and its end, and how often each was on the screen before.
+    look_for: [String; 2],
+    before: [usize; 2],
     tries: u32,
 }
 
@@ -208,7 +208,8 @@ struct App {
     draft: Draft,
     teams: Vec<Team>,
     /// The agent style in use.
-    team: Team,
+    /// The agent style of each workspace.
+    teams_on: [Team; 2],
     /// The context shows in tokens instead of percent, and whether it is being switched.
     in_tokens: bool,
     switching: bool,
@@ -327,6 +328,8 @@ enum Message {
     Captured(Physical, Modifiers),
     /// Back to the agent style's name and color.
     UndoAgent(usize),
+    /// Shows the agents of this workspace on the settings page.
+    AgentsOf(usize),
     TeamName(String),
     SaveTeam,
     TeamSaved(Result<String, String>),
@@ -507,7 +510,7 @@ fn main() -> iced::Result {
     }
 
     if project.is_none() {
-        here.start.recent = workspace::recent();
+        here.start = workspace::Start::new(here.start.current.take(), None);
     }
     let asks = project.is_none() && o.bench.is_none();
     (here.project, here.commits, here.history) = (project, history.clone(), history);
@@ -543,7 +546,7 @@ fn main() -> iced::Result {
         changes: None,
         draft: Draft::default(),
         teams: Vec::new(),
-        team: Team::usual(),
+        teams_on: [Team::usual(), Team::usual()],
         in_tokens: false,
         switching: false,
         look: loaded.looks[0].clone(),
@@ -712,7 +715,7 @@ impl Message {
         use Message::*;
         match self {
             Found(..) | Trusted | Ready(..) | Terminal(..) | Accepted(..) | Discarded(..) | Changes(..) | Fresh(..) | Using(..) | GitHub(..) | Pulled(..) | Deliver(..) | States(..) | Usage(..)
-            | Board(..) | Steps(..) | Counted(..) | Moved | History(..) | Look(..) | Work(..) | Chosen(..) | Offered(..) | Moving(..) => In(serial, Box::new(self)),
+            | Board(..) | Steps(..) | Counted(..) | Moved | History(..) | Look(..) | Work(..) | Chosen(..) | Crew(..) | Offered(..) | Moving(..) => In(serial, Box::new(self)),
             other => other,
         }
     }
@@ -860,7 +863,7 @@ impl App {
         spaces.sort_by_key(|s| s.place);
         for s in spaces {
             let open = (0..4).filter(|&i| matches!(s.corners[i], Corner::Open { .. }));
-            lines.extend(open.map(|i| tray::Line { at: (s.place, i), name: agent::name(i).into(), state: s.states[i] }));
+            lines.extend(open.map(|i| tray::Line { at: (s.place, i), name: agent::name_in(s.place, i).into(), state: s.states[i] }));
         }
         let mut task = Task::none();
         let (to, last) = self.tray.get_or_insert_with(|| {
@@ -1066,6 +1069,7 @@ impl App {
     fn enter(&mut self, agents: Option<usize>, usual: usize, also: Option<usize>) -> Task<Message> {
         let (Some(project), place) = (self.here.project.clone(), self.here.place) else { return Task::none() };
         let mut tasks = Vec::new();
+        in_use::note_place(&project);
         let (opened, asks) = (project.clone(), self.program.is_empty());
         let find = move || {
             let _ = workspace::used(place, opened.root());
@@ -1244,7 +1248,7 @@ impl App {
         } else if let Some(mut other) = self.other.take_if(|o| o.serial == serial) {
             std::mem::swap(&mut self.here, &mut other);
             self.behind = true;
-            let done = (self.handle(message), self.here.serial);
+            let done = (agent::within(self.here.place, || self.handle(message)), self.here.serial);
             self.behind = false;
             std::mem::swap(&mut self.here, &mut other);
             // Its last agent may just have ended.
@@ -1264,10 +1268,15 @@ impl App {
             Message::Tray(act) => return self.tray_act(act),
             Message::Visit(place) => return self.visit(place),
             Message::Folder(typed) => {
-                self.here.start = workspace::Start { typed, at: 0, wrong: None, ..std::mem::take(&mut self.here.start) };
+                self.here.start = workspace::Start { typed, at: 0, wrong: None, twice: None, ..std::mem::take(&mut self.here.start) };
             }
             Message::Mark(at) => self.here.start.at = at,
+            Message::Open(None) if self.here.start.twice.is_some() => {
+                let Some((project, agent)) = self.here.start.twice.take() else { return Task::none() };
+                return self.open_project(project, agent);
+            }
             Message::Open(at) => return self.choose_project(at.unwrap_or(self.here.start.at), None),
+            Message::Chosen(Ok(project), agent) if self.here.project.is_none() && project.second => self.here.start.twice = Some((project, agent)),
             Message::Chosen(Ok(project), agent) if self.here.project.is_none() => return self.open_project(project, agent),
             Message::Chosen(Ok(_), _) => {}
             Message::Offered(line, Some(found)) if self.here.prompt == line => {
@@ -1620,13 +1629,13 @@ impl App {
             Message::Said(why) => self.here.notice = Some(why).filter(|w| !w.is_empty()),
             Message::Change(changes) => {
                 self.end_capture();
-                if changes.iter().any(|c| c.path[0] == "colors" || c.path[0] == "actions") {
+                if changes.iter().any(|c| c.path.iter().any(|p| p == "colors" || p == "actions")) {
                     self.draft.hex = Default::default();
                 }
                 if changes.iter().any(|c| c.path.last().is_some_and(|p| p == "color" || p == "image")) {
                     (self.draft.image, self.draft.ground) = (None, String::new());
                 }
-                if changes.iter().any(|c| c.path[0] == "team") {
+                if changes.iter().any(|c| c.path.last().is_some_and(|p| p == "team")) {
                     self.draft.names = Default::default();
                     self.draft.bad_name = None;
                 }
@@ -1641,7 +1650,7 @@ impl App {
                 self.end_capture();
                 self.draft.hex[i] = hex.trim().to_owned();
                 if let Ok(color) = style::Rgb::try_from(self.draft.hex[i].clone()) {
-                    self.change(vec![Change::new(&settings_page::color_of(i), style::hex(color.0))]);
+                    self.change(vec![Change::new(&settings_page::color_of(self.draft.place, i), style::hex(color.0))]);
                 }
             }
             Message::Ground(area) => {
@@ -1723,7 +1732,13 @@ impl App {
                 self.draft.names[i].clear();
                 self.draft.hex[i].clear();
                 self.draft.bad_name = None;
-                self.change(["names", "colors"].map(|t| Change::none(&settings_page::about(t, i))).to_vec());
+                self.change(["names", "colors"].map(|t| Change::none(&settings_page::about(self.draft.place, t, i))).to_vec());
+            }
+            Message::AgentsOf(place) => {
+                self.end_capture();
+                self.draft.bad_name = None;
+                self.draft.hex = Default::default();
+                self.draft_agents(place);
             }
             Message::TeamName(name) => {
                 self.end_capture();
@@ -1731,13 +1746,14 @@ impl App {
             }
             Message::SaveTeam => {
                 let (folder, name) = (self.folder().join("agents"), self.draft.team.trim().to_owned());
-                let (names, own) = (std::array::from_fn(agent::name), self.settings.colors.all());
-                let colors = std::array::from_fn(|i| own[i].or(self.team.colors[i]));
+                let place = self.draft.place;
+                let (names, own) = (std::array::from_fn(|i| agent::name_in(place, i)), self.settings.agents_of(place).2.all());
+                let colors = std::array::from_fn(|i| own[i].or(self.teams_on[place].colors[i]));
                 return away(move || team::save(&folder, &name, names, colors), Message::TeamSaved);
             }
             // From there on they come from the file.
             Message::TeamSaved(Ok(key)) => {
-                let load = vec![Change::none(&["names"]), Change::none(&["colors"]), Change::new(&["team"], key)];
+                let load = settings_page::put_on(self.draft.place, &key);
                 return self.handle(Message::Change(load));
             }
             Message::TeamSaved(Err(why)) => self.here.notice = Some(why),
@@ -1852,6 +1868,7 @@ impl App {
             }
             (Spot::Start, UP | DOWN) => {
                 let start = &mut self.here.start;
+                start.twice = None;
                 let last = start.choices().len().saturating_sub(1);
                 start.at = if *key == UP { start.at.saturating_sub(1) } else { (start.at + 1).min(last) };
                 Task::none()
@@ -1947,29 +1964,28 @@ impl App {
             }
         }
         self.teams = loaded.teams;
-        let key = &self.settings.team;
-        match self.teams.iter().find(|t| t.key == *key) {
-            Some(team) => self.team = team.clone(),
-            None if self.team.key == *key => {}
-            None => {
-                wrong.push(format!("settings: there is no agent style \"{key}\""));
-                self.team = Team::usual();
+        for place in 0..2 {
+            let (key, own, _) = self.settings.agents_of(place);
+            match self.teams.iter().find(|t| t.key == key) {
+                Some(team) => self.teams_on[place] = team.clone(),
+                None if self.teams_on[place].key == key => {}
+                None => {
+                    wrong.push(format!("settings: there is no agent style \"{key}\""));
+                    self.teams_on[place] = Team::usual();
+                }
+            }
+            let (team, own) = (&self.teams_on[place], own.all());
+            let names = std::array::from_fn(|i| own[i].unwrap_or(&team.names[i]));
+            match team::twice(&names) {
+                None => agent::rename(place, names),
+                Some(name) => {
+                    wrong.push(format!("settings: two agents are called \"{name}\""));
+                    agent::rename(place, team.names.each_ref().map(String::as_str));
+                }
             }
         }
-        let own = self.settings.colors.all();
-        let colors = std::array::from_fn(|i| own[i].or(self.team.colors[i]));
-        style::wear(&self.look, colors, self.settings.actions.all());
+        self.dress();
         style::see_through(self.settings.ui_opacity, self.settings.text_opacity);
-        self.theme = theme();
-        let own = self.settings.names.all();
-        let names = std::array::from_fn(|i| own[i].unwrap_or(&self.team.names[i]));
-        match team::twice(&names) {
-            None => agent::rename(names),
-            Some(name) => {
-                wrong.push(format!("settings: two agents are called \"{name}\""));
-                agent::rename(self.team.names.each_ref().map(String::as_str));
-            }
-        }
         self.extras.layout = self.settings.layout;
         match keys::Keys::new(&self.settings.keys) {
             Ok(keys) => keys::set(keys),
@@ -2003,6 +2019,23 @@ impl App {
             None => Task::none(),
         };
         Task::batch([blur, count])
+    }
+
+    /// Puts the style on, with the agents' colours of the workspace on show.
+    fn dress(&mut self) {
+        let place = self.here.place;
+        let own = self.settings.agents_of(place).2.all();
+        let colors = std::array::from_fn(|i| own[i].or(self.teams_on[place].colors[i]));
+        style::wear(&self.look, colors, self.settings.actions.all());
+        self.theme = theme();
+    }
+
+    /// Has the settings page show the agents of a workspace.
+    fn draft_agents(&mut self, place: usize) {
+        let team = &self.teams_on[place];
+        self.draft.team = if team.own { team.name.clone() } else { String::new() };
+        self.draft.names = self.settings.agents_of(place).1.all().map(|n| n.unwrap_or_default().to_owned());
+        self.draft.place = place;
     }
 
     fn folder(&self) -> PathBuf {
@@ -2049,7 +2082,7 @@ impl App {
     fn name(&mut self, i: usize) {
         let name = &self.draft.names[i];
         let called = |k: usize| match self.draft.names[k].as_str() {
-            "" => self.team.names[k].to_lowercase(),
+            "" => self.teams_on[self.draft.place].names[k].to_lowercase(),
             name => name.to_lowercase(),
         };
         self.draft.bad_name = match agent::bad_name(name).filter(|_| !name.is_empty()) {
@@ -2060,7 +2093,7 @@ impl App {
             None => None,
         };
         if self.draft.bad_name.is_none() {
-            let path = settings_page::about("names", i);
+            let path = settings_page::about(self.draft.place, "names", i);
             let change = if name.is_empty() { Change::none(&path) } else { Change::new(&path, name.as_str()) };
             self.change(vec![change]);
         }
@@ -2583,9 +2616,8 @@ impl App {
             Order::Settings => {
                 self.extras.page = Some(Page::Settings);
                 self.extras.timeline = false;
-                let names = self.settings.names.all().map(|n| n.unwrap_or_default().to_owned());
-                let team = if self.team.own { self.team.name.clone() } else { String::new() };
-                self.draft = Draft { names, team, fonts: settings_page::fonts(), ..Draft::default() };
+                self.draft = Draft { fonts: settings_page::fonts(), ..Draft::default() };
+                self.draft_agents(self.here.place);
                 // Takes the cursor out of the prompt.
                 return Task::batch([operation::focus(Id::new("nothing")), self.go(Spot::Settings), self.paint()]);
             }
@@ -2687,8 +2719,12 @@ impl App {
             self.here.notice = Some(format!("{} is waiting for your answer", agent::name(i)));
             return Task::none();
         }
-        let look_for: String = message.chars().filter(|c| !c.is_whitespace()).take(16).collect();
-        let before = session.letters().matches(&look_for).count();
+        // Of a long one only the end is on the screen, because Claude Code's text box scrolls.
+        let letters: Vec<char> = message.chars().filter(|c| !c.is_whitespace() && !c.is_control()).collect();
+        let (first, last) = (&letters[..letters.len().min(16)], &letters[letters.len().saturating_sub(16)..]);
+        let look_for: [String; 2] = [first.iter().collect(), last.iter().collect()];
+        let screen = session.letters();
+        let before = look_for.each_ref().map(|l| screen.matches(l.as_str()).count());
         session.paste(message);
         self.here.told[i] = message != "/clear";
         let delivery = Delivery { to: i, run: *run, look_for, before, tries: 0 };
@@ -2703,14 +2739,14 @@ impl App {
         }
         let screen = session.letters();
         // Claude Code shortens long pastes to a note like this one.
-        let there = screen.matches(&d.look_for).count() > d.before || screen.contains("[Pastedtext");
+        let there = (0..2).any(|k| screen.matches(d.look_for[k].as_str()).count() > d.before[k]) || screen.contains("[Pastedtext");
         if there && self.here.states[d.to] != State::Waiting {
             session.send(&b"\r"[..]);
         } else if d.tries < 15 {
             let again = Delivery { tries: d.tries + 1, ..d };
             return later(Duration::from_millis(120), Message::Deliver(again));
         } else {
-            self.here.notice = Some(format!("{} didn't get the message", agent::name(d.to)));
+            self.here.notice = Some(format!("Not sent to {}. Press Enter there if your text is in it", agent::name(d.to)));
             if std::mem::take(&mut self.here.led[d.to]) {
                 self.tell_lead(format!("{} did not get your message.", agent::name(d.to)));
             }
@@ -3136,7 +3172,10 @@ impl App {
         } else if let Some((_, Ok(project))) = &self.here.offer {
             let busy: Vec<_> = (0..4).filter(|&i| self.is_open(i) && self.here.states[i].busy()).map(agent::name).collect();
             let going = if busy.is_empty() { String::new() } else { format!(" Still working here: {}.", busy.join(", ")) };
-            let question = format!("Set project to {}?{going} [Y/n]", project.name);
+            let question = match self.also_in(project) {
+                Some(there) => format!("{} is already open in {there}. Open it here too?{going} [Y/n]", project.name),
+                None => format!("Set project to {}?{going} [Y/n]", project.name),
+            };
             line = line.push(text(question).size(12).color(style::attention()).wrapping(text::Wrapping::None));
         } else if let Some(order) = self.order().filter(|_| !self.asks_project()) {
             let mut what: String = order.verb().chars().take(60).collect();

@@ -41,8 +41,8 @@ Answer only with JSON, one object per line, and one line for each thing to do:
 - model NAME: sends `/model NAME`, with one of {models}, or a full name. As in "model opus".
 
 ## How to decide
-- Most lines are work on the software or questions about it. "You" in them is an agent, not you. Send them in the person's own words, and add only what the agent
-  cannot know, such as what another agent made.
+- Most lines are work on the software or questions about it. "You" in them is an agent, not you. Send them word for word: do not shorten, correct
+  or polish them. Leave out only the name of the agent it goes to, and add only what the agent cannot know, such as what another agent made.
 - Planning, discussing, delegating, research, splitting up a big job, and starting or going on with such a plan are for {first}, who leads
   the others: use "lead", with the person's own words. Do not split those up yourself.
 - A line goes to the agent it names or describes. Otherwise to the one already working on that, or else to

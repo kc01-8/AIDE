@@ -1023,7 +1023,7 @@ elif args[:2] == ["run", "list"]:
         before, calm = sessions(), threads()
         key("Alt_L+Right")
         time.sleep(0.8)
-        shot("spaces-start")  # Asks for a project: the bakery, and the shop.
+        shot("spaces-start")  # Asks for a project: the bakery, and the shop, which is running.
         expect("looking at the second workspace starts nothing", sessions() == before)
         key("Alt_L+Left")
         time.sleep(1.2)
@@ -1071,16 +1071,31 @@ elif args[:2] == ["run", "list"]:
         key("Alt_L+Right")
         time.sleep(0.4)
         write("shop")
+        key("Return")
+        time.sleep(1)
+        shot("spaces-twice")
+        expect("it asks before it opens a project twice", len(sessions()) == 2)
         key("Alt_L+3")
+        time.sleep(0.8)
+        expect("also when an agent is chosen", len(sessions()) == 2)
+        key("Return")
         time.sleep(2)
         write("echo second > second.txt\n")
         time.sleep(0.5)
         shot("spaces-same")
         there = os.listdir(f"{home}/data/aide/worktrees/{shop}")
+        with open(f"{home}/data/aide/worktrees/{shop}/charlie-2/note.txt", "w") as f:
+            f.write("note\n")
+        second = f"{home}/data/aide/worktrees/{shop}/charlie-2"
+        hook = lambda what: subprocess.run([os.path.abspath(PROGRAM), what, second], cwd=second, env=dict(env, SHPOOL_SESSION_NAME=f"{shop}-charlie-2"), capture_output=True, text=True).stdout
+        expect("its agents know their other names", hook("--hello").startswith("You are Mars,"))
+        hook("--save")
+        log = lambda at: subprocess.run(["git", "-C", at, "log", "-1", "--format=%an"], capture_output=True, text=True).stdout.strip()
+        expect(f"and commit in their own copy, as {log(second)}", log(second).endswith(":Mars") and not os.path.exists(f"{second[:-2]}/note.txt"))
         expect(f"the same project gets other copies {sorted(there)}", "charlie-2" in there and os.path.exists(f"{home}/data/aide/worktrees/{shop}/charlie-2/second.txt"))
         time.sleep(2)
         key("Alt_L+Up")
-        write("accept charlie")
+        write("accept mars")
         key("Return")
         time.sleep(2)
         expect("and their work is accepted into it", os.path.exists(f"{repo}/second.txt") and "Accept Charlie-2" in git("log", "-3", "--format=%s"))
@@ -1088,6 +1103,12 @@ elif args[:2] == ["run", "list"]:
         time.sleep(0.4)
         shot("spaces-keys")
         key("Control_L+grave")
+        # Names for this workspace only.
+        with open(f"{home}/config/aide/settings.toml", "a") as f:
+            f.write('\n[violet]\nteam = "roles"\n[violet.names]\nalpha = "Boss"\n')
+        time.sleep(1.2)
+        shot("spaces-names")  # Boss, Tester, Reviewer, Writer.
+        expect("names from the settings", hook("--hello").startswith("You are Reviewer,"))
         # How much a busy agent out of sight costs.
         key("Alt_L+3")
         write("while echo busy")
@@ -1122,8 +1143,54 @@ elif args[:2] == ["run", "list"]:
         with open(f"{home}/bin/Commit", "w") as f:
             f.write("#!/bin/sh\necho noted >> noted.txt\n")
         os.chmod(f"{home}/bin/Commit", 0o755)
+        # A text box like Claude Code's: it shows the last four lines of what is in it, and Enter sends that.
+        with open(f"{home}/bin/box", "w") as f:
+            f.write(f"#!{sys.executable}" + """
+import os, sys, textwrap, tty
+tty.setraw(0)
+text, pasting, tail = "", False, b""
+os.write(1, b"\\x1b[?2004h")
+while True:
+    lines = textwrap.wrap(text, 40)[-4:]
+    os.write(1, ("\\x1b[2J\\x1b[H> " + "\\r\\n  ".join(lines)).encode())
+    new = os.read(0, 65536)
+    if new == b"\\r":
+        with open("box.txt", "a") as f:
+            f.write(text + "\\n")
+        text = ""
+    elif new == b"\\x03":
+        os.write(1, b"\\x1b[?2004l")
+        os.system("stty sane")
+        break
+    else:
+        text += new.decode().replace("\\x1b[200~", "").replace("\\x1b[201~", "")
+""")
+        os.chmod(f"{home}/bin/box", 0o755)
         app = start()
         time.sleep(3)
+        key("Alt_L+4")
+        write("box\n")
+        time.sleep(0.8)
+        key("Alt_L+Up")
+        long = " ".join(f"word{n} of a message" for n in range(40))
+        write(f"delta: {long}\n")
+        time.sleep(1.5)
+        shot("commands-long")
+        sent = ""
+        if has("delta", "box.txt"):
+            with open(copy("delta") + "/box.txt") as f:
+                sent = f.read().strip()
+        expect(f"a long message is sent, though its beginning is out of sight ({len(sent)} letters)", sent == long)
+        write("delta: short one\n")
+        time.sleep(1)
+        with open(copy("delta") + "/box.txt") as f:
+            expect("and a short one", f.read().endswith("\nshort one\n"))
+        key("Alt_L+4")
+        key("Control_L+c")
+        time.sleep(0.3)
+        write("rm box.txt\n")
+        key("Alt_L+1")
+        time.sleep(0.3)
         key("Alt_L+Up")
         write("commit\n")
         time.sleep(1)
@@ -1601,28 +1668,34 @@ elif args[:2] == ["run", "list"]:
             button(5, 1)
             button(5, 0)
         time.sleep(0.5)
-        click(120, 514)
+        click(331, 445)
+        click(860, 500)
+        time.sleep(0.6)
+        shot("settings-violet")
+        expect("agents of the violet workspace have their own style", settings().get("violet") == {"team": "stars"} and "team" not in settings())
+        click(271, 445)
+        click(120, 555)
         write("builder")
         time.sleep(0.6)
-        click(296, 514)
+        click(296, 555)
         time.sleep(0.6)
         expect("a name and a color for Alpha", settings().get("names") == {"alpha": "builder"} and "alpha" in settings().get("colors", {}))
         shot("settings-changed")  # An undo button in Alpha's row.
-        click(120, 667)
+        click(120, 708)
         write("my crew")
-        click(231, 667)
+        click(231, 708)
         time.sleep(1)
         now = settings()
         expect("saved as an agent style, which is then in use", now.get("team") == "my-crew" and not now.get("names") and not now.get("colors"))
         with open(f"{home}/config/aide/agents/my-crew.toml") as f:
             expect("with the name in it", '"builder", "Bravo"' in f.read())
         # The new card takes one more line.
-        click(120, 613)
+        click(120, 654)
         write("other")
         time.sleep(0.6)
         changed = settings().get("names") == {"bravo": "other"}
         shot("settings-crew")
-        click(531, 613)
+        click(531, 654)
         time.sleep(0.6)
         expect("undo goes back to what was saved", changed and not settings().get("names"))
 
@@ -1636,30 +1709,30 @@ elif args[:2] == ["run", "list"]:
         scroll(5)
         shot("settings-layout")
         # One more line of agent styles than at the start.
-        click(430, 632)
+        click(430, 673)
         time.sleep(0.6)
-        click(430, 668)
+        click(430, 709)
         time.sleep(0.6)
         expect("a layout for two and three agents", settings().get("layout") == {"two": "landscape", "three": "landscape"})
         scroll(7)
         shot("settings-master")
-        click(276, 446)
+        click(276, 487)
         time.sleep(0.6)
         expect("a color for docs on the timeline", "docs" in settings().get("actions", {}))
-        click(448, 608)
+        click(448, 649)
         time.sleep(0.6)
         expect("another model for the master prompt", settings().get("master") == "haiku")
-        click(370, 642)
+        click(370, 683)
         time.sleep(0.6)
         expect("a switch turns something off", settings().get("suggestions") is False)
         scroll(5)
         shot("settings-keys-list")
-        click(275, 680)
+        click(275, 721)
         key("Alt_L+2")
         time.sleep(0.4)
         shot("settings-taken")  # Builder everywhere, and Alt+2 is taken.
         expect("a key that does something else is refused", "keys" not in settings())
-        click(275, 680)
+        click(275, 721)
         key("Alt_L+x")
         time.sleep(0.7)
         expect("a key of its own for Alpha", settings().get("keys") == {"alpha": "Alt+X"})

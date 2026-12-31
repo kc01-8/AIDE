@@ -35,6 +35,11 @@ pub fn show(project: &Project) -> bool {
     file(project).is_ok_and(|f| show_at(&f))
 }
 
+/// Whether a window has the project in this folder open.
+pub fn is_open(root: &std::path::Path) -> bool {
+    Project::sets(root).iter().any(|set| file_of(set).is_ok_and(|f| f.exists() && UnixStream::connect(f).is_ok()))
+}
+
 /// Has any AIDE that is open show itself, whatever it has open. The newest one, if there are several.
 pub fn show_any() -> bool {
     let folder = file_of("x").ok().and_then(|f| f.parent().map(PathBuf::from));

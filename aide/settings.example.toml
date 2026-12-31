@@ -84,6 +84,12 @@ style = "aide"
 #: [colors]
 #: alpha = "#5cd6e8"
 
+# The same for the agents of the second workspace. Without this they are planets.
+#: [violet]
+#: team = "stars"
+#: [violet.names]
+#: alpha = "Researcher"
+
 # The dots on the timeline: tests that passed or failed, docs, edits to other files, and
 # claims.
 # "agent" is the color of the agent.

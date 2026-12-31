@@ -13,6 +13,14 @@
 
 ---
 
+## 2026-12-31 — Two workspaces you can tell apart
+- **Agents in the second workspace have names of their own:** Mercury, Venus, Mars and Saturn, or what you pick in Settings, Agents.
+- **Projects that are open say `[running]`** in the list, and AIDE warns before it opens one in both workspaces.
+- **Long messages are sent again.** AIDE typed them into the agent's prompt, but did not press Enter if the beginning had scrolled out of sight.
+- The master prompt passes your words on as you typed them.
+- Fixed: agent 1 in the workspace behind handed its work to agents of the one on show, and what agents in a second set left was committed
+  in the copies of the first.
+
 ## 2026-12-31 — One tray icon
 - **Starting AIDE from the menu brings up the one that is open.** Before, each start made another empty window with an icon of its own.
 - Without a project there is no tray icon, and closing the window ends AIDE.
