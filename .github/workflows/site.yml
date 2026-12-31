@@ -3,7 +3,7 @@ name: Website
 on:
   push:
     branches: [main]
-    paths: ["site/**", "aide/styles/**", aide/icon.svg, assets/social.png, packaging/site.sh, packaging/apt-copy.sh, .github/workflows/site.yml]
+    paths: ["site/**", "aide/styles/**", aide/icon.svg, assets/social.png, packaging/site.sh, packaging/aide.gpg, "packaging/apt-*.sh", .github/workflows/site.yml]
   workflow_dispatch:
 
 permissions:
@@ -29,6 +29,7 @@ jobs:
         run: |
           tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
           packaging/apt-copy.sh out "${tag#v}"
+          packaging/apt-check.sh out
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with: { path: out }
       - id: pages

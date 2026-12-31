@@ -385,6 +385,9 @@ AIDE=/usr/bin/aide aide/check.py use       # one check on an installed AIDE
   the apt source cannot be replaced without every user noticing, so keep a copy of it outside GitHub.
 - **The website and the apt source share one address,** and GitHub Pages always replaces all of it. A release makes both. When only the
   website changes, `site.yml` copies the apt source that is online, after `packaging/apt-copy.sh` has checked its key, signature, sums and version.
+- **`packaging/aide.gpg` is the public half of the signing key,** and users get exactly that file. Older versions of GnuPG can write a key in a way
+  Debian 13 refuses, so it is never exported in CI. `packaging/apt-check.sh` installs from every new source on three systems before it goes online.
+- **`packaging/aur/aide-bin/PKGBUILD` is also how people on Arch install AIDE** until it is in the AUR: after a release, put its checksum there.
 - **The website is plain HTML, CSS and JS in `site/`,** without a build step or anything from other servers. Its styles come from the app:
   run `tools/site_styles.py` after changing one, or GitHub's tests fail. Its video is made by `tools/demo.py site/demo.mp4`.
 - **The AIDE you can try there is a stand-in** written in `site/app.js`. It draws only while something moves, like the app.

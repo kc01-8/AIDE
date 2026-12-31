@@ -249,6 +249,8 @@
 ### test.sh — `[CHECK...]`: runs `aide/check.py` against the program in `$AIDE` (`/usr/bin/aide`)
 ### notes.sh — `VERSION`: prints its release notes, and fails if the version or the change log's mark does not fit
 ### apt.sh — `FOLDER`: signed apt source of `dist/*.deb`, with the website
+### apt-check.sh — `FOLDER`: installs AIDE from it on Debian 12, 13 and Ubuntu 24.04, with Docker
+### aide.gpg — the public signing key
 ### site.sh — `FOLDER`: puts the website together: `site/`, the logo and the picture for links
 ### apt-copy.sh — `FOLDER VERSION`: copies the apt source that is online, and fails if anything about it is not ours
 ### aur/build.sh — `aide-bin|aide-git FOLDER`: builds the AUR package from this checkout

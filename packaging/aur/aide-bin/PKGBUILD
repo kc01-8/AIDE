@@ -11,7 +11,7 @@ optdepends=('claude-code: the agents' 'xdg-utils: open files from the settings')
 conflicts=('aide')
 options=('!strip' '!debug')
 source=("$url/releases/download/v$pkgver/aide-$pkgver-x86_64-linux.tar.gz")
-sha256sums=('SKIP')
+sha256sums=('0d8fb26a066c1b9f66416c218df2958da64b161cf1189224004d32235278fd9d')
 
 package() {
   cd "aide-$pkgver-x86_64-linux"

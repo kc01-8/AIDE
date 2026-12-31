@@ -768,16 +768,12 @@ echo "deb [signed-by=/usr/share/keyrings/aide.gpg arch=amd64] https://kc01-8.git
 sudo apt update && sudo apt install aide-bin
 ```
 
-**Arch**
+**Arch and Omarchy**
 
 ```bash
-yay -S aide-bin    # or aide-git, the newest version built from source
-```
-
-**Omarchy**
-
-```bash
-omarchy pkg aur add aide-bin
+mkdir aide && cd aide
+curl -fLO https://raw.githubusercontent.com/kc01-8/AIDE/main/packaging/aur/aide-bin/PKGBUILD
+makepkg -si
 ```
 
 Then run `aide FOLDER`, or start AIDE from the menu.

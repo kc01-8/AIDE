@@ -11,7 +11,8 @@ rm -rf "$site"
 packaging/site.sh "$site"
 mkdir -p "$site/pool" "$site/dists/stable/main/binary-amd64"
 cp dist/*.deb "$site/pool/"
-gpg --export > "$site/aide.gpg"
+# Not exported here: older versions of GnuPG can write a key in a way that Debian 13 refuses.
+cp packaging/aide.gpg "$site/"
 cd "$site"
 apt-ftparchive packages pool > dists/stable/main/binary-amd64/Packages
 gzip -k9 dists/stable/main/binary-amd64/Packages

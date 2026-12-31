@@ -10,7 +10,7 @@ work=$(mktemp -d)
 cp "packaging/aur/$name/PKGBUILD" "$work/"
 if [ "$name" = aide-bin ]; then
   cp dist/*.tar.gz "$work/"
-  sed -i "s/^pkgver=.*/pkgver=$version/" "$work/PKGBUILD"
+  sed -i "s/^pkgver=.*/pkgver=$version/; s/^sha256sums=.*/sha256sums=('SKIP')/" "$work/PKGBUILD"
 else
   # The checkout belongs to another user than root.
   git config --global --add safe.directory '*'
