@@ -14,7 +14,11 @@ pub struct Door {
 }
 
 fn file(project: &Project) -> Result<PathBuf, String> {
-    Ok(terminal::keep::status_file(&project.set())?.with_extension("window"))
+    file_of(&project.set())
+}
+
+fn file_of(set: &str) -> Result<PathBuf, String> {
+    Ok(terminal::keep::status_file(set)?.with_extension("window"))
 }
 
 /// Has the one that is open show itself. Returns whether there is one.
@@ -23,6 +27,15 @@ pub fn show(project: &Project) -> bool {
     let _ = there.set_read_timeout(Some(Duration::from_secs(2)));
     let mut answer = [0; 2];
     there.write_all(b"show").is_ok() && there.shutdown(std::net::Shutdown::Write).is_ok() && there.read_exact(&mut answer).is_ok()
+}
+
+/// The sets of agents that other windows have open. `own` are those of this one.
+pub fn elsewhere(own: &[String]) -> Vec<String> {
+    let folder = file_of("x").ok().and_then(|f| f.parent().map(PathBuf::from));
+    let files = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten().map(|f| f.path());
+    let doors = files.filter(|f| f.extension().is_some_and(|e| e == "window"));
+    let sets = doors.filter_map(|f| Some((f.file_stem()?.to_str()?.to_owned(), f)));
+    sets.filter(|(set, f)| !own.contains(set) && UnixStream::connect(f).is_ok()).map(|(set, _)| set).collect()
 }
 
 /// Marks the project as open here. None if that cannot be done, which only means that nobody finds it.

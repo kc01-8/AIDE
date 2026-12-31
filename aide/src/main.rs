@@ -56,7 +56,7 @@ use project::Project;
 use screen::Spot;
 use settings_page::Draft;
 use workspace::Space;
-use steps::{Follower, Step, Tested};
+use steps::{Coming, Follower, Step, Tested};
 use team::Team;
 use style::Look;
 use ui::Kind;
@@ -150,7 +150,12 @@ enum Hint {
 
 type TrayIcon = (std::sync::mpsc::Sender<Vec<tray::Line>>, Vec<tray::Line>);
 
+/// How many rows of the roadmap the timeline shows as still to come.
+const NEXT: usize = 4;
+
 struct App {
+    /// Its agents are being ended.
+    quitting: bool,
     /// The workspace on show, and the other one if it was used.
     here: Space,
     other: Option<Box<Space>>,
@@ -260,7 +265,9 @@ enum Message {
     Usage(Box<Usage>),
     Plan(Plan),
     Board(Board),
-    Steps([Vec<Step>; 4]),
+    Steps([Vec<Step>; 4], [Coming; 4]),
+    /// Every agent was ended, so that AIDE can go too.
+    Ended(Result<(), String>),
     Counted(HashMap<String, Graph>),
     /// The list for this place, or the first nine again for 0.
     Pick(usize),
@@ -416,7 +423,7 @@ fn main() -> iced::Result {
     let mut project = match &o.bench {
         Some(_) => None,
         None if o.folder.is_none() => Project::find(&folder).ok(),
-        None => Some(Project::find(&folder).unwrap_or_else(|e| fail(&e))),
+        None => Some(Project::find(&folder).unwrap_or_else(|e| fail(&e)).continued()),
     };
     // Measuring shows a history too, if there is one.
     let history = o.bench.as_ref().and_then(|_| {
@@ -452,6 +459,7 @@ fn main() -> iced::Result {
     let asks = project.is_none() && o.bench.is_none();
     (here.project, here.commits, here.history) = (project, history.clone(), history);
     let mut app = App {
+        quitting: false,
         here,
         other: None,
         serials: 0,
@@ -594,7 +602,7 @@ fn watch(project: &Project, on: impl Fn() -> bool, tell: impl Fn(Message)) {
             moved |= follower.follow(&session.record);
         }
         if moved {
-            tell(Message::Steps(std::array::from_fn(|i| followers[i].steps.clone())));
+            tell(Message::Steps(std::array::from_fn(|i| followers[i].steps.clone()), std::array::from_fn(|i| followers[i].coming())));
         }
         let (now, refs) = (project.documents(), project.stamp());
         // Claims are refs too.
@@ -739,6 +747,10 @@ impl App {
         if !self.in_tray || !self.settings.tray {
             return iced::exit();
         }
+        self.hide()
+    }
+
+    fn hide(&mut self) -> Task<Message> {
         // Nothing is painted without it.
         self.dpi = None;
         (self.painted, self.sheet, self.focused) = (HashMap::new(), None, false);
@@ -806,7 +818,7 @@ impl App {
                 return Task::batch([there, focus, self.show_window()]);
             }
             tray::Act::StopAll => return self.stop_all(),
-            tray::Act::Quit => return iced::exit(),
+            tray::Act::Quit => return self.quit(),
         }
         Task::none()
     }
@@ -1227,8 +1239,14 @@ impl App {
                 return self.switch();
             }
             Message::Plan(plan) => self.plan = plan,
-            Message::Steps(steps) => {
-                self.here.steps = steps;
+            Message::Ended(Ok(())) => return iced::exit(),
+            Message::Ended(Err(why)) => {
+                self.quitting = false;
+                self.here.notice = Some(format!("Agents are still running: {why}"));
+                return self.show_window();
+            }
+            Message::Steps(steps, coming) => {
+                (self.here.steps, self.here.coming) = (steps, coming);
                 self.show_steps();
             }
             Message::Board(board) => {
@@ -2126,6 +2144,23 @@ impl App {
         Task::none()
     }
 
+    /// Ends every agent, also those of projects opened before, and then AIDE. Only what another window
+    /// has open stays.
+    fn quit(&mut self) -> Task<Message> {
+        let spaces = std::iter::once(&self.here).chain(self.other.as_deref());
+        let own: Vec<String> = spaces.filter_map(|s| Some(s.project.as_ref()?.set())).collect();
+        self.quitting = true;
+        let hide = self.hide();
+        let end = away(
+            move || {
+                let elsewhere = instance::elsewhere(&own);
+                terminal::keep::end(|name| Project::set_of(name).is_some_and(|set| !elsewhere.contains(&set)))
+            },
+            Message::Ended,
+        );
+        Task::batch([hide, end])
+    }
+
     /// Stops the agents of both workspaces.
     fn stop_all(&mut self) -> Task<Message> {
         let everyone = || Order::Stop((0..4).collect());
@@ -2193,7 +2228,8 @@ impl App {
             }
             return Task::none();
         }
-        if *now != run {
+        // While quitting, which agents were open stays remembered for the next start.
+        if *now != run || self.quitting {
             return Task::none();
         }
         match session.handle(event) {
@@ -2671,7 +2707,13 @@ impl App {
             }
             note
         });
-        timeline::Timeline { history, version: self.version, states: self.here.states, notes, dpi, full: self.extras.timeline }.into()
+        let board = &self.here.board;
+        let ahead = std::array::from_fn(|i| match self.here.states[i].busy() {
+            true => steps::ahead(&self.here.steps[i], &self.here.coming[i], board.tests, board.docs),
+            false => Vec::new(),
+        });
+        let next = board.doing.iter().chain(&board.todo).take(NEXT).cloned().collect();
+        timeline::Timeline { history, version: self.version, states: self.here.states, notes, ahead, next, dpi, full: self.extras.timeline }.into()
     }
 
     fn corner(&self, i: usize, dpi: f32) -> Element<'_, Message> {

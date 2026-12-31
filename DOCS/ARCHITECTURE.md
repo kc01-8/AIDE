@@ -242,8 +242,8 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
 - **shpool gives sessions the `PATH` of `/etc/environment`** where that has one, as on Ubuntu. `keep::command` starts programs through
   `env PATH=…` for that reason.
 - **Without Git (`Project.git` is false) every agent's place is the user's folder itself.** Nothing of AIDE may be written there, and what resets or
-  commits must stop first: `work`, `changes`, `accept`, `discard`, and all of `claim.rs`. Its sessions have another ID than with Git, so that a
-  project that gets Git later does not continue sessions in the wrong folder.
+  commits must stop first: `work`, `changes`, `accept`, `discard`, and all of `claim.rs`. Its sessions have another ID than with Git. A
+  project that gets Git while they run stays as it is until they have ended (`Project::continued`).
 - **`projects` in the state folder has a line per project: workspace, time, folder.** Lines from before the time was kept have none.
 - **`shpool list` starts shpool's background process,** so `keep::running` is called before several sessions open at once.
 - **Never start Claude Code with `XDG_DATA_HOME` changed.** Its updater installs itself there and points the user's `claude`
@@ -270,6 +270,15 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
   that is working or asking something cannot be removed, because nobody would see it.
 - **A session started before its hooks existed shows as "open"** and gets no light until it is started again.
 - **Claude Code's `Stop` hook does not run on Escape;** the `Interrupt` hook does. Both are needed for a correct light.
+- **What is right of NOW is drawn beside the canvas**, as text and small boxes after each line's name, for as long as there is room. It is not part of
+  the history, so the camera still ends at Now. `steps::ahead` only says "tests" or "docs" is due after an edit, if the project has them, and "build" only if
+  the agent built before. Messages that wait come from `queue-operation` lines of the session's record.
+- **Agents sign as `NAME:AGENT`** through `GIT_AUTHOR_NAME` in their session (`Project::signed`), so only sessions opened since then do. The committer and the
+  address stay the user's. Work accepted before that is known by its merge (`History::maker`).
+- **`Project.git` says whether agents have copies, not whether there is history.** A folder that gets Git while open shows its log at once, with every
+  agent at its HEAD.
+- **Quit ends sessions by name** (`Project::set_of`), in every project except those another window has open. Then it stops shpool's
+  background process, found through its socket, if no session is left. `App.quitting` keeps the ended agents remembered as open.
 - **A full-screen timeline hides the agents but keeps their sizes** (`Places.tall`), so their programs do not redraw. Dragging it
   costs 2.1 ms per step against 1.6 ms at the usual size (1600x1000, 3,000 commits, two cores; `check.py scroll`).
 - **Keep the timeline's shapes in its `canvas::Cache`.** Rebuilding them on every frame cost 2 ms with 9,589 commits, even while

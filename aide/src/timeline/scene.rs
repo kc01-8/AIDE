@@ -8,6 +8,21 @@ use crate::style;
 
 pub type Rgb = [u8; 3];
 
+/// The colour of someone's work: that of the agent, or else one of the style's for each person.
+pub fn tint(h: &History, who: usize, agent: Option<usize>) -> Rgb {
+    let colors = style::now();
+    let agent = agent.or(h.people[who].agent);
+    if let Some(i) = agent {
+        return colors.agents[i];
+    }
+    // Not one that looks like an agent's, as long as the style has others.
+    let far = |c: &&Rgb| colors.agents.iter().all(|a| a.iter().zip(*c).map(|(a, c)| a.abs_diff(*c) as u32).sum::<u32>() > 60);
+    let free: Vec<&Rgb> = colors.lines.iter().filter(far).collect();
+    // The user's own agents take no place in the row.
+    let at = h.people[..who].iter().filter(|p| p.agent.is_none()).count();
+    if free.is_empty() { colors.lines[at % colors.lines.len()] } else { *free[at % free.len()] }
+}
+
 pub enum Cmd {
     Move(f32, f32),
     Curve([f32; 6]),
@@ -25,6 +40,8 @@ pub enum Shape {
 /// Connectors crossing more lanes than this are cut to a stub at each end. Drawn whole, they hide
 /// the lanes they pass over and say little about where they go.
 const REACH: usize = 4;
+/// In full screen there is room for longer ones.
+const FULL_REACH: usize = 12;
 
 /// A rectangle in timeline pixels: unit * scale across, lane * lane height down.
 #[derive(Clone, Copy)]
@@ -37,6 +54,8 @@ pub struct Area {
     pub lane: f64,
     /// Pixels per point, for line widths and dot sizes.
     pub dpi: f64,
+    /// Full screen, where old branches count as much as the new ones.
+    pub full: bool,
 }
 
 fn fade(v: f64, from: f64, to: f64) -> f32 {
@@ -75,7 +94,7 @@ pub fn shapes(h: &History, states: [State; 4], a: Area, new: &[(usize, f32)]) ->
         }
         let y = row(b.lane);
         let ends = [b.fork, b.merge].map(|c| c.map(|c| h.lane_of[c]));
-        let near_lane = |to: usize| to.abs_diff(b.lane) <= REACH;
+        let near_lane = |to: usize| to.abs_diff(b.lane) <= if a.full { FULL_REACH } else { REACH };
         let seen = |lane: usize| (top..=bottom).contains(&row(lane));
         // Something shows if the line itself, either end, or a connector between them does.
         let shows = seen(b.lane)
@@ -93,10 +112,10 @@ pub fn shapes(h: &History, states: [State; 4], a: Area, new: &[(usize, f32)]) ->
         let color = match b.agent {
             Some(agent) => colors.agents[agent],
             None if i == 0 => colors.ink,
-            None => colors.lines[i % colors.lines.len()],
+            None => b.who.map_or(colors.lines[i % colors.lines.len()], |who| tint(h, who, None)),
         };
         // Old lines step back behind the ones that are moving now.
-        let alpha = if i == 0 || b.agent.is_some() { alpha } else { alpha * 0.55 };
+        let alpha = if i == 0 || b.agent.is_some() || a.full { alpha } else { alpha * 0.55 };
 
         let bend = (22.0 * d).min((end - start) / 2.0);
         let px = |v: f64| (v.clamp(left - 100.0, right + 100.0) - a.x) as f32;
@@ -162,7 +181,9 @@ pub fn shapes(h: &History, states: [State; 4], a: Area, new: &[(usize, f32)]) ->
                 } * d as f32;
                 let act = h.commits[c].act.and_then(|act| Act::COLORED.iter().position(|a| *a == act));
                 let own = act.and_then(|i| colors.acts[i]);
-                let (color, r) = own.map_or((color, r), |own| (own, r * 1.4));
+                // An agent's commit on the main line is in the agent's colour.
+                let by = h.commits[c].who.and_then(|who| h.people[who].agent).map(|i| colors.agents[i]);
+                let (color, r) = own.map_or((by.unwrap_or(color), r), |own| (own, r * 1.4));
                 let busy = level == Level::Now && b.agent.is_some_and(|i| states[i].busy());
                 let solid = busy || own.is_some();
                 let (x, y) = ((unit(c) - a.x) as f32, py(y));

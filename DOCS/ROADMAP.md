@@ -22,7 +22,7 @@ starting, claim what you take, and don't duplicate.
 | Accept, Send back, Discard | 🚧 to check | kc / main |  |
 | Master prompt run by Claude | 🚧 to check | kc / main | Sonnet hands out what is not an exact command. Use on real work |
 | Full-screen timeline on Alt+Down, with more room per agent | 🚧 to check | kc / main | Alt+Down twice |
-| Timeline | 🚧 to check | kc / main | Missing: running tests, queued work, opening a past point |
+| Timeline | 🚧 to check | kc / main | Missing: opening a past point |
 | Agents' lines rejoin on a merge, and break off when work begins again | 🚧 to check | kc / main |  |
 | Timeline dots in a color per action | 🚧 to check | kc / main | Tests red or green, docs yellow. Changeable in Settings |
 | Docs that four agents can change at the same time | 🚧 to check | kc / main | Accept merges `DOCS/*.md` line by line |
@@ -46,6 +46,10 @@ starting, claim what you take, and don't duplicate.
 | Paste a folder into the master prompt to set the project | 🚧 to check | kc / main | Asks [Y/n] first |
 | Clickable links in terminals | 🚧 to check | kc / main | Ctrl and a click |
 | Open any folder, without Git | 🚧 to check | kc / main | Agents then share the folder itself: no copies, no Accept |
+| Timeline picks up Git that a folder gets while it is open | 🚧 to check | kc / main | An imported remote did not show |
+| Planned work on the timeline, right of NOW | 🚧 to check | kc / main | Tests, builds and tasks to come: faded, with dotted lines |
+| Full-screen timeline: every branch with who made it | 🚧 to check | kc / main | Agents commit as NAME:AGENT. Colors from the style |
+| Tray: Quit stops all agents and closes AIDE | 🚧 to check | kc / main | One Quit. Closing to the tray is what keeps agents running |
 | First page: projects by when they were last open | 🚧 to check | kc / main | Today, yesterday, last week and so on; empty ones hidden |
 | Claude Code's trust question once, not in each agent | 🚧 to check | kc / main | The others open after the answer |
 | Glow and motion | 🚧 to check | kc / main | Focus glow that glides, a yellow one that closes in, dots that pop in. Off switches in Settings |

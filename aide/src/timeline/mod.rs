@@ -8,6 +8,7 @@ mod paint;
 mod scene;
 
 use crate::agent::State as Doing;
+use crate::steps::Ahead;
 use crate::{glow, style};
 use camera::{Camera, LANE};
 use history::{History, Level};
@@ -31,6 +32,10 @@ pub struct Timeline<'a> {
     pub states: [Doing; 4],
     /// What to say next to each agent's end of the line.
     pub notes: [String; 4],
+    /// What each agent is likely to do next.
+    pub ahead: [Vec<Ahead>; 4],
+    /// What the project's roadmap has next.
+    pub next: Vec<String>,
     pub dpi: f32,
     /// Has most of the window, so the lanes spread out and each one shows its names.
     pub full: bool,
@@ -39,18 +44,18 @@ pub struct Timeline<'a> {
 /// How far below the top the focused lane sits.
 const FOCUS: f32 = 50.0;
 const LABEL: f32 = 12.0;
+/// The dotted line before something that is still to come.
+const DOTS: f32 = 32.0;
 /// Where Now rests, along the width. The room after it is for what is going on.
 const ANCHOR: f32 = 0.74;
-/// Your project's line and four agents.
-const FIVE: usize = 5;
 const MOST: f64 = 240.0;
 
-/// Room for each lane. A full-screen timeline spreads the first five over its height.
+/// Room for each lane. A full-screen timeline spreads all of them over its height, if they fit.
 fn row(height: f32, full: bool, lanes: usize) -> f64 {
     if !full {
         return LANE;
     }
-    let gaps = lanes.clamp(2, FIVE) - 1;
+    let gaps = lanes.max(2) - 1;
     ((height - 2.0 * FOCUS) as f64 / gaps as f64).clamp(LANE, MOST)
 }
 
@@ -68,13 +73,15 @@ struct State {
     last_move: Instant,
     version: u32,
     /// What the last picture was made from.
-    shown: (u32, [Doing; 4], [String; 4]),
+    shown: Shown,
     /// Changes with every new picture; see `draw`.
     picture: u8,
     /// What was on it before, and what came since, for as long as that stands out.
     known: HashSet<Mark>,
     new: Vec<(Mark, Instant)>,
 }
+
+type Shown = (u32, [Doing; 4], [String; 4], [Vec<Ahead>; 4], Vec<String>);
 
 /// Tells the same commit or step in another history.
 type Mark = (i64, String);
@@ -127,8 +134,14 @@ impl Labels {
     }
 }
 
+impl Timeline<'_> {
+    fn shown(&self) -> Shown {
+        (self.version, self.states, self.notes.clone(), self.ahead.clone(), self.next.clone())
+    }
+}
+
 impl State {
-    fn view(&self, bounds: Rectangle, dpi: f32) -> Area {
+    fn view(&self, bounds: Rectangle, dpi: f32, full: bool) -> Area {
         let d = dpi as f64;
         let scale = self.cam.scale * d;
         Area {
@@ -139,6 +152,7 @@ impl State {
             scale,
             lane: self.cam.row * d,
             dpi: d,
+            full,
         }
     }
 
@@ -169,7 +183,7 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
             last_frame: now,
             last_move: now,
             version: self.version,
-            shown: (self.version, self.states, self.notes.clone()),
+            shown: self.shown(),
             picture: 0,
             known: marks(self.history).collect(),
             new: Vec::new(),
@@ -190,7 +204,7 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                 s.last_frame = Instant::now();
             }
         }
-        let shown = (self.version, self.states, self.notes.clone());
+        let shown = self.shown();
         if s.shown != shown {
             s.shown = shown;
             s.picture = s.picture.wrapping_add(1);
@@ -316,7 +330,7 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
         let s = tree.state.downcast_ref::<State>();
         let h = self.history;
         let bounds = layout.bounds();
-        let view = s.view(bounds, self.dpi);
+        let view = s.view(bounds, self.dpi, self.full);
 
         let fill = |r: &mut Renderer, x: f32, y: f32, w: f32, height: f32, color: Color| {
             let area = Rectangle::new(Point::new(x, y), Size::new(w, height));
@@ -338,7 +352,7 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
         };
         let mut words = s.words.borrow_mut();
         words.next_frame(s.animating);
-        // Gives the place it starts at. What would go past `end` moves to the left, or is left out.
+        // Gives the places it starts and ends at. What would go past `end` moves to the left, or is left out.
         let mut fit = |r: &mut Renderer, content: &str, x: f32, y: f32, end: f32, may_move: bool, color, alpha: f32| {
             let mut p = words.get(content, LABEL * self.dpi, color, alpha)?;
             let most = end - (p.x + p.w) as f32 / self.dpi;
@@ -348,8 +362,9 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
             let x = x.min(most);
             p.x += ((x - bounds.x) * self.dpi).round() as i64;
             p.y += ((y - bounds.y) * self.dpi).round() as i64;
+            let to = x + (p.w as f32) / self.dpi;
             place(r, p);
-            Some(x)
+            Some((x, to))
         };
         let x_of = |unit: f64| {
             bounds.x + ((unit - s.cam.x) * s.cam.scale) as f32 + bounds.width * ANCHOR
@@ -406,6 +421,23 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                 if lane_y - 22.0 < bounds.y + 5.0 + LABEL {
                     continue;
                 }
+                // Who made each branch, at its start or, while that is out of view, at the edge.
+                let mut names: Vec<(f32, f32)> = Vec::new();
+                for b in h.branches.iter().skip(1).filter(|b| self.full && b.lane == lane && !b.resting) {
+                    let Some((name, agent)) = b.who.and_then(|_| h.maker(b)) else { continue };
+                    let last = b.merge.unwrap_or(*b.commits.last().expect("lines have commits"));
+                    let (start, end) = (x_of(b.fork.map_or(h.commits[b.commits[0]].x, |_| b.leaves)), x_of(h.commits[last].x));
+                    if end < bounds.x + 40.0 || start > bounds.x + bounds.width || end - start < 24.0 {
+                        continue;
+                    }
+                    let x = (start + 27.0).max(bounds.x + 10.0);
+                    let color = scene::tint(h, b.who.unwrap_or(0), agent);
+                    if names.iter().all(|&(from, to)| x > to + 8.0 || x + 40.0 < from)
+                        && let Some(at) = fit(r, &name, x, lane_y - 22.0, now - 8.0, false, color, 1.0)
+                    {
+                        names.push(at);
+                    }
+                }
                 let from = commits.partition_point(|&c| x_of(h.commits[c].x) < bounds.x - 260.0);
                 let to = commits.partition_point(|&c| x_of(h.commits[c].x) <= bounds.x + bounds.width);
                 // From the newest back. That one makes room for Now, and the one before it for that.
@@ -413,14 +445,18 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                 for (i, &c) in commits[from..to].iter().rev().enumerate() {
                     let c = &h.commits[c];
                     let a = if c.level == Level::Commit { 0.6 } else { 0.95 };
-                    if let Some(x) = fit(r, &c.label, x_of(c.x) - 3.0, lane_y - 22.0, end, i == 0, main, a) {
+                    let (left, right) = (x_of(c.x) - 11.0, x_of(c.x) + c.label.chars().count() as f32 * LABEL * 0.6 + 8.0);
+                    if names.iter().any(|&(from, to)| left < to && right > from) {
+                        continue;
+                    }
+                    if let Some((x, _)) = fit(r, &c.label, x_of(c.x) - 3.0, lane_y - 22.0, end, i == 0, main, a) {
                         end = x - 8.0;
                     }
                 }
             }
 
             let mut write = |r: &mut Renderer, content: &str, x: f32, y: f32, color, alpha: f32| {
-                fit(r, content, x, y, f32::INFINITY, false, color, alpha);
+                fit(r, content, x, y, f32::INFINITY, false, color, alpha).map(|(_, to)| to)
             };
             for b in h.branches.iter().filter(|b| b.agent.is_some() || b.lane == 0) {
                 let last = &h.commits[*b.commits.last().expect("lines have commits")];
@@ -432,7 +468,33 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                     Some(i) => (self.notes[i].as_str(), colors.agents[i]),
                     None => ("Your project", main),
                 };
-                write(r, words, x_of(last.x) + 16.0, y - LABEL * 0.7, color, 1.0);
+                let Some(mut x) = write(r, words, x_of(last.x) + 16.0, y - LABEL * 0.7, color, 1.0) else { continue };
+                // What is still to come, for as long as there is room.
+                let next = self.next.iter().map(|words| (words.as_str(), false));
+                let ahead = b.agent.map(|i| self.ahead[i].iter().map(|a| (a.words.as_str(), a.begun)));
+                let all: Vec<_> = ahead.map_or_else(|| next.collect(), Iterator::collect);
+                for (words, begun) in all {
+                    let words = history::shorten(words);
+                    let room = words.chars().count() as f32 * LABEL * 0.62 + DOTS + 16.0;
+                    if x + room > bounds.x + bounds.width - 8.0 {
+                        break;
+                    }
+                    let alpha = if begun { 0.75 } else { 0.42 };
+                    let tint = Color { a: alpha, ..style::color(color) };
+                    let mut dot = x + 9.0;
+                    while dot < x + DOTS - 5.0 {
+                        fill(r, dot, y - 1.0, 2.0, 2.0, tint);
+                        dot += 5.0;
+                    }
+                    let ring = Rectangle { x: x + DOTS - 1.0, y: y - 3.5, width: 7.0, height: 7.0 };
+                    let border = iced::Border { color: tint, width: 1.5, radius: 3.5.into() };
+                    if ring.y >= bounds.y && ring.y + ring.height <= bounds.y + bounds.height {
+                        let inside = if begun { tint } else { Color::TRANSPARENT };
+                        r.fill_quad(renderer::Quad { bounds: ring, border, ..Default::default() }, inside);
+                    }
+                    let Some(to) = write(r, &words, x + DOTS + 11.0, y - LABEL * 0.7, color, alpha) else { break };
+                    x = to;
+                }
             }
 
             // Dates sit at fixed places in the history, twice as many each time there is room.
@@ -487,8 +549,8 @@ mod tests {
             for height in [300.0, 600.0, 900.0, 2000.0] {
                 let room = row(height, true, lanes);
                 assert!((LANE..=MOST).contains(&room));
-                let last = FOCUS as f64 + (lanes.min(FIVE) - 1) as f64 * room;
-                assert!(last < height as f64, "{lanes} {height}");
+                let last = FOCUS as f64 + (lanes - 1) as f64 * room;
+                assert!(last < height as f64 || room == LANE, "{lanes} {height}");
             }
         }
         assert!(row(700.0, true, 5) > 3.0 * LANE);

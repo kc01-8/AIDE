@@ -363,6 +363,14 @@ try:
                 f.write(text.replace(f"| {item} | todo |", f"| {item} | done |"))
             tool(agent, "Edit", filePath=at + "CHANGELOG.md", structuredPatch=[])
 
+        # Work of other people, and of their agents.
+        for name, what in (("Sam", "Scales"), ("Sam:Alpha", "Till"), ("Robin", "Sign")):
+            git("switch", "-q", "-c", what.lower())
+            for n in range(3):
+                git("commit", "-q", "--allow-empty", "-m", f"{what} {n + 1}", "--author", f"{name} <x@example.org>")
+            git("switch", "-q", "main")
+            git("commit", "-q", "--allow-empty", "-m", f"Before {what.lower()}")
+            git("merge", "-q", "--no-ff", "-m", f"Add {what.lower()}", what.lower())
         # Three at once, all from the same commit.
         for agent, item, broken in (("alpha", "Tea", True), ("bravo", "Coffee", False), ("charlie", "Cake", False)):
             work(agent, item, broken)
@@ -384,6 +392,8 @@ try:
             text = f.read()
         expect("and so are three rows next to each other", text.count("done") == 3 and text.count("\n") == 5)
         expect("the project is clean", git("status", "--porcelain") == "")
+        authors = set(git("log", "--format=%an").split("\n"))
+        expect(f"agents sign as theirs {sorted(authors)}", all(any(n.endswith(f":{a}") for n in authors) for a in ("Alpha", "Bravo", "Charlie")))
         shot("timeline-merged")  # All three are back on your line.
         git("commit", "-q", "--allow-empty", "-m", "Yours")
         time.sleep(1.5)
@@ -391,6 +401,12 @@ try:
             f.write("working\n")
         log("bravo", "user", "Sell more coffee")
         tool("bravo", "Edit", filePath="/x/more.rs", structuredPatch=[])
+        # Tests run now, and a build and a message are still to come.
+        tool("bravo", "Bash", {"command": "cargo build"})
+        tool("bravo", "Edit", filePath="/x/more.rs", structuredPatch=[])
+        log("bravo", "assistant", [{"type": "tool_use", "id": "long", "name": "Bash", "input": {"command": "cargo test"}}])
+        with open(f"{home}/bravo.jsonl", "a") as f:
+            f.write(json.dumps({"type": "queue-operation", "operation": "enqueue", "timestamp": "2026-12-31T10:00:00.000Z", "content": "Then the icon"}) + "\n")
         time.sleep(2)
         key("Alt_L+Down")
         time.sleep(0.3)
@@ -398,6 +414,9 @@ try:
         key("Alt_L+Down")
         time.sleep(1)
         shot("timeline-full")
+        key("Left")
+        time.sleep(1.5)
+        shot("timeline-names")  # Sam, Sam:Alpha and Robin at their branches.
         app.terminate()
         app.wait()
         # With Claude itself, or its stand-in, the line above the timeline has everyone's context.
@@ -1418,6 +1437,24 @@ try:
         write("accept alpha\n")
         time.sleep(0.6)
         shot("anywhere-accept")  # There is nothing to accept.
+
+        # It gets Git and a roadmap while its agents run. They go on as before.
+        os.mkdir(f"{cafe}/DOCS")
+        with open(f"{cafe}/DOCS/ROADMAP.md", "w") as f:
+            f.write("| Item | Status |\n|---|---|\n| Tea | 🔲 |\n")
+        for args in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "Begin"]):
+            subprocess.run(["git", "-C", cafe, *args], env=env, check=True)
+        time.sleep(4)
+        shot("anywhere-live")  # The timeline has its history now.
+        close()
+        guard = subprocess.run([program, "--guard", cafe], input='{"tool_name": "Edit", "tool_input": {}}', env=env, capture_output=True, text=True)
+        expect("agents in the folder itself need no claim once it has Git", guard.returncode == 0)
+        app = hidden_screen.start(env, program, *common, cafe, "--", "bash", "--norc")
+        time.sleep(2)
+        shot("anywhere-git")
+        write("echo again > e.txt\n")
+        time.sleep(0.5)
+        expect("and are still there when it is opened again", os.path.exists(f"{cafe}/e.txt") and copies("cafe") == [])
         close()
 
         # The first page, with projects from long ago.
@@ -1505,7 +1542,7 @@ exec bash --norc
         sizes = [w for w, h, data in tray.get("IconPixmap") if len(data) == 4 * w * h]
         expect(f"in the sizes trays use {sizes}", {22, 32, 48} <= set(sizes))
         names = list(tray.menu())
-        expect(f"its menu {names}", names == ["Show AIDE", "Alpha: open", "Bravo: open", "Stop all agents", "Quit, agents keep running"])
+        expect(f"its menu {names}", names == ["Show AIDE", "Alpha: open", "Bravo: open", "Stop all agents", "Quit"])
         folder = os.listdir(f"{home}/data/aide/worktrees")[0]
         with open(f"{home}/run/aide/{folder}-bravo.status", "w") as f:
             f.write("waiting\n")
@@ -1547,16 +1584,33 @@ exec bash --norc
         tray.show()
         time.sleep(1.2)
         expect("and the icon with the tray", len(tray.items) == 1)
-        tray.choose("Quit, agents keep running")
-        time.sleep(1)
-        expect("quit ends it", app.poll() is not None)
-        left = subprocess.run(["pgrep", "-f", f"shpool .*{home}/run/aide/.* daemon"], capture_output=True, text=True).stdout
-        expect("its agents are still there", left != "")
+        write("sleep 987\n")
+        time.sleep(0.4)
+        mine = f"{home}/data/aide/worktrees"
+        def inside():
+            found = []
+            for pid in filter(str.isdigit, os.listdir("/proc")):
+                try:
+                    if os.readlink(f"/proc/{pid}/cwd").startswith(mine):
+                        found.append(pid)
+                except OSError:
+                    pass
+            return found
+        expect("agents run something", len(inside()) >= 3)
+        tray.choose("Quit")
+        began = time.time()
+        while app.poll() is None and time.time() - began < 12:
+            time.sleep(0.1)
+        expect(f"Quit ends it, after {time.time() - began:.1f} s", app.poll() is not None)
+        time.sleep(0.5)
+        left = subprocess.run(["pgrep", "-af", f"shpool .*{home}/run/aide/"], capture_output=True, text=True).stdout
+        expect(f"with every agent and shpool {left}{inside()}", left == "" and inside() == [])
         with open(f"{home}/config/no-tray.toml", "w") as f:
             f.write("tray = false\n")
         tray.items.clear()
         app = start("--settings", f"{home}/config/no-tray.toml")
-        time.sleep(1)
+        time.sleep(1.5)
+        expect("the next start opens the same agents again", len(inside()) >= 2)
         expect("no icon if it is turned off", tray.items == [])
         close()
         expect("and the x ends it", app.poll() is not None)

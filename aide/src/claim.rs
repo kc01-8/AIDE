@@ -511,10 +511,11 @@ pub fn mode() -> Mode {
     crate::settings_path().map(|file| crate::look::Settings::load(&file).unwrap_or_default().claims).unwrap_or_default()
 }
 
-/// Whether agents in this copy have to claim. Claims are kept in Git, so without it they do not.
+/// Whether agents in this copy have to claim. Those that work in the user's own folder do not, also when
+/// it got Git after they were opened.
 fn needed(copy: &Path) -> bool {
     let known = || std::fs::read_to_string(copy.join(ROADMAP)).is_ok_and(|text| claimable(&text));
-    mode() != Mode::Off && known() && !Project::find(copy).is_ok_and(|p| !p.git)
+    mode() != Mode::Off && known() && !Project::find(copy).is_ok_and(|p| !p.git || p.agent_in(copy).is_none())
 }
 
 /// The project and the agent's name, from a folder within its copy.

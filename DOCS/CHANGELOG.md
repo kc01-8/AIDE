@@ -13,6 +13,14 @@
 
 ---
 
+## 2026-12-31 — What comes next, and who made what
+- **The timeline shows what is next,** right of Now, faint and dotted: builds and tests that run, those still due, docs, waiting messages, and
+  the next rows of the roadmap.
+- **Every branch has a name in full screen:** who made it, with a color from the style. Agents commit as `NAME:AGENT`, such as `Sam:Alpha`.
+- **Quit in the tray ends everything:** all agents, their programs and AIDE. Closing the window is what keeps agents running.
+- **A folder that gets Git while it is open** shows its history at once. Its agents go on in the folder, and need no claim there, until they are closed.
+- Code: `steps::ahead`, `Follower::coming`, `History.people`, `keep::end`, `Project::set_of`, `Project::continued`, `instance::elsewhere`.
+
 ## 2026-12-31 — Ubuntu finds Claude Code
 - Agents get the `PATH` that AIDE was started with. On Ubuntu they got the system's own, which leaves out programs in the home folder, such as
   Claude Code.

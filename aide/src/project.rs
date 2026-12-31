@@ -93,6 +93,20 @@ impl Project {
         Ok(Self { name, root, shared, id, second: false, git })
     }
 
+    /// The same project the way it was open before: agents that still run in the folder itself stay
+    /// there, although it has Git by now. Slow: runs shpool.
+    pub fn continued(self) -> Self {
+        if !self.git {
+            return self;
+        }
+        let id = format!("{}-{:08x}", self.id.rsplit_once('-').map_or("", |(name, _)| name), hash(&format!("{}/", self.root.display())));
+        let before = format!("{id}-");
+        match keep::running().is_ok_and(|all| all.iter().any(|name| name.starts_with(&before))) {
+            true => Self { id, git: false, shared: self.root.clone(), ..self },
+            false => self,
+        }
+    }
+
     /// Agent `i` in the names of branches, folders and sessions.
     pub fn agent(&self, i: usize) -> String {
         AGENTS[i].to_lowercase() + if self.second { SECOND } else { "" }
@@ -139,6 +153,15 @@ impl Project {
         format!("{}{}", self.id, if self.second { SECOND } else { "" })
     }
 
+    /// The set that the session `name` belongs to, if it is one of an agent.
+    pub fn set_of(name: &str) -> Option<String> {
+        let (rest, second) = name.strip_suffix(SECOND).map_or((name, ""), |rest| (rest, SECOND));
+        let (id, agent) = rest.rsplit_once('-')?;
+        let (_, hash) = id.rsplit_once('-')?;
+        let ours = AGENTS.iter().any(|a| a.eq_ignore_ascii_case(agent)) && hash.len() == 8 && hash.bytes().all(|b| b.is_ascii_hexdigit());
+        ours.then(|| format!("{id}{second}"))
+    }
+
     /// Keeps which agents are open for the next start.
     pub fn remember(&self, open: [bool; 4]) -> Result<(), String> {
         let file = data()?.join("open").join(self.set());
@@ -170,7 +193,13 @@ impl Project {
             self.copy(&copy, &self.branch(i))?;
         }
         let docs = docs::plugin(&data()?)?;
-        keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)))
+        keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)), &self.signed(i))
+    }
+
+    /// Has what agent `i` commits say so, as in "Sam:Alpha". The address stays the user's.
+    fn signed(&self, i: usize) -> Vec<(&'static str, String)> {
+        let own = git(&self.root, &["config", "user.name"]).unwrap_or_default();
+        if own.is_empty() { Vec::new() } else { vec![("GIT_AUTHOR_NAME", format!("{own}:{}", crate::agent::name(i)))] }
     }
 
     pub fn place(&self, i: usize) -> Result<PathBuf, String> {
@@ -228,9 +257,10 @@ impl Project {
                 folders.for_each(|e| walk(&e.path(), depth - 1, all));
             }
         }
+        let place = if self.git { self.shared.clone() } else { self.root.join(".git") };
         let mut all = 0;
         for (name, depth) in [("HEAD", 0), ("packed-refs", 0), ("reftable", 0), ("refs", 6)] {
-            walk(&self.shared.join(name), depth, &mut all);
+            walk(&place.join(name), depth, &mut all);
         }
         all
     }
@@ -283,7 +313,9 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
         }
         if !git(&copy, &["status", "--porcelain"])?.is_empty() {
             git(&copy, &["add", "-A"])?;
-            git(&copy, &["commit", "-q", "-m", &format!("{name}: {about}")])?;
+            let signed = self.signed(i);
+            let signed: Vec<_> = signed.iter().map(|(name, value)| (*name, value.as_str())).collect();
+            git_with(&copy, &["commit", "-q", "-m", &format!("{name}: {about}")], &signed)?;
         }
         let docs = self.docs_merge(copy.with_file_name("attributes"))?;
         let with = |args: &[&str]| git(&self.root, &[&["-c", &docs[0], "-c", &docs[1]], args].concat());
@@ -395,10 +427,19 @@ mod tests {
         std::fs::remove_file(root.join("kept.txt")).unwrap();
         git(&root, &["init", "-q"]).unwrap();
         assert!(!Project::find(&root).unwrap().git, "nothing to start copies from yet");
+        let before = plain.stamp();
         commit(&root);
+        // It was open without Git, and shows the history from now on.
+        assert_ne!(plain.stamp(), before);
+        let history = crate::timeline::history::load(&plain, [true; 4]).unwrap();
+        assert!(history.commits.iter().all(|c| c.label != "Folder created") && history.lanes == 5);
         let project = Project::find(&root).unwrap();
         assert_eq!(project.name, "my app");
         assert!(project.session(0).starts_with("my-app-") && project.session(0).ends_with("-alpha"));
+        assert_eq!(Project::set_of(&project.session(0)), Some(project.set()));
+        let second = Project { second: true, ..project.clone() };
+        assert_eq!(Project::set_of(&second.session(3)), Some(second.set()));
+        assert!(["alpha", "work-alpha", "my-app-12345678-x"].iter().all(|n| Project::set_of(n).is_none()));
 
         let copy = dir.0.join("alpha");
         project.copy(&copy, &project.branch(0)).unwrap();

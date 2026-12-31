@@ -7,7 +7,7 @@ use crate::ui::{self, Kind, words};
 use crate::{App, Corner, MIDDLE, Message, agent, board, style, usage};
 use crate::timeline::history::History;
 use crate::facts::Graph;
-use crate::steps::Step;
+use crate::steps::{Coming, Step};
 use iced::widget::{column, container, row, text};
 use iced::{Element, Length};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -50,6 +50,7 @@ pub struct Space {
     /// The same without what the agents did since their last commits.
     pub commits: Option<Arc<History>>,
     pub steps: [Vec<Step>; 4],
+    pub coming: [Coming; 4],
     /// Who gets a line without a name, once there is one: an agent, or 4 for all.
     pub aim: Option<usize>,
     /// The user picked them, so commands go there too.
@@ -114,6 +115,7 @@ impl Space {
             history: None,
             commits: None,
             steps: Default::default(),
+            coming: Default::default(),
             aim: None,
             chosen: false,
             asked: Vec::new(),
@@ -319,7 +321,8 @@ impl App {
     /// Whether a project can be opened in this workspace, and with which set of agents.
     fn ready(&self) -> impl FnOnce(Project) -> Result<Project, String> + Send + use<> {
         let other = self.other.as_ref().and_then(|o| o.project.as_ref()).map(|p| p.root().to_owned());
-        move |mut project| {
+        move |project| {
+            let mut project = project.continued();
             project.second = other.is_some_and(|o| o == project.root());
             match instance::show(&project) {
                 true => Err(format!("{} is open in another window", project.name)),

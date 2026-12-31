@@ -111,7 +111,7 @@ impl Tray for Item {
         if !self.lines.is_empty() {
             all.extend([MenuItem::Separator, Self::button("Stop all agents", Act::StopAll)]);
         }
-        all.push(Self::button("Quit, agents keep running", Act::Quit));
+        all.push(Self::button("Quit", Act::Quit));
         all
     }
 

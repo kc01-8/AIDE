@@ -16,6 +16,8 @@ pub struct Board {
     /// Whether there is a roadmap or a change log at all.
     pub docs: bool,
     pub claims: Vec<Claim>,
+    /// Whether the project has tests, going by its files.
+    pub tests: bool,
 }
 
 pub fn document(root: &Path, name: &str) -> String {
@@ -65,6 +67,7 @@ impl Board {
         let mut board = Self::read(root);
         // The claims know it before the roadmap here does.
         board.claims = claim::all(project);
+        board.tests = !crate::master::tests(root).is_empty();
         let free = |title: &String| !board.claims.iter().any(|c| c.is(title));
         board.doing.retain(free);
         board.todo.retain(free);

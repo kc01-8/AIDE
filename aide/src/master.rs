@@ -275,7 +275,7 @@ fn now(project: &Project, seen: &[Seen; 4]) -> String {
 }
 
 /// How the project's tests are run, going by its files.
-fn tests(root: &Path) -> String {
+pub fn tests(root: &Path) -> String {
     let command = |folder: &Path| {
         let has = |name: &str, words: &str| std::fs::read_to_string(folder.join(name)).is_ok_and(|text| text.contains(words));
         if has("Cargo.toml", "") {

@@ -28,6 +28,17 @@ pub struct Commit {
     pub time: i64,
     /// What a step did, or a claim.
     pub act: Option<Act>,
+    /// Its place in `History::people`. Steps have none.
+    pub who: Option<usize>,
+}
+
+/// Someone who made commits: a person, or a person's agent.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Person {
+    /// Such as "Sam", or "Sam:Alpha".
+    pub name: String,
+    /// One of the user's own agents.
+    pub agent: Option<usize>,
 }
 
 /// A run of commits along first parents, drawn as one line.
@@ -42,6 +53,8 @@ pub struct Branch {
     pub lane: usize,
     /// Commit indices, oldest first.
     pub commits: Vec<usize>,
+    /// Who made most of it.
+    pub who: Option<usize>,
     /// The commit this left from, and the one it was merged into.
     pub fork: Option<usize>,
     pub merge: Option<usize>,
@@ -52,6 +65,8 @@ pub struct History {
     /// Oldest first, with parents before children, so `x` only grows.
     pub commits: Vec<Commit>,
     pub branches: Vec<Branch>,
+    /// In the order of their first commits.
+    pub people: Vec<Person>,
     /// The lane of each commit's branch.
     pub lane_of: Vec<usize>,
     pub lanes: usize,
@@ -65,6 +80,7 @@ pub struct Raw {
     pub date: String,
     pub tag: Option<String>,
     pub subject: String,
+    author: String,
 }
 
 fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
@@ -86,12 +102,14 @@ const MOST: &str = "--max-count=20000";
 /// `agents` have a branch to show, even before their first commit.
 pub fn load(project: &Project, agents: [bool; 4]) -> Result<History, String> {
     let repo = project.root();
-    if !project.git {
+    // A folder can get Git while its agents work there.
+    let begun = project.git || git(repo, &["rev-parse", "--verify", "--quiet", "HEAD"]).is_ok();
+    if !begun {
         // Only what the agents do is known, so their lines begin at the folder itself.
         let made = std::fs::metadata(repo).and_then(|m| m.created()).ok();
         let time = made.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_secs() as i64);
         let date = if time > 0 { crate::usage::when(time, c"%b %d %H:%M") } else { String::new() };
-        let start = Raw { id: "start".into(), parents: Vec::new(), time, date, tag: None, subject: "Folder created".into() };
+        let start = Raw { id: "start".into(), parents: Vec::new(), time, date, tag: None, author: String::new(), subject: "Folder created".into() };
         let tips: Vec<_> = (0..4).filter(|&i| agents[i]).map(|i| (i, "start".to_owned())).collect();
         return arrange(vec![start], "start", &tips, project.second);
     }
@@ -109,13 +127,13 @@ pub fn load(project: &Project, agents: [bool; 4]) -> Result<History, String> {
             "--reverse",
             "--decorate=full",
             "--date=format-local:%b %d %H:%M",
-            "--format=%H%x1f%P%x1f%ct%x1f%cd%x1f%D%x1f%s",
+            "--format=%H%x1f%P%x1f%ct%x1f%cd%x1f%D%x1f%an%x1f%s",
         ],
     )?;
     let raw = log
         .lines()
         .filter_map(|line| {
-            let mut f = line.splitn(6, '\x1f');
+            let mut f = line.splitn(7, '\x1f');
             Some(Raw {
                 id: f.next()?.to_owned(),
                 parents: f.next()?.split_whitespace().map(str::to_owned).collect(),
@@ -124,6 +142,7 @@ pub fn load(project: &Project, agents: [bool; 4]) -> Result<History, String> {
                 tag: f.next()?.split(", ").find_map(|r| {
                     r.strip_prefix("tag: refs/tags/").map(str::to_owned)
                 }),
+                author: f.next()?.to_owned(),
                 subject: f.next()?.to_owned(),
             })
         })
@@ -131,10 +150,13 @@ pub fn load(project: &Project, agents: [bool; 4]) -> Result<History, String> {
     let mut tips = Vec::new();
     for i in (0..4).filter(|&i| agents[i]) {
         let name = format!("refs/heads/{}", project.branch(i));
-        let tip = git(repo, &["rev-parse", "--verify", "--quiet", &name]);
-        tips.push((i, tip.map_or_else(|_| head.clone(), |t| t.trim().to_owned())));
+        // Without a copy of its own, it is where the project is.
+        let tip = if project.git { git(repo, &["rev-parse", "--verify", "--quiet", &name]).ok() } else { None };
+        tips.push((i, tip.map_or_else(|| head.clone(), |t| t.trim().to_owned())));
     }
-    arrange(raw, &head, &tips, project.second)
+    let mut h = arrange(raw, &head, &tips, project.second)?;
+    h.name_agents(git(repo, &["config", "user.name"]).unwrap_or_default().trim());
+    Ok(h)
 }
 
 /// Two spans that only touch do not overlap.
@@ -161,6 +183,7 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)], second: 
             time,
             date: String::new(),
             tag: None,
+            author: String::new(),
             subject: String::new(),
         })
         .collect();
@@ -214,7 +237,7 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)], second: 
             None => merge.and_then(|m| project::accepted(&raw[m].subject, second)),
         };
         let leaves = xs[at.unwrap_or(commits[0])];
-        branches.push(Branch { agent, resting: false, leaves, lane: 0, commits, fork: at, merge });
+        branches.push(Branch { agent, resting: false, leaves, lane: 0, commits, who: None, fork: at, merge });
     }
 
     // Each line takes the first lane that is free for its whole length.
@@ -260,6 +283,18 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)], second: 
             lane_of[c] = b.lane;
         }
     }
+    let mut people: Vec<Person> = Vec::new();
+    let mut who = vec![None; n];
+    for (c, who) in raw.iter().zip(&mut who).filter(|(c, _)| !c.author.is_empty()) {
+        *who = Some(people.iter().position(|p| p.name == c.author).unwrap_or_else(|| {
+            people.push(Person { name: c.author.clone(), agent: None });
+            people.len() - 1
+        }));
+    }
+    for b in &mut branches {
+        let made: Vec<usize> = b.commits.iter().filter_map(|&c| who[c]).collect();
+        b.who = made.iter().copied().max_by_key(|p| made.iter().filter(|q| *q == p).count());
+    }
     let act = |c: &Raw| c.subject.starts_with(crate::claim::MESSAGE).then_some(Act::Claim);
     let commits = raw
         .into_iter()
@@ -276,12 +311,31 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)], second: 
             label: shorten(&c.tag.unwrap_or(c.subject)),
             date: c.date,
             time: c.time,
+            who: who[i],
         })
         .collect();
-    Ok(History { commits, branches, lane_of, lanes: free_from.len() + 1, end: x })
+    Ok(History { commits, branches, people, lane_of, lanes: free_from.len() + 1, end: x })
 }
 
 impl History {
+    /// Finds which people are agents of `own`, the user's name in Git.
+    fn name_agents(&mut self, own: &str) {
+        for p in &mut self.people {
+            let agent = p.name.strip_prefix(own).filter(|_| !own.is_empty()).and_then(|rest| rest.strip_prefix(':'));
+            p.agent = agent.and_then(|name| (0..4).find(|&i| [crate::agent::name(i), project::AGENTS[i]].iter().any(|n| n.eq_ignore_ascii_case(name))));
+        }
+    }
+
+    /// Whose name stands at a branch, and the agent whose colour it has. Work that was accepted before
+    /// agents had names in Git is known by its merge.
+    pub fn maker(&self, b: &Branch) -> Option<(String, Option<usize>)> {
+        let person = &self.people[b.who?];
+        match b.agent.filter(|_| b.merge.is_some() && !person.name.contains(':')) {
+            Some(i) => Some((format!("{}:{}", person.name, crate::agent::name(i)), Some(i))),
+            None => Some((person.name.clone(), person.agent.or(b.agent))),
+        }
+    }
+
     /// Adds what the agents did between commits, in the order it happened, and moves everything after
     /// it on. `loose` are those with changes in files that are not in a commit yet.
     pub fn with_steps(&self, steps: &[Vec<Step>; 4], loose: [bool; 4]) -> Self {
@@ -319,6 +373,7 @@ impl History {
                     date: crate::usage::when(step.time, c"%b %d %H:%M"),
                     time: step.time,
                     act: Some(step.act),
+                    who: None,
                 });
             }
             now_at.push(h.commits.len());
@@ -342,7 +397,7 @@ impl History {
     }
 }
 
-fn shorten(s: &str) -> String {
+pub fn shorten(s: &str) -> String {
     if s.chars().count() <= 30 {
         return s.to_owned();
     }
@@ -359,6 +414,7 @@ mod tests {
             id: id.into(),
             parents: parents.iter().map(|p| p.to_string()).collect(),
             time: 0,
+            author: String::new(),
             date: String::new(),
             tag: None,
             subject: id.into(),
@@ -488,5 +544,20 @@ mod tests {
 
         // Files changed by hand are work too.
         assert!(!h.with_steps(&Default::default(), [true, false, false, false]).branches.iter().any(|b| b.agent == Some(0) && b.resting));
+    }
+
+    #[test]
+    fn every_branch_has_a_maker() {
+        let by = |id: &str, parents: &[&str], author: &str| Raw { author: author.into(), ..raw(id, parents) };
+        let all = vec![by("a", &[], "Kim"), by("b", &["a"], "Sam"), by("c", &["b"], "Sam"), by("d", &["a"], "Kim:Alpha"), by("e", &["a", "c"], "Kim"), by("f", &["e", "d"], "Kim")];
+        let mut h = arrange(all, "f", &[], false).unwrap();
+        h.name_agents("Kim");
+        assert_eq!(h.people.iter().map(|p| (p.name.as_str(), p.agent)).collect::<Vec<_>>(), [("Kim", None), ("Sam", None), ("Kim:Alpha", Some(0))]);
+        let mut makers: Vec<_> = h.branches[1..].iter().filter_map(|b| h.maker(b)).collect();
+        makers.sort();
+        assert_eq!(makers, [("Kim:Alpha".to_owned(), Some(0)), ("Sam".to_owned(), None)]);
+        // Somebody else's Alpha is not the user's.
+        h.name_agents("Sam");
+        assert!(h.people.iter().all(|p| p.agent.is_none()));
     }
 }

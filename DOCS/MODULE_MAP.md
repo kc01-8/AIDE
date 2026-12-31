@@ -70,7 +70,7 @@
 - `Usage { account, sessions }`, `Account { five_hours, week, spend }`, `Meter` (`.at(now)`), `Session { model, context, tokens, record }`.
 - `Plan::ask()` (slow), `.promotion(now)`, `PROMOTIONS`. `now()`, `moment(at, now)`, `local(at)`, `when(at, format)`, `tokens(count)`.
 
-### src/board.rs — `Board { changes, doing, check, todo, done, docs, claims }`: `::load(project)` with the claims, `::read(root)` without. `split(title)` — its date or number, and the rest. `document(root, name)`, `file`
+### src/board.rs — `Board { changes, doing, check, todo, done, docs, claims, tests }`: `::load(project)` with the claims, `::read(root)` without. `split(title)` — its date or number, and the rest. `document(root, name)`, `file`
 
 ### src/facts.rs — what the graphs show: `load(root, &Specs) -> Vec<Graph>` (slow), in the order of the specs
 - `Specs { default, all }` — `graphs.toml`: `::parse(text)`, `.at(name)`. `Spec { name, title, form, color, count, run, note }`, `COUNTS`, `FILE`.
@@ -120,7 +120,7 @@
 
 ### src/frame.rs — the window's own buttons: `buttons(maximized, message)`, `Act { Move, Menu, Minimize, Maximize, Close }`
 
-### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `Step { time, words, act }`, `tested(steps) -> Tested`
+### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `.coming() -> Coming` (running, queued), `ahead(steps, coming, tests, docs) -> Vec<Ahead>` (what comes next), `Step { time, words, act }`, `tested(steps) -> Tested`
 - `Act { Task, Tool, Passed, Failed, Docs, Edit }`, `Act::COLORED`. Ignored test `real_record` counts them in a real record (`AIDE_RECORD`).
 
 ### src/claim.rs — roadmap claims: `Claim { title, owner, agent, mine, done }`, `Mode { Shared, Local, Off }`
@@ -130,7 +130,7 @@
 ### src/glow.rs — `Ring`, what glows, and `Rings`, which moves and draws them. `Lamp`, a light. `set`, `glows()`, `moves()`, `ease`, `FRAME`
 ### src/trust.rs — `given(root)`: whether Claude Code was told to trust a project. `file()`, where it keeps that
 ### src/tray.rs — `start(tell)` puts the icon in the tray and returns where to send its `Line`s. `Act`, what is done with it
-### src/instance.rs — `show(project)` asks a running AIDE for its window. `open(project)` returns the `Door` that waits for that
+### src/instance.rs — `show(project)` asks a running AIDE for its window. `open(project)` returns the `Door` that waits for that. `elsewhere(own)` — the sets other windows have open
 
 ### src/workspace.rs — `Space`, everything that belongs to one workspace. `NAMES`, `recent(place)`, `used(place, root)`
 `App::visit(place)` switches, and drops an unused one. `App::start_page()` asks for a project (`Start`), `App::choose_project(at, agent)` opens it.
@@ -157,7 +157,7 @@
 
 ### src/project.rs — the project and, with Git, each agent's copy. `Project.git` says which; `SHARED` is why there is nothing to accept
 - `Project::find(folder)`, `.running() -> Result<Vec<usize>>`, `.open(i, program) -> Result<command>` (slow).
-- `.remember(open)`, `.remembered()` — which agents were open.
+- `.remember(open)`, `.remembered()` — which agents were open. `.set()`, `Project::set_of(session)`.
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
 - Slow, run git: `.work(i)`, `.changes(i) -> Result<command>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`.
 - `AGENTS`, `branch(i)`, `accepted(message)` (whose work a merge brought in). `hash` names folders on disk and must never change.
@@ -172,7 +172,7 @@
 
 ### src/timeline/ — started as a copy of `timeline-test/`
 - `mod.rs`: `Timeline { history, version, states, notes, dpi, full }` widget.
-- `history.rs`: `load(repo, agents)`, `arrange(raw, head, tips)`, `History::with_steps(steps, loose)`; `Branch { agent, resting, leaves, ... }`, `Commit.act`, `Level::Now` ends the project's and agents' lines.
+- `history.rs`: `load(repo, agents)`, `arrange(raw, head, tips)`, `History::with_steps(steps, loose)`, `History.people`, `.maker(branch)` (name and agent), `Person { name, agent }`; `Branch { agent, resting, leaves, ... }`, `Commit.act`, `Level::Now` ends the project's and agents' lines.
 - `camera.rs`: as in the test, plus `.extend(end, lanes) -> bool` (glides along with Now), `.go_to_now()`, `row` (room per lane), `fixed` and `.top()` (lanes that all fit do not scroll). `scene.rs`, `paint.rs`: as in the test.
 
 ## terminal/ — the terminal, as a library for `aide` and `terminal-test`
@@ -192,8 +192,9 @@
   (`hide_logo`) and its empty status row (`close_gap`), and puts the last row at the bottom.
 
 ### src/keep.rs — keeps programs running in shpool while the window is closed
-- `command(name, program, folder, ours) -> Result<Vec<String>, String>` — opens the running session, or starts one. `ours` is a
-  plugin that goes along when the user does not have it.
+- `command(name, program, folder, ours, vars) -> Result<Vec<String>, String>` — opens the running session, or starts one. `ours` is a
+  plugin that goes along when the user does not have it. `vars` are added to its environment.
+- `end(ours)` — ends the sessions that `ours` picks, and shpool when none is left.
 - `claude_settings(...)` — the session's settings: hooks, no tips, interface add-ons off (`addons(folder)`, slow the first time),
   and `USAGE` in place of the status line. `usage_file(name)`, `account_file()`.
 - `claims_file(name)`, `claim_script()` — what the session has claimed, and the command it claims with. `claims(...)` makes the hooks.

@@ -22,6 +22,7 @@ Run `aide FOLDER` with any folder, or `aide` to choose from the projects you had
 
 With Git, each agent works in its own copy and you accept its work. Without Git, or before the first commit, all agents work in the folder itself:
 their changes are there at once, and there is nothing to accept or undo in AIDE. Give them different files then.
+If the project gets Git later, agents that are still open stay in the folder. Copies begin once those have been closed.
 
 It opens all four agents, or the ones you had open last time, and picks up those still running. `--agents 1` opens Alpha, and any
 still running.
@@ -67,7 +68,7 @@ Hold Ctrl and click a web link in a terminal to open it in your browser.
 
 ### Closing the window
 AIDE stays in the tray, and agents go on. Click the icon to show the window or put it away, or right-click it for the agents, Stop all and Quit.
-Quitting leaves agents running too. A yellow light on the icon means an agent needs you. To have the window's x end AIDE instead, turn off
+Quit ends every agent and closes AIDE; the next start opens the same agents, and `/resume` brings a conversation back. A yellow light on the icon means an agent needs you. To have the window's x end AIDE instead, turn off
 "Stay in the tray when closed" in Settings.
 
 ### Two workspaces
@@ -220,6 +221,12 @@ the tasks you gave. The small dots are the tools an agent used, as it uses them:
 failed, yellow for docs, blue for a roadmap claim. When you accept an agent's work its line joins yours, and it leaves again when it begins something new. Drag
 or use the arrows to move, the wheel or + and - to zoom, and End to come back to Now. Full screen (Alt+Down again), the
 lines spread out and each one shows its names. Looking never changes any files.
+
+Right of Now, faint and dotted, is what comes next. For a working agent that is a build or tests it is running (brighter), then a build, tests
+and docs it still owes after its last change, and messages you sent that wait their turn. For your project it is the next rows of the roadmap.
+
+In full screen every branch has the name of who made it. Agents commit as you with their own name behind it, such as `Sam:Alpha`, and with your
+address. Your agents have their own colors, and everyone else gets one from the style.
 
 - **Each agent works in its own copy** of the project, on its own branch: `aide/alpha`, `aide/bravo` and so on. A new copy
   starts from your last commit, so changes you have not committed, and ignored files such as `.env`, are not in it.

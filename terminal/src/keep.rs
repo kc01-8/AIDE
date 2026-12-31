@@ -252,6 +252,37 @@ pub fn running() -> Result<Vec<String>, String> {
     Ok(names(&String::from_utf8_lossy(&list.stdout)))
 }
 
+/// Ends the sessions that `ours` picks and what runs in them, and shpool too if none is left.
+pub fn end(ours: impl Fn(&str) -> bool) -> Result<(), String> {
+    let socket = place()?.join("shpool.socket");
+    // Nothing runs without it, and asking would start it.
+    let Ok(there) = std::os::unix::net::UnixStream::connect(&socket) else { return Ok(()) };
+    let shpool = shpool()?;
+    let (end, stay): (Vec<_>, Vec<_>) = running()?.into_iter().partition(|name| ours(name));
+    if !end.is_empty() {
+        let out = Command::new(&shpool[0]).args(&shpool[1..]).arg("kill").args(&end).stdin(Stdio::null()).output();
+        let out = out.map_err(|e| format!("could not run shpool: {e}"))?;
+        if !out.status.success() {
+            return Err(format!("shpool: {}", String::from_utf8_lossy(&out.stderr).trim()));
+        }
+    }
+    if stay.is_empty() && let Some(daemon) = other_end(&there) {
+        // Safe: it only sends a signal, to the process that answers on our own socket.
+        unsafe { libc::kill(daemon, libc::SIGTERM) };
+    }
+    Ok(())
+}
+
+/// The process at the other end of a socket.
+fn other_end(socket: &std::os::unix::net::UnixStream) -> Option<i32> {
+    use std::os::fd::AsRawFd;
+    let mut who = libc::ucred { pid: 0, uid: 0, gid: 0 };
+    let mut size = size_of::<libc::ucred>() as libc::socklen_t;
+    // Safe: `who` is as large as `size` says, and lives until the call is over.
+    let done = unsafe { libc::getsockopt(socket.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PEERCRED, (&raw mut who).cast(), &mut size) };
+    (done == 0 && who.pid > 1).then_some(who.pid)
+}
+
 /// The command that opens session `name`: the running one if there is one, or a new one with
 /// `program`, or Claude Code if that is empty.
 ///
@@ -261,6 +292,7 @@ pub fn command(
     program: Vec<String>,
     folder: Option<&Path>,
     ours: Option<(&str, &Path)>,
+    vars: &[(&str, String)],
 ) -> Result<Vec<String>, String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     if name.is_empty() || !name.chars().all(plain) {
@@ -307,10 +339,10 @@ pub fn command(
     };
     // shpool takes the PATH of /etc/environment where that has one, as on Ubuntu. Programs in the user's
     // home folder, often Claude Code itself, are not on it.
-    let program = match std::env::var("PATH") {
-        Ok(path) if !path.contains(['{', '}']) => [vec!["env".into(), format!("PATH={path}")], program].concat(),
-        _ => program,
-    };
+    let path = std::env::var("PATH").ok().map(|path| ("PATH", path));
+    let vars = path.into_iter().chain(vars.iter().cloned()).filter(|(_, value)| !value.contains(['{', '}']));
+    let vars = vars.map(|(name, value)| format!("{name}={value}"));
+    let program: Vec<String> = std::iter::once("env".into()).chain(vars).chain(program).collect();
     if program.iter().any(|w| w.contains(['{', '}'])) {
         return Err("a kept program cannot be given { or }; put them in a file".into());
     }
@@ -339,7 +371,7 @@ mod tests {
     #[test]
     fn refuses_names_shpool_would_change() {
         for name in ["", "a b", "{x}", "../a"] {
-            assert!(command(name, Vec::new(), None, None).is_err(), "{name}");
+            assert!(command(name, Vec::new(), None, None, &[]).is_err(), "{name}");
         }
     }
 

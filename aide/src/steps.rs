@@ -3,7 +3,7 @@
 //! promised to stay, so anything unexpected in it is skipped.
 
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
@@ -53,6 +53,54 @@ pub fn tested(steps: &[Step]) -> Tested {
     }
 }
 
+/// What a command that takes a while is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Kind {
+    Tests,
+    Build,
+}
+
+/// What an agent has begun or was told, but has not done.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Coming {
+    pub running: Vec<Kind>,
+    /// Messages that wait until it is done with this one.
+    pub queued: Vec<String>,
+}
+
+/// Something to come, as the timeline shows it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Ahead {
+    pub words: String,
+    /// It has begun.
+    pub begun: bool,
+}
+
+const BUILD: &str = "Build";
+
+/// What a working agent most likely does next, soonest first: what it did after earlier changes and has
+/// not done since the last one. `tests` and `docs` say whether the project has them.
+pub fn ahead(steps: &[Step], coming: &Coming, tests: bool, docs: bool) -> Vec<Ahead> {
+    let is_test = |s: &Step| matches!(s.act, Act::Passed | Act::Failed);
+    let is_build = |s: &Step| s.act == Act::Tool && s.words == BUILD;
+    let is_docs = |s: &Step| s.act == Act::Docs;
+    let edit = steps.iter().rposition(|s| s.act == Act::Edit);
+    let due = |done: &dyn Fn(&Step) -> bool| edit.is_some_and(|e| !steps[e..].iter().any(done));
+    let runs = |kind| coming.running.contains(&kind);
+    let mut all = Vec::new();
+    for (kind, words) in [(Kind::Build, "Build running"), (Kind::Tests, "Tests running")] {
+        if runs(kind) {
+            all.push(Ahead { words: words.into(), begun: true });
+        }
+    }
+    let mut later = |yes: bool, words: &str| if yes { all.push(Ahead { words: words.into(), begun: false }) };
+    later(steps.iter().any(is_build) && due(&is_build) && !runs(Kind::Build), BUILD);
+    later((tests || steps.iter().any(is_test)) && due(&is_test) && !runs(Kind::Tests), "Tests");
+    later(docs && due(&is_docs), "Docs");
+    coming.queued.iter().for_each(|words| later(true, words));
+    all
+}
+
 /// More than this is not worth a dot each.
 const MOST: usize = 400;
 /// How much of an old, long record is read at first.
@@ -67,6 +115,9 @@ pub struct Follower {
     pub steps: Vec<Step>,
     /// Tools without a result yet: their id, and whether they run tests.
     waiting: Vec<(String, Option<Test>, i64)>,
+    /// The waiting ones that build.
+    building: Vec<String>,
+    queue: VecDeque<String>,
 }
 
 /// A command that runs tests. `sure` if its exit code is that of the tests.
@@ -81,6 +132,8 @@ impl Follower {
         if self.file != file {
             self.file = file.to_owned();
             self.waiting.clear();
+            self.building.clear();
+            self.queue.clear();
         }
         let done = self.read.get(file).copied().unwrap_or(0);
         let length = std::fs::metadata(file).map_or(0, |m| m.len());
@@ -96,17 +149,44 @@ impl Follower {
         // The last line may still be being written.
         let Some(end) = read.ok().and_then(|_| new.iter().rposition(|b| *b == b'\n')) else { return false };
         self.read.insert(file.to_owned(), from + end as u64 + 1);
-        let mut changed = false;
+        let (mut changed, before) = (false, self.coming());
         for line in new[..end].split(|b| *b == b'\n') {
             changed |= self.parse(line);
         }
         let extra = self.steps.len().saturating_sub(MOST);
         self.steps.drain(..extra);
-        changed
+        changed || self.coming() != before
+    }
+
+    pub fn coming(&self) -> Coming {
+        let tests = self.waiting.iter().any(|w| w.1.is_some()).then_some(Kind::Tests);
+        let build = (!self.building.is_empty()).then_some(Kind::Build);
+        // Claude Code queues its own notes too, in angle brackets.
+        let queued = self.queue.iter().filter(|w| !w.is_empty() && !w.starts_with('<')).cloned().collect();
+        Coming { running: build.into_iter().chain(tests).collect(), queued }
+    }
+
+    /// Keeps the messages that wait the way Claude Code does.
+    fn queued(&mut self, v: &Value) {
+        let words = v["content"].as_str().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ");
+        match v["operation"].as_str() {
+            Some("enqueue") => self.queue.push_back(words),
+            Some("dequeue") => drop(self.queue.pop_front()),
+            Some("remove") => {
+                let at = self.queue.iter().position(|w| *w == words).unwrap_or(0);
+                self.queue.remove(at);
+            }
+            Some("popAll") => self.queue.clear(),
+            _ => {}
+        }
     }
 
     fn parse(&mut self, line: &[u8]) -> bool {
         let Ok(v) = serde_json::from_slice::<Value>(line) else { return false };
+        if v["type"] == "queue-operation" {
+            self.queued(&v);
+            return false;
+        }
         let yes = |name: &str| v[name].as_bool() == Some(true);
         if yes("isSidechain") || yes("isMeta") || yes("isCompactSummary") {
             return false;
@@ -131,11 +211,16 @@ impl Follower {
             Some("assistant") => {
                 for b in of("tool_use") {
                     let Some(name) = b["name"].as_str() else { continue };
-                    let test = b["input"]["command"].as_str().filter(|_| name == "Bash").and_then(test);
+                    let command = b["input"]["command"].as_str().filter(|_| name == "Bash");
+                    let (test, build) = (command.and_then(test), command.is_some_and(builds));
                     if let Some(id) = b["id"].as_str() {
+                        if build {
+                            self.building.push(id.to_owned());
+                        }
                         self.waiting.push((id.to_owned(), test, time));
                     }
-                    self.steps.push(Step { time, words: name.to_owned(), act: Act::Tool });
+                    let words = if build && test.is_none() { BUILD } else { name };
+                    self.steps.push(Step { time, words: words.to_owned(), act: Act::Tool });
                 }
             }
             _ => {}
@@ -146,6 +231,7 @@ impl Follower {
     /// Gives a tool's step its colour, now that it is known what came of it.
     fn result(&mut self, block: &Value, more: &Value) -> bool {
         let Some(at) = self.waiting.iter().position(|w| block["tool_use_id"] == w.0.as_str()) else { return false };
+        self.building.retain(|id| block["tool_use_id"] != id.as_str());
         // The steps of the waiting tools are the last plain ones, in the same order.
         let behind = self.waiting.len() - at;
         let (_, test, time) = self.waiting.remove(at);
@@ -182,9 +268,8 @@ fn is_doc(file: &str) -> bool {
     file.contains("/docs/") || [".md", ".rst", ".adoc"].iter().any(|end| file.ends_with(end))
 }
 
-/// Whether a shell command runs tests.
-fn test(command: &str) -> Option<Test> {
-    // Not what it writes into a file or another program.
+/// A shell command without what it writes into a file or another program.
+fn code(command: &str) -> String {
     let mut lines = Vec::new();
     let mut until: Option<String> = None;
     for line in command.lines() {
@@ -199,24 +284,50 @@ fn test(command: &str) -> Option<Test> {
         }
         lines.push(line);
     }
-    let all = lines.join("\n");
-    let parts: Vec<&str> = all.split(['\n', ';', '|', '&', '(', ')']).map(str::trim).filter(|p| !p.is_empty()).collect();
+    lines.join("\n")
+}
+
+fn parts(code: &str) -> Vec<&str> {
+    code.split(['\n', ';', '|', '&', '(', ')']).map(str::trim).filter(|p| !p.is_empty()).collect()
+}
+
+/// Whether a shell command runs tests.
+fn test(command: &str) -> Option<Test> {
+    let all = code(command);
+    let parts = parts(&all);
     let at = parts.iter().rposition(|p| runs_tests(p))?;
     Some(Test { sure: at + 1 == parts.len() || !all.contains(['|', ';', '\n']) })
 }
 
-fn runs_tests(part: &str) -> bool {
-    const RUNNERS: [&str; 22] = [
-        "cargo", "npm", "pnpm", "yarn", "bun", "npx", "go", "make", "just", "dotnet", "gradle", "gradlew", "mvn", "mvnw",
-        "deno", "swift", "zig", "python", "python3", "uv", "poetry", "bundle",
-    ];
-    const TESTERS: [&str; 10] =
-        ["pytest", "jest", "vitest", "ctest", "rspec", "phpunit", "mocha", "tox", "unittest", "nextest"];
+/// Whether a shell command builds the project.
+fn builds(command: &str) -> bool {
+    parts(&code(command)).iter().any(|part| {
+        let words = program(part);
+        let Some(first) = words.first() else { return false };
+        let named = first.contains('.') && first.split(['-', '_', '.']).any(|p| p == "build");
+        let asked = words[1..].iter().any(|w| ["build", "assemble", "package"].contains(&w.as_str()) || w.starts_with("build:"));
+        named || first == "tsc" || first == "make" && words.len() == 1 || asked && (RUNNERS.contains(&first.as_str()) || first == "vite")
+    })
+}
+
+const RUNNERS: [&str; 22] = [
+    "cargo", "npm", "pnpm", "yarn", "bun", "npx", "go", "make", "just", "dotnet", "gradle", "gradlew", "mvn", "mvnw",
+    "deno", "swift", "zig", "python", "python3", "uv", "poetry", "bundle",
+];
+
+/// The first words of a part, from the program's name on.
+fn program(part: &str) -> Vec<String> {
     let base = |w: &str| w.rsplit('/').next().unwrap_or(w).to_owned();
     let words = part.split_whitespace().skip_while(|w| {
         w.contains('=') || ["timeout", "time", "env", "nice", "exec", "sudo"].contains(w) || w.starts_with(|c: char| c.is_ascii_digit())
     });
-    let words: Vec<String> = words.take(6).map(base).collect();
+    words.take(6).map(base).collect()
+}
+
+fn runs_tests(part: &str) -> bool {
+    const TESTERS: [&str; 10] =
+        ["pytest", "jest", "vitest", "ctest", "rspec", "phpunit", "mocha", "tox", "unittest", "nextest"];
+    let words = program(part);
     let Some(first) = words.first() else { return false };
     // A script of the project's own, such as run-tests.sh.
     let script = part.contains('/') || first.contains('.');
@@ -382,6 +493,30 @@ mod tests {
         text.lines().for_each(|l| drop(f.parse(l.as_bytes())));
         for act in Act::COLORED.into_iter().chain([Act::Task, Act::Tool]) {
             println!("{act:?} {}", f.steps.iter().filter(|s| s.act == act).count());
+        }
+    }
+
+    #[test]
+    fn knows_what_is_still_to_come() {
+        for (command, build) in [("cargo build --release 2>&1 | tail", true), ("cd app && npm run build", true), ("make", true), ("./build.sh", true), ("cargo test", false), ("echo build", false), ("git log build", false), ("cat <<E\ncargo build\nE", false)] {
+            assert_eq!(builds(command), build, "{command}");
+        }
+        let step = |act, words: &str| Step { time: 0, words: words.into(), act };
+        let words = |steps: &[Step], coming: &Coming| ahead(steps, coming, true, true).into_iter().map(|a| a.words).collect::<Vec<_>>();
+        let mut steps = vec![step(Act::Task, "Do it")];
+        assert!(words(&steps, &Coming::default()).is_empty(), "nothing is due before a change");
+        steps.extend([step(Act::Tool, BUILD), step(Act::Edit, "a.rs")]);
+        assert_eq!(words(&steps, &Coming::default()), ["Build", "Tests", "Docs"]);
+        let coming = Coming { running: vec![Kind::Tests], queued: vec!["and the icon".into()] };
+        assert_eq!(words(&steps, &coming), ["Tests running", "Build", "Docs", "and the icon"]);
+        steps.extend([step(Act::Tool, BUILD), step(Act::Passed, "Tests passed"), step(Act::Docs, "CHANGELOG.md")]);
+        assert!(words(&steps, &Coming::default()).is_empty());
+
+        let mut f = Follower::default();
+        let queue = |operation: &str, content: &str| serde_json::json!({"type": "queue-operation", "operation": operation, "timestamp": "2026-12-30T18:13:02.123Z", "content": content}).to_string();
+        for (operation, content, left) in [("enqueue", "<task-notification>x", 0), ("enqueue", "one", 1), ("enqueue", "two", 2), ("dequeue", "", 2), ("remove", "two", 1), ("dequeue", "", 0)] {
+            f.parse(queue(operation, content).as_bytes());
+            assert_eq!(f.coming().queued.len(), left, "{operation} {content}");
         }
     }
 }
