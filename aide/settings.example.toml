@@ -66,7 +66,8 @@ style = "aide"
 
 # Keys. schema is alt, vim, function or ctrl-shift. The rest changes single
 # ones: alpha, bravo, charlie, delta, prompt, timeline, graphs, roadmap, stop,
-# add and remove (an agent), and keys, which shows them all.
+# add and remove (an agent), blue and violet (the workspaces), and keys, which shows
+# them all.
 #: [keys]
 #: schema = "vim"
 #: graphs = "Alt+Shift+G"
@@ -78,7 +79,7 @@ style = "aide"
 #: dim = 0.7
 #: opacity = 0.9
 
-# The workspace: all agents together.
+# A workspace: all its agents together. The other one is workspace.violet.
 #: [workspace.blue]
 #: color = "#0b1a30"
 #: opacity = 0.5

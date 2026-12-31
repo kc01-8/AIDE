@@ -67,6 +67,8 @@ pub fn slot(size: Size, gap: f32, [column, row, columns, rows]: Slot) -> Rectang
 pub enum Page {
     Graphs,
     Settings,
+    /// Asks for a project.
+    Start,
 }
 
 /// The space around and between agents.

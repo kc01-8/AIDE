@@ -5,6 +5,7 @@ use iced::Color;
 use serde::Deserialize;
 use std::path::Path;
 use std::sync::RwLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 pub use terminal::colors::Rgb8;
 use terminal::colors::{self, Palette};
 
@@ -243,16 +244,32 @@ impl TryFrom<String> for Dot {
     }
 }
 
+/// Whether the second workspace is on show, which has another accent.
+static VIOLET: AtomicBool = AtomicBool::new(false);
+
+/// Takes on the accent of a workspace.
+pub fn visit(place: usize) {
+    VIOLET.store(place == 1, Ordering::Relaxed);
+    let mut now = NOW.write().unwrap_or_else(|e| e.into_inner());
+    now.accent = accents(now.lines)[place];
+}
+
+/// Of both workspaces.
+pub fn accents(lines: [Rgb8; 6]) -> [Rgb8; 2] {
+    [lines[0], mix(lines[0], lines[1], 0.55)]
+}
+
 /// Puts a style on, with the colours the user gave agents and steps.
 pub fn wear(look: &Look, agents: [Option<Rgb8>; 4], acts: [Option<Dot>; 5]) {
     let [red, green, yellow, blue, magenta, cyan] = look.hues;
     let usual = [Some(green), Some(red), Some(yellow), None, Some(blue)];
     let quiet = mix(look.background, look.text, 0.62);
+    let lines = [blue, magenta, yellow, cyan, mix(blue, magenta, 0.5), quiet];
     *NOW.write().unwrap_or_else(|e| e.into_inner()) = Now {
         ground: look.background,
         ink: look.text,
         quiet,
-        accent: blue,
+        accent: accents(lines)[usize::from(VIOLET.load(Ordering::Relaxed))],
         attention: mix(yellow, [255, 255, 190], 0.65),
         agents: std::array::from_fn(|i| agents[i].unwrap_or(look.agents[i])),
         acts: std::array::from_fn(|i| match acts[i] {
@@ -260,7 +277,7 @@ pub fn wear(look: &Look, agents: [Option<Rgb8>; 4], acts: [Option<Dot>; 5]) {
             Some(Dot::Own(color)) => Some(color),
             None => usual[i],
         }),
-        lines: [blue, magenta, yellow, cyan, mix(blue, magenta, 0.5), quiet],
+        lines,
     };
     colors::set(look.palette());
 }

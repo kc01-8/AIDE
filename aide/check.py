@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|claims|spaces|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
@@ -17,9 +17,9 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "spaces": ":82"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
-SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims") else "1200x760"
+SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "spaces") else "1200x760"
 if WHAT == "settings":
     SIZE = "1600x1040"  # What it clicks is at fixed places.
 server, env = display(SCREEN, SIZE)
@@ -507,6 +507,116 @@ try:
         with open(f"{home}/config/aide/settings.toml", "w") as f:
             f.write('claims = "off"\n')
         expect("switched off, nothing is asked", guard(alpha, "Edit")[0] == 0 and aide(alpha, "--brief", alpha)[1] == "")
+    elif WHAT == "spaces":
+        os.makedirs(f"{repo}/DOCS")
+        with open(f"{repo}/DOCS/ROADMAP.md", "w") as f:
+            f.write("| Item | Status |\n|---|---|\n| Tea | 🔲 |\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "Docs")
+        bakery = f"{home}/bakery"
+        subprocess.run(["git", "clone", "-q", repo, bakery], check=True)
+        os.makedirs(f"{home}/state/aide")
+        with open(f"{home}/state/aide/projects", "w") as f:
+            f.write(f"0 {bakery}\n")
+
+        def sessions():
+            out = subprocess.run(["pgrep", "-af", f"shpool .*{home}/run/aide/.* attach"], capture_output=True, text=True).stdout
+            return sorted("-".join(line.split()[-1].split("-")[2:]) for line in out.splitlines())
+
+        def threads():
+            return len(os.listdir(f"/proc/{app.pid}/task"))
+
+        app = start("--agents", "2")
+        time.sleep(2.5)
+        shot("spaces-blue")
+        before, calm = sessions(), threads()
+        key("Alt_L+Right")
+        time.sleep(0.8)
+        shot("spaces-start")  # Asks for a project: the bakery, and the shop.
+        expect("looking at the second workspace starts nothing", sessions() == before)
+        key("Alt_L+Left")
+        time.sleep(1.2)
+        shot("spaces-back")  # As before, and no lights for the workspaces.
+        expect(f"going back leaves nothing behind ({calm} threads, now {threads()})", threads() <= calm)
+        write("echo blue > blue.txt\n")
+        time.sleep(0.4)
+        expect("the first one takes the keys again", os.path.exists(copy("alpha") + "/blue.txt"))
+
+        key("Alt_L+Right")
+        time.sleep(0.4)
+        write("bak")
+        key("Return")
+        time.sleep(2)
+        write("echo violet > violet.txt\n")
+        time.sleep(0.5)
+        shot("spaces-violet")  # One agent in the bakery, in violet.
+        folders = os.listdir(f"{home}/data/aide/worktrees")
+        baked = [f for f in folders if f.startswith("bakery")]
+        expect("another project opens there with one agent", baked and os.path.exists(f"{home}/data/aide/worktrees/{baked[0]}/alpha/violet.txt"))
+        write("sleep 1")
+        key("semicolon")
+        write(" echo late > late.txt\n")
+        key("Alt_L+Left")
+        time.sleep(0.3)
+        write("echo again > again.txt\n")
+        time.sleep(1.6)
+        with open(f"{home}/run/aide/{baked[0]}-alpha.status", "w") as f:
+            f.write("waiting\n")
+        time.sleep(1)
+        shot("spaces-both")  # Two lights, and the violet one is yellow: it needs you.
+        shop = [f for f in folders if f.startswith("shop")][0]
+        expect("it goes on while the first one is on show", os.path.exists(f"{home}/data/aide/worktrees/{baked[0]}/alpha/late.txt"))
+        expect("and the first one has the keys", os.path.exists(f"{home}/data/aide/worktrees/{shop}/alpha/again.txt"))
+        key("Alt_L+Right")
+        time.sleep(0.8)
+        shot("spaces-return")
+        write("exit\n")
+        time.sleep(0.8)
+        key("Alt_L+Left")
+        time.sleep(0.8)
+        expect("without an agent it is not kept", len(sessions()) == 2)
+
+        # The same project in both: four other agents.
+        key("Alt_L+Right")
+        time.sleep(0.4)
+        write("shop")
+        key("Alt_L+3")
+        time.sleep(2)
+        write("echo second > second.txt\n")
+        time.sleep(0.5)
+        shot("spaces-same")
+        there = os.listdir(f"{home}/data/aide/worktrees/{shop}")
+        expect(f"the same project gets other copies {sorted(there)}", "charlie-2" in there and os.path.exists(f"{home}/data/aide/worktrees/{shop}/charlie-2/second.txt"))
+        time.sleep(2)
+        key("Alt_L+Up")
+        write("accept charlie")
+        key("Return")
+        time.sleep(2)
+        expect("and their work is accepted into it", os.path.exists(f"{repo}/second.txt") and "Accept Charlie-2" in git("log", "-3", "--format=%s"))
+        key("Control_L+grave")
+        time.sleep(0.4)
+        shot("spaces-keys")
+        key("Control_L+grave")
+        # How much a busy agent out of sight costs.
+        key("Alt_L+3")
+        write("while echo busy")
+        key("semicolon")
+        write(" do sleep .02")
+        key("semicolon")
+        write(" done\n")
+        key("Alt_L+Left")
+        time.sleep(1)
+
+        def used():
+            with open(f"/proc/{app.pid}/stat") as f:
+                parts = f.read().rsplit(")", 1)[1].split()
+            return (int(parts[11]) + int(parts[12])) / os.sysconf("SC_CLK_TCK")
+        at = used()
+        time.sleep(5)
+        print(f"     {(used() - at) / 5 * 100:.1f}% of one core with a busy agent out of sight")
+        key("Alt_L+Right")
+        time.sleep(0.5)
+        key("Control_L+c")
     elif WHAT == "commands":
         def say(agent, word):
             session = f"{os.listdir(f'{home}/data/aide/worktrees')[0]}-{agent}"

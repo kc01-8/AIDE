@@ -55,6 +55,11 @@ Rules for everything built here:
   exception is Ctrl+~, because desktops keep Alt+~. Users can choose others in the settings, always with Alt, Ctrl or Super. Ask
   `keys::now()`; never write a key into code or a message.
 - **Colours come from `style::now()`,** never from constants. A style is only a file, so code must work with any of them.
+- **What belongs to a project is in `Space`,** and `App.here` is the one on show. `App::update` swaps the other one in for news about it
+  (`Message::In`, by serial number) and sets `behind`, so that nothing is painted or focused for it. A new message about one project
+  has to be added to `Message::within`, or it reaches whichever is on show.
+- **A workspace that is left without an agent is dropped.** Its threads end with `Space.alive`, and late news finds no serial number.
+- **Agents of the same project in the second workspace are named `alpha-2`** and so on (`Project::agent`), in folders, branches, sessions and merges.
 - **No agent changes anything without a claim** (`claim.rs`). A `PreToolUse` hook with `onFailure: "block"` asks `aide --guard`, unless
   `SESSION.claims` in the runtime folder says there is one. `harmless` lists what works without, and says no when in doubt.
 - **A claim is a ref,** `refs/aide/claims/KEY`, because Git makes a ref only once, here and on the server (`--force-with-lease` with
@@ -149,7 +154,7 @@ branch `aide/AGENT` per agent to the project. It never removes either. Discarded
 `$XDG_CONFIG_HOME/aide/`: `settings.toml`, `graphs.toml` and the user's own styles in `styles/`. `$XDG_DATA_HOME/aide/docs-system/` is our copy of the
 docs-system plugin (MIT), used with `--plugin-dir` in new sessions of users who do not have it.
 The last known account limits are in `$XDG_STATE_HOME/aide/account.json` (default `~/.local/state`), because a session knows them
-only after its first answer. `view` beside it holds the open panel and the chosen graphs. `$XDG_DATA_HOME/aide/open/PROJECT-HASH` lists the
+only after its first answer. `view` beside it holds the open panel and the chosen graphs. `projects` lists the projects used in each workspace. `$XDG_DATA_HOME/aide/open/PROJECT-HASH` lists the
 agents that were open, for the next start. The plan's name comes from
 `claude auth status`. AIDE itself uses the network only for
 roadmap claims, through `git`: it fetches the project's branch and `refs/aide/claims/` from its server once a minute, and pushes claims.

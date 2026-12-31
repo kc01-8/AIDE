@@ -40,7 +40,7 @@ starting, claim what you take, and don't duplicate.
 | Clean Claude Code terminals | 🚧 to check | kc / main | Other people's add-ons need testers |
 | Agents commit a roadmap claim before anything else | 🚧 to check | kc / main | Enforced, shared over the Git server, blue dot. Not tried on GitHub itself yet |
 | Test results beside Accept | 🚧 to check | kc / main |  |
-| Two workspaces | 🚧 | kc / main | Load when used, unload if opened and left untouched |
+| Two workspaces | 🚧 to check | kc / main | Load when used, unload if left without an agent |
 | Tray | 🚧 | kc / main | Closing the window sends it to the tray |
 | Agents menu, startup choices | 🔲 | — |  |
 | Clickable links in terminals | 🚧 | kc / main | After the tray |

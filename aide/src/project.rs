@@ -20,19 +20,21 @@ pub struct Project {
     shared: PathBuf,
     /// Tells apart projects whose folders have the same name.
     id: String,
+    /// The other workspace has this project too, so the agents here are four others.
+    pub second: bool,
 }
 
 const ACCEPT: &str = "Accept ";
 
 /// Whose work a merge brought in, by its message.
-pub fn accepted(message: &str) -> Option<usize> {
+pub fn accepted(message: &str, second: bool) -> Option<usize> {
     let (name, _) = message.strip_prefix(ACCEPT)?.split_once(':')?;
+    let name = if second { name.strip_suffix(SECOND)? } else { name };
     AGENTS.iter().position(|a| *a == name)
 }
 
-pub fn branch(i: usize) -> String {
-    format!("aide/{}", AGENTS[i].to_lowercase())
-}
+/// Ends the names of the agents in the second workspace, where both have the same project.
+const SECOND: &str = "-2";
 
 fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
     git_with(folder, args, &[])
@@ -78,11 +80,20 @@ impl Project {
         let name = root.file_name().map_or("project".into(), |n| n.to_string_lossy().into_owned());
         let plain = name.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', "-");
         let id = format!("{plain}-{:08x}", hash(&root.to_string_lossy()));
-        Ok(Self { name, root, shared, id })
+        Ok(Self { name, root, shared, id, second: false })
+    }
+
+    /// Agent `i` in the names of branches, folders and sessions.
+    pub fn agent(&self, i: usize) -> String {
+        AGENTS[i].to_lowercase() + if self.second { SECOND } else { "" }
+    }
+
+    pub fn branch(&self, i: usize) -> String {
+        format!("aide/{}", self.agent(i))
     }
 
     fn session(&self, i: usize) -> String {
-        self.session_of(&AGENTS[i].to_lowercase())
+        self.session_of(&self.agent(i))
     }
 
     pub fn session_of(&self, agent: &str) -> String {
@@ -113,9 +124,13 @@ impl Project {
         &self.shared
     }
 
+    fn set(&self) -> String {
+        format!("{}{}", self.id, if self.second { SECOND } else { "" })
+    }
+
     /// Keeps which agents are open for the next start.
     pub fn remember(&self, open: [bool; 4]) -> Result<(), String> {
-        let file = data()?.join("open").join(&self.id);
+        let file = data()?.join("open").join(self.set());
         std::fs::create_dir_all(file.parent().unwrap_or(Path::new("/"))).map_err(|e| e.to_string())?;
         let names: Vec<_> = (0..4).filter(|&i| open[i]).map(|i| AGENTS[i].to_lowercase()).collect();
         std::fs::write(file, names.join(" ")).map_err(|e| e.to_string())
@@ -123,7 +138,7 @@ impl Project {
 
     /// The agents that were open, if that was ever changed.
     pub fn remembered(&self) -> Option<Vec<usize>> {
-        let text = std::fs::read_to_string(data().ok()?.join("open").join(&self.id)).ok()?;
+        let text = std::fs::read_to_string(data().ok()?.join("open").join(self.set())).ok()?;
         let open: Vec<_> = (0..4).filter(|&i| text.split_whitespace().any(|w| AGENTS[i].eq_ignore_ascii_case(w))).collect();
         Some(open).filter(|open| !open.is_empty())
     }
@@ -140,14 +155,14 @@ impl Project {
         static ONE: Mutex<()> = Mutex::new(());
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let copy = self.place(i)?;
-        self.copy(&copy, &branch(i))?;
+        self.copy(&copy, &self.branch(i))?;
         let docs = docs::plugin(&data()?)?;
         keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)))
     }
 
     pub fn place(&self, i: usize) -> Result<PathBuf, String> {
         let copies = data()?.join("worktrees");
-        Ok(copies.join(&self.id).join(AGENTS[i].to_lowercase()))
+        Ok(copies.join(&self.id).join(self.agent(i)))
     }
 
     /// Where the master prompt's Claude runs.
@@ -208,7 +223,7 @@ impl Project {
     pub fn work(&self, i: usize) -> Result<Work, String> {
         // A claim is not work yet.
         let own = format!("--grep=^{}", claim::MESSAGE);
-        let commits = git(&self.root, &["rev-list", "--count", "--invert-grep", &own, &format!("HEAD..{}", branch(i))])?;
+        let commits = git(&self.root, &["rev-list", "--count", "--invert-grep", &own, &format!("HEAD..{}", self.branch(i))])?;
         // Without the lock, or this could get in the way of the agent's own git commands.
         let status = ["--no-optional-locks", "status", "--porcelain"];
         let files = git(&self.place(i)?, &status)?.lines().count();
@@ -218,7 +233,7 @@ impl Project {
     /// The command that shows agent `i`'s changes, also in files Git does not know yet.
     pub fn changes(&self, i: usize) -> Result<Vec<String>, String> {
         let copy = self.place(i)?.to_string_lossy().into_owned();
-        let base = git(&self.root, &["merge-base", "HEAD", &branch(i)])?;
+        let base = git(&self.root, &["merge-base", "HEAD", &self.branch(i)])?;
         // In a scratch index, so that the agent's own one stays as it is.
         let script = r#"cd "$1" || exit
 index=$(mktemp) && cp "$(git rev-parse --git-path index)" "$index"
@@ -232,7 +247,8 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
     /// Saves agent `i`'s work and merges it into the branch the project is on. Either all of it
     /// goes in, or the project stays exactly as it was. Nothing is pushed. Slow: runs git.
     pub fn accept(&self, i: usize, about: &str, claims: claim::Mode) -> Result<(), String> {
-        let (name, branch, copy) = (AGENTS[i], branch(i), self.place(i)?);
+        let (branch, copy) = (self.branch(i), self.place(i)?);
+        let name = AGENTS[i].to_owned() + if self.second { SECOND } else { "" };
         let on = git(&self.root, &["branch", "--show-current"])?;
         if on.is_empty() {
             return Err("the project is not on a branch, so there is nowhere to add it".into());
@@ -258,7 +274,7 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
             let _ = git(&self.root, &["merge", "--abort"]);
             return Err(why);
         }
-        claim::accepted(self, &AGENTS[i].to_lowercase(), claims);
+        claim::accepted(self, &self.agent(i), claims);
         git(&copy, &["merge", "-q", "--ff-only", &on]).map(drop)
     }
 
@@ -284,7 +300,7 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
         let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
         let kept = format!(
             "refs/aide/discarded/{}-{}",
-            AGENTS[i].to_lowercase(),
+            self.agent(i),
             now.map_or(0, |t| t.as_secs())
         );
         if !git(&copy, &["status", "--porcelain"])?.is_empty() {
@@ -293,7 +309,7 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
         }
         git(&copy, &["update-ref", &kept, "HEAD"])?;
         git(&copy, &["reset", "-q", "--hard", &target])?;
-        claim::discarded(self, &AGENTS[i].to_lowercase(), claims);
+        claim::discarded(self, &self.agent(i), claims);
         Ok(kept)
     }
 
@@ -348,16 +364,16 @@ mod tests {
         assert!(project.session(0).starts_with("my-app-") && project.session(0).ends_with("-alpha"));
 
         let copy = dir.0.join("alpha");
-        project.copy(&copy, &branch(0)).unwrap();
+        project.copy(&copy, &project.branch(0)).unwrap();
         std::fs::write(copy.join("work"), "unsaved").unwrap();
-        project.copy(&copy, &branch(0)).unwrap();
+        project.copy(&copy, &project.branch(0)).unwrap();
         assert!(copy.join("work").exists() && !root.join("work").exists());
         assert_eq!(git(&copy, &["branch", "--show-current"]).unwrap(), "aide/alpha");
         assert_eq!(Project::find(&copy).unwrap(), project);
 
         // The branch stays when the copy goes, and is picked up again.
         git(&root, &["worktree", "remove", "--force", copy.to_str().unwrap()]).unwrap();
-        project.copy(&copy, &branch(0)).unwrap();
+        project.copy(&copy, &project.branch(0)).unwrap();
         assert!(copy.join(".git").exists());
     }
 
@@ -381,7 +397,7 @@ mod tests {
         project.id = dir.0.join("copies").to_string_lossy().into_owned();
         let copy = project.place(0).unwrap();
         assert!(copy.starts_with(&dir.0));
-        project.copy(&copy, &branch(0)).unwrap();
+        project.copy(&copy, &project.branch(0)).unwrap();
         (dir, project, copy)
     }
 

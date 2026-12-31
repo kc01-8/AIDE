@@ -20,6 +20,8 @@ pub enum Spot {
     Graphs,
     Picker,
     Settings,
+    /// Where a workspace asks for its project.
+    Start,
     /// The settings, waiting for a key to be pressed.
     Capture,
 }
@@ -27,7 +29,7 @@ pub enum Spot {
 impl Spot {
     /// On the page that lies over the agents.
     fn on_page(self) -> bool {
-        matches!(self, Self::Graphs | Self::Picker | Self::Settings | Self::Capture)
+        matches!(self, Self::Graphs | Self::Picker | Self::Settings | Self::Start | Self::Capture)
     }
 }
 
@@ -81,7 +83,7 @@ impl<M> Screen<'_, M> {
         match self.spot {
             Spot::Agent => child == FIRST + self.focus,
             Spot::Graphs | Spot::Picker | Spot::Capture => false,
-            Spot::Settings => child == FIRST - 1,
+            Spot::Settings | Spot::Start => child == FIRST - 1,
             Spot::Prompt => child == 1,
             Spot::Timeline => child == 2,
         }

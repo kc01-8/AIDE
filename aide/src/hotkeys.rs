@@ -60,7 +60,15 @@ pub fn labels(size: Size, places: &Places, now: &Now) -> Vec<Label> {
     all.push(label(places.prompt, &of(Act::Prompt), "MASTER PROMPT", accent));
     all.push(label(places.timeline, &of(Act::Timeline), "TIMELINE", accent));
     let bar = Rectangle { width: places.bar.width * 0.5, ..places.bar };
-    all.push(label(bar, "ALT+← →", "WORKSPACE (SOON)", ink.scale_alpha(0.45)));
+    let both = |a, b| {
+        let (a, b): (String, String) = (of(a), of(b));
+        // "ALT+← →" rather than Alt twice.
+        match (a.rsplit_once('+'), b.rsplit_once('+')) {
+            (Some((m, _)), Some((n, key))) if m == n => format!("{a} {key}"),
+            _ => format!("{a} {b}"),
+        }
+    };
+    all.push(label(bar, &both(Act::Workspace(0), Act::Workspace(1)), "WORKSPACE", ink));
     all.push(label(Rectangle { x: bar.x + bar.width, ..bar }, &of(Act::StopAll), "STOP ALL", ink));
     let (key, does) = match now.extras.page {
         Some(Page::Graphs) => ("1-9".into(), "CHOOSE A GRAPH   0 RESET   ← BACK"),
@@ -71,8 +79,8 @@ pub fn labels(size: Size, places: &Places, now: &Now) -> Vec<Label> {
     // Between the upper and the lower agents.
     let band = Rectangle { y: work.center_y() - work.height * 0.035, height: work.height * 0.07, ..work };
     all.push(label(Rectangle { x: work.center_x() - work.width * 0.18, width: work.width * 0.36, ..band }, &of(Act::Keys), "CLOSE", ink));
-    let both = format!("{} {}", of(Act::More), of(Act::Fewer));
-    all.push(label(Rectangle { width: work.width * 0.3, ..band }, &both, "AGENTS", ink));
+    let count = format!("{} {}", of(Act::More), of(Act::Fewer));
+    all.push(label(Rectangle { width: work.width * 0.3, ..band }, &count, "AGENTS", ink));
     if places.panel.width > 0.0 {
         all.push(label(places.panel, &of(Act::Roadmap), "HIDE CHANGELOG", ink));
     } else {

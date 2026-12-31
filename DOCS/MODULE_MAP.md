@@ -127,6 +127,9 @@
 `all(project)` — cheap, no network. `sync(project)` — with the Git server, slow. `accepted`, `discarded`. `run(args)` — `--claim TITLE`,
 `--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `MESSAGE` begins its commits.
 
+### src/workspace.rs — `Space`, everything that belongs to one workspace. `NAMES`, `recent(place)`, `used(place, root)`
+`App::visit(place)` switches, and drops an unused one. `App::start_page()` asks for a project (`Start`), `App::choose_project(at, agent)` opens it.
+
 ### src/merge.rs — merges documents line by line, as Git's merge driver: `files(base, ours, theirs) -> bool`, `FLAG`
 
 ### commands.toml — the commands for agents: `name` and `send` (the exact text)

@@ -5,7 +5,7 @@ use crate::claim;
 use crate::agent::{self, State, Work};
 use crate::commands;
 use crate::order::Order;
-use crate::project::{Project, branch};
+use crate::project::Project;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -27,6 +27,7 @@ const PROGRAM: &str = "claude";
 pub struct About {
     pub project: Project,
     pub model: String,
+    pub workspace: &'static str,
 }
 
 /// What an agent is doing at the moment someone presses Enter.
@@ -101,7 +102,7 @@ pub fn start(tell: impl Fn(News) + Send + 'static) -> Sender<Job> {
 
 /// The running one, if it still is and knows the right things, or else a new one.
 fn ready<'a>(talk: &'a mut Option<Talk>, about: &About) -> Result<&'a mut Talk, String> {
-    let quickstart = quickstart(&about.project);
+    let quickstart = quickstart(about);
     let fits = |t: &mut Talk| t.model == about.model && t.quickstart == quickstart && matches!(t.child.try_wait(), Ok(None));
     if !talk.as_mut().is_some_and(fits) {
         *talk = None;
@@ -203,18 +204,19 @@ pub fn short(text: &str, most: usize) -> String {
 }
 
 /// What it always knows. It is started again when any of this changes.
-fn quickstart(project: &Project) -> String {
+fn quickstart(about: &About) -> String {
+    let project = &about.project;
     let agents = (0..4).map(|i| {
         let color = commands::color_word(i).map(|c| format!(", the {c} one")).unwrap_or_default();
         let folder = project.place(i).unwrap_or_default();
-        format!("- {}{color}: branch {}, folder {}", agent::name(i), branch(i), folder.display())
+        format!("- {}{color}: branch {}, folder {}", agent::name(i), project.branch(i), folder.display())
     });
     let commands = commands::ALL.iter().map(|c| format!("- {}: sends `{}`", c.name, c.send)).collect::<Vec<_>>();
     let tests = tests(project.root());
     include_str!("../master.md")
         .replace("{project}", &project.name)
         .replace("{folder}", &project.root().to_string_lossy())
-        .replace("{workspace}", "Blue")
+        .replace("{workspace}", about.workspace)
         .replace("{tests}", if tests.is_empty() { "none found" } else { &tests })
         .replace("{agents}", &agents.collect::<Vec<_>>().join("\n"))
         .replace("{first}", agent::name(0))
@@ -428,7 +430,7 @@ mod tests {
     fn the_quickstart_is_complete() {
         let _turn = agent::NAMING.lock();
         let project = Project::find(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
-        let text = quickstart(&project);
+        let text = quickstart(&About { project: project.clone(), model: String::new(), workspace: "Blue" });
         for word in ["Alpha", "Delta", "sends `/clear`", &project.name] {
             assert!(text.contains(word), "{word}");
         }
@@ -465,7 +467,7 @@ mod tests {
         let lines: Vec<_> = lines.lines().filter(|l| !l.starts_with('#')).collect();
         let results = std::thread::scope(|scope| {
             let part = |part: Vec<String>| {
-                let (about, seen) = (About { project: project.clone(), model: model.clone() }, seen.clone());
+                let (about, seen) = (About { project: project.clone(), model: model.clone(), workspace: "Blue" }, seen.clone());
                 scope.spawn(move || {
                     let (tell, news) = channel();
                     let jobs = start(move |n| drop(tell.send(n)));

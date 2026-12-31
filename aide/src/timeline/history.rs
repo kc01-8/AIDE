@@ -2,6 +2,7 @@
 //!
 //! Horizontal positions are in abstract "units"; the camera decides how many pixels a unit is.
 
+use crate::project::{self, Project};
 use crate::steps::{Act, Step};
 use std::collections::HashMap;
 use std::path::Path;
@@ -83,7 +84,8 @@ fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
 const MOST: &str = "--max-count=20000";
 
 /// `agents` have a branch to show, even before their first commit.
-pub fn load(repo: &Path, agents: [bool; 4]) -> Result<History, String> {
+pub fn load(project: &Project, agents: [bool; 4]) -> Result<History, String> {
+    let repo = project.root();
     let head = git(repo, &["rev-parse", "HEAD"])?.trim().to_owned();
     let log = git(
         repo,
@@ -119,11 +121,11 @@ pub fn load(repo: &Path, agents: [bool; 4]) -> Result<History, String> {
         .collect();
     let mut tips = Vec::new();
     for i in (0..4).filter(|&i| agents[i]) {
-        let name = format!("refs/heads/{}", crate::project::branch(i));
+        let name = format!("refs/heads/{}", project.branch(i));
         let tip = git(repo, &["rev-parse", "--verify", "--quiet", &name]);
         tips.push((i, tip.map_or_else(|_| head.clone(), |t| t.trim().to_owned())));
     }
-    arrange(raw, &head, &tips)
+    arrange(raw, &head, &tips, project.second)
 }
 
 /// Two spans that only touch do not overlap.
@@ -133,7 +135,7 @@ fn overlap(a: (f64, f64), b: (f64, f64)) -> bool {
 
 /// Lays out commits given oldest first. `head` becomes the top line, and the agents in `tips` get
 /// the lines right below it. Each of these runs on to Now.
-pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)]) -> Result<History, String> {
+pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)], second: bool) -> Result<History, String> {
     let real = raw.len();
     let time = raw.last().map_or(0, |c| c.time);
     let known: std::collections::HashSet<&str> = raw.iter().map(|c| c.id.as_str()).collect();
@@ -200,7 +202,7 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)]) -> Resul
         let merge = merged_by[tip];
         let agent = match tip.checked_sub(real + 1) {
             Some(k) => Some(tips[k].0),
-            None => merge.and_then(|m| crate::project::accepted(&raw[m].subject)),
+            None => merge.and_then(|m| project::accepted(&raw[m].subject, second)),
         };
         let leaves = xs[at.unwrap_or(commits[0])];
         branches.push(Branch { agent, resting: false, leaves, lane: 0, commits, fork: at, merge });
@@ -362,6 +364,7 @@ mod tests {
             vec![raw("a", &[]), raw("b", &["a"]), raw("c", &["a"]), raw("d", &["b", "c"])],
             "d",
             &[],
+            false,
         )
         .unwrap();
         assert_eq!(h.branches[0].commits, [0, 1, 3, 4]);
@@ -384,6 +387,7 @@ mod tests {
             ],
             "f",
             &[],
+            false,
         )
         .unwrap();
         assert_eq!(h.lanes, 3);
@@ -397,6 +401,7 @@ mod tests {
             vec![raw("a", &[]), raw("x", &[]), raw("b", &["a", "x"]), raw("c", &["x"])],
             "b",
             &[],
+            false,
         )
         .unwrap();
         let mut all: Vec<_> = h.branches.iter().flat_map(|b| b.commits.clone()).collect();
@@ -408,7 +413,7 @@ mod tests {
     fn agents_sit_below_the_project_and_reach_now() {
         // main: a - b, alpha: a - c, bravo has nothing yet.
         let raws = vec![raw("a", &[]), raw("old", &["a"]), raw("b", &["a"]), raw("c", &["b"])];
-        let h = arrange(raws, "b", &[(0, "c".into()), (1, "b".into())]).unwrap();
+        let h = arrange(raws, "b", &[(0, "c".into()), (1, "b".into())], false).unwrap();
         let line = |agent| h.branches.iter().find(|b| b.agent == Some(agent)).unwrap();
         assert_eq!((line(0).lane, line(0).fork, line(0).commits[0]), (1, Some(2), 3));
         assert_eq!((line(1).lane, line(1).fork, line(1).commits.len()), (2, Some(2), 1));
@@ -422,7 +427,7 @@ mod tests {
         let mut raws = vec![raw("a", &[]), raw("b", &["a"]), raw("c", &["b"])];
         raws.iter_mut().zip([10, 20, 30]).for_each(|(r, t)| r.time = t);
         // Alpha committed c at 30. Bravo has nothing yet and left from b at 20.
-        let h = arrange(raws, "b", &[(0, "c".into()), (1, "b".into())]).unwrap();
+        let h = arrange(raws, "b", &[(0, "c".into()), (1, "b".into())], false).unwrap();
         let step = |time, task| Step { time, words: format!("at {time}"), act: if task { Act::Task } else { Act::Tool } };
         let mut steps: [Vec<Step>; 4] = Default::default();
         steps[0] = vec![step(25, true), step(40, false)];
@@ -448,7 +453,7 @@ mod tests {
         let mut raws = vec![raw("a", &[]), raw("c", &["a"]), raw("m", &["a", "c"]), raw("e", &["m"])];
         raws.iter_mut().zip([10, 20, 30, 40]).for_each(|(r, t)| r.time = t);
         raws[2].subject = "Accept Alpha: prices".into();
-        let h = arrange(raws, "e", &[(0, "m".into()), (1, "e".into())]).unwrap();
+        let h = arrange(raws, "e", &[(0, "m".into()), (1, "e".into())], false).unwrap();
         let step = |time, act| Step { time, words: format!("at {time}"), act };
         let mut steps: [Vec<Step>; 4] = Default::default();
         steps[0] = vec![step(15, Act::Task), step(18, Act::Failed), step(30, Act::Passed)];

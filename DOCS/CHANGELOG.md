@@ -13,6 +13,15 @@
 
 ---
 
+## 2026-12-31 — A second workspace
+- **Alt+Right goes to a second, violet workspace, Alt+Left back.** It asks for a project: one from the list, or a folder you type. Open
+  the project you already have, and it gets four other agents (`aide/alpha-2` and so on).
+- **It loads only when you open something in it,** and unloads when you leave it without an agent. Out of sight, its agents go on.
+- Two lights beside Settings show and switch workspaces while there are two. One turns yellow when an agent there needs you.
+- Stop all (Alt+Backspace) stops the agents of both.
+- Code: new `workspace.rs` with `Space`, the state of one workspace; `Message::In` brings news to the right one; `Project.second`;
+  `check.py spaces`.
+
 ## 2026-12-31 — Roadmap claims, and test results beside Accept
 - **Agents claim a row of `DOCS/ROADMAP.md` before they can change anything.** Until then AIDE blocks every tool that could, also if
   the check itself fails. Reading and answering questions need no claim. AIDE makes the commit, as the first one on the agent's

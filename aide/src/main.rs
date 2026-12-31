@@ -21,6 +21,7 @@ mod press;
 mod project;
 mod screen;
 mod settings_page;
+mod workspace;
 mod steps;
 mod style;
 mod team;
@@ -45,15 +46,16 @@ use look::{Area, Backdrop, Change, Settings};
 use order::{Order, To};
 use master::{About, Job, News, Said, Seen};
 use places::{Extras, Page, Places};
-use project::{AGENTS, Project};
+use project::Project;
 use screen::Spot;
 use settings_page::Draft;
+use workspace::Space;
 use steps::{Follower, Step, Tested};
 use team::Team;
 use style::Look;
 use ui::Kind;
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
@@ -87,6 +89,8 @@ Alt+Up              go to the master prompt
 Alt+Backspace       stop all agents. Their work is kept
 Ctrl+~              every key, written over the part it belongs to
 Alt+R               show or hide the roadmap and change log
+Alt+Left, Alt+Right the first workspace, and a second one for another project or four more agents.
+                    It asks for its project, and is gone again if you leave it without an agent
 Alt+Down            go to the timeline. Again: full screen, and back. Arrows move, + and - zoom,
                     End goes back to Now
 Escape              from the prompt, timeline or graphs back to the agent
@@ -102,6 +106,7 @@ settings can change its model or turn it off. Then such lines go to a free agent
 
 const STRIP: f32 = 30.0;
 const PROMPT: &str = "prompt";
+const NOTHING: &str = "Nothing to stop";
 
 enum Corner {
     Empty,
@@ -138,27 +143,18 @@ enum Hint {
 }
 
 struct App {
-    /// None while measuring.
-    project: Option<Project>,
+    /// The workspace on show, and the other one if it was used.
+    here: Space,
+    other: Option<Box<Space>>,
+    serials: u32,
+    /// Handling news for the one that is not on show, so nothing is painted or focused.
+    behind: bool,
     program: Vec<String>,
-    corners: [Corner; 4],
     /// Counts openings, so that late news about an ended agent is not taken for the next one's.
     runs: u32,
-    focus: usize,
     spot: Spot,
-    full: bool,
-    prompt: String,
-    states: [State; 4],
-    work: [Work; 4],
-    /// A look at an agent's work is coming up, so later news need not ask for one.
-    looking: [bool; 4],
-    moving: [bool; 4],
-    confirm: Option<usize>,
-    usage: Usage,
     plan: Plan,
-    board: Board,
     extras: Extras,
-    graphs: HashMap<String, Graph>,
     specs: Arc<Specs>,
     sheet: Option<Arc<charts::Page>>,
     sheets: u32,
@@ -168,32 +164,9 @@ struct App {
     overlay: RefCell<Option<(Size, f32, Vec<hotkeys::Label>, Handle)>>,
     /// The names of those chosen for places 1 to 9, where that is not the default.
     picks: [Option<String>; 9],
-    counting: bool,
-    stale: bool,
-    history: Option<Arc<History>>,
-    /// The same without what the agents did since their last commits.
-    commits: Option<Arc<History>>,
-    steps: [Vec<Step>; 4],
-    /// Who gets a line without a name, once there is one: an agent, or 4 for all.
-    aim: Option<usize>,
-    /// The user picked them, so commands go there too.
-    chosen: bool,
     /// None if Claude Code is not installed.
     master: Option<std::sync::mpsc::Sender<Job>>,
-    /// Lines it has not answered yet.
-    asked: Vec<String>,
-    /// Exact commands that wait for an Enter, and the lines they come from.
-    checks: VecDeque<(String, String)>,
-    sent: String,
-    /// The exact command that was written out, and what was typed before that.
-    replaced: Option<(String, String)>,
-    /// Suggestions the user did something else than, with how often the agent had finished then.
-    passed: HashSet<(Hint, usize, u32)>,
-    finished: [u32; 4],
-    /// Was sent something from the prompt, so it is not a fresh agent any more.
-    told: [bool; 4],
     version: u32,
-    notice: Option<String>,
     size: Size,
     /// Known shortly after the window opens. Nothing is shown or started before.
     dpi: Option<f32>,
@@ -204,8 +177,6 @@ struct App {
     settings: Settings,
     /// Takes what is changed on the settings page, once there is a project.
     changes: Option<std::sync::mpsc::Sender<Vec<Change>>>,
-    /// Has the claims compared with the Git server now rather than later.
-    sync: Option<std::sync::mpsc::Sender<()>>,
     draft: Draft,
     teams: Vec<Team>,
     /// The agent style in use.
@@ -228,6 +199,14 @@ struct App {
 
 #[derive(Debug, Clone)]
 enum Message {
+    /// News for one workspace, by its serial number.
+    In(u32, Box<Message>),
+    Visit(usize),
+    /// Typed on the page that asks for a project.
+    Folder(String),
+    /// Opens a project from the list there. Without a number, the one that is marked.
+    Open(Option<usize>),
+    Chosen(Result<Project, String>, Option<usize>),
     Window(window::Id, window::Event),
     Scale(f32),
     Frame(frame::Act),
@@ -242,6 +221,7 @@ enum Message {
     Prompt(String),
     Submit,
     Master(News),
+    Heard(News),
     Give(Order),
     Full(usize),
     SendBack(usize),
@@ -413,7 +393,7 @@ fn main() -> iced::Result {
     // Measuring shows a history too, if there is one.
     let history = o.bench.as_ref().and_then(|_| {
         let project = Project::find(&o.folder).ok()?;
-        history::load(project.root(), [true; 4]).ok().map(Arc::new)
+        history::load(&project, [true; 4]).ok().map(Arc::new)
     });
     let file = o.settings.map_or_else(settings_file, Ok).unwrap_or_else(|e| fail(&e));
     let loaded = Loaded::from(&file);
@@ -433,26 +413,18 @@ fn main() -> iced::Result {
         },
         ..Default::default()
     };
+    let mut here = Space::new(0, 0);
+    (here.project, here.commits, here.history) = (project, history.clone(), history);
     let mut app = App {
-        project,
+        here,
+        other: None,
+        serials: 0,
+        behind: false,
         program: o.program,
-        corners: [const { Corner::Empty }; 4],
         runs: 0,
-        focus: 0,
         spot: Spot::Agent,
-        full: false,
-        prompt: String::new(),
-        states: Default::default(),
-        work: Default::default(),
-        looking: [false; 4],
-        moving: [false; 4],
-        confirm: None,
-        usage: Usage::default(),
         plan: Plan::default(),
-        // Until it has been read, nothing is said about it missing.
-        board: Board { docs: true, ..Board::default() },
         extras: Extras::default(),
-        graphs: HashMap::new(),
         specs: Arc::default(),
         sheet: None,
         sheets: 0,
@@ -461,23 +433,8 @@ fn main() -> iced::Result {
         keys: false,
         overlay: RefCell::new(None),
         picks: Default::default(),
-        counting: false,
-        stale: true,
-        commits: history.clone(),
-        history,
-        steps: Default::default(),
-        aim: None,
-        chosen: false,
         master: None,
-        asked: Vec::new(),
-        checks: VecDeque::new(),
-        sent: String::new(),
-        replaced: None,
-        passed: HashSet::new(),
-        finished: [0; 4],
-        told: [false; 4],
         version: 0,
-        notice: None,
         size: o.size,
         dpi: None,
         font: o.font,
@@ -485,7 +442,6 @@ fn main() -> iced::Result {
         settings_file: file,
         settings,
         changes: None,
-        sync: None,
         draft: Draft::default(),
         teams: Vec::new(),
         team: Team::usual(),
@@ -515,7 +471,7 @@ fn main() -> iced::Result {
         App::update,
         App::view,
     )
-    .title(|app: &App| match &app.project {
+    .title(|app: &App| match &app.here.project {
         Some(p) => format!("{} – AIDE", p.name),
         None => "AIDE".into(),
     })
@@ -576,6 +532,44 @@ impl Loaded {
     }
 }
 
+/// Watches a project's agents, documents and branches for as long as `on`. Nothing is said, and so
+/// nothing drawn, until one of them changes.
+fn watch(project: &Project, on: impl Fn() -> bool, tell: impl Fn(Message)) {
+    let (mut states, mut usage, mut branches) = (Default::default(), Usage::default(), 0);
+    let mut documents = None;
+    let mut followers: [Follower; 4] = Default::default();
+    while on() {
+        let now = project.states();
+        if now != states {
+            states = now;
+            tell(Message::States(now));
+        }
+        let now = project.usage();
+        if now != usage {
+            usage = now.clone();
+            tell(Message::Usage(now.into()));
+        }
+        let mut moved = false;
+        for (follower, session) in followers.iter_mut().zip(&usage.sessions) {
+            moved |= follower.follow(&session.record);
+        }
+        if moved {
+            tell(Message::Steps(std::array::from_fn(|i| followers[i].steps.clone())));
+        }
+        let (now, refs) = (project.documents(), project.stamp());
+        // Claims are refs too.
+        if documents != Some(now) || refs != branches {
+            documents = Some(now);
+            tell(Message::Board(Board::load(project)));
+        }
+        if refs != branches {
+            branches = refs;
+            tell(Message::Moved);
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+}
+
 /// Compares the claims with the Git server now and then, for as long as `tell` is heard. A server that
 /// cannot be reached is left alone for a while, and mentioned once.
 fn keep_shared(project: &Project, asked: &std::sync::mpsc::Receiver<()>, tell: impl Fn(String) -> bool) {
@@ -593,6 +587,18 @@ fn keep_shared(project: &Project, asked: &std::sync::mpsc::Receiver<()>, tell: i
         }
         // One time is enough for several at once.
         while asked.try_recv().is_ok() {}
+    }
+}
+
+impl Message {
+    /// Marks what is only for the workspace with this serial number.
+    fn within(self, serial: u32) -> Self {
+        use Message::*;
+        match self {
+            Found(..) | Ready(..) | Terminal(..) | Accepted(..) | Discarded(..) | Changes(..) | Deliver(..) | States(..) | Usage(..)
+            | Board(..) | Steps(..) | Counted(..) | Moved | History(..) | Look(..) | Work(..) | Chosen(..) => In(serial, Box::new(self)),
+            other => other,
+        }
     }
 }
 
@@ -654,6 +660,7 @@ fn app_key(spot: Spot, key: &Physical, mods: Modifiers) -> Option<Message> {
         Spot::Agent | Spot::Capture => false,
         Spot::Graphs => matches!(*key, ESCAPE | LEFT),
         Spot::Picker => matches!(*key, ESCAPE | UP | DOWN | ENTER),
+        Spot::Start => matches!(*key, ESCAPE | UP | DOWN),
         Spot::Prompt => matches!(*key, ESCAPE | TAB | UP),
         Spot::Timeline | Spot::Settings => *key == ESCAPE,
     };
@@ -666,17 +673,8 @@ impl App {
             return self.begin_bench(&name);
         }
         let mut tasks = Vec::new();
-        if let Some(project) = self.project.clone() {
-            let find = move || {
-                // Also starts shpool, so it comes first.
-                let mut found = project.running()?;
-                if let Some(open) = project.remembered().filter(|_| agents.is_none()) {
-                    return Ok(open);
-                }
-                found.extend((0..agents.unwrap_or(4)).filter(|i| !found.contains(i)).collect::<Vec<_>>());
-                Ok(found)
-            };
-            tasks.push(away(find, Message::Found));
+        if self.here.project.is_some() {
+            tasks.push(self.enter(agents, 4, None));
             if self.program.is_empty() {
                 tasks.push(away(Plan::ask, Message::Plan));
             }
@@ -694,58 +692,15 @@ impl App {
             tasks.push(Task::run(rx, |m| m));
             tasks.push(away(remembered, |(extras, picks)| Message::Remembered(extras, picks)));
         }
-        if let Some(project) = self.project.clone() {
-            let (tx, rx) = iced::futures::channel::mpsc::unbounded();
-            let (ask, asked) = std::sync::mpsc::channel();
-            self.sync = Some(ask);
-            std::thread::spawn(move || keep_shared(&project, &asked, |words| tx.unbounded_send(Message::Said(words)).is_ok()));
-            tasks.push(Task::run(rx, |m| m));
-        }
-        // Watches the settings, the agents' status and the project's branches. Nothing is said, and
-        // so nothing drawn, until one of them changes.
+        // Watches the settings, and writes what is changed on their page.
         let file = self.settings_file.clone();
-        let project = self.project.clone();
         let (tx, rx) = iced::futures::channel::mpsc::unbounded();
         let (changes, wanted) = std::sync::mpsc::channel::<Vec<Change>>();
         self.changes = Some(changes);
         std::thread::spawn(move || {
             let mut last = Loaded::stamp(&file);
-            let (mut states, mut usage, mut branches) = (Default::default(), Usage::default(), 0);
-            let mut documents = None;
-            let mut followers: [Follower; 4] = Default::default();
             loop {
-                if let Some(project) = &project {
-                    let now = project.states();
-                    if now != states {
-                        states = now;
-                        let _ = tx.unbounded_send(Message::States(now));
-                    }
-                    let now = project.usage();
-                    if now != usage {
-                        usage = now.clone();
-                        let _ = tx.unbounded_send(Message::Usage(now.into()));
-                    }
-                    let mut moved = false;
-                    for (follower, session) in followers.iter_mut().zip(&usage.sessions) {
-                        moved |= follower.follow(&session.record);
-                    }
-                    if moved {
-                        let steps = std::array::from_fn(|i| followers[i].steps.clone());
-                        let _ = tx.unbounded_send(Message::Steps(steps));
-                    }
-                    let now = project.documents();
-                    let refs = project.stamp();
-                    // Claims are refs too.
-                    if documents != Some(now) || refs != branches {
-                        documents = Some(now);
-                        let _ = tx.unbounded_send(Message::Board(Board::load(project)));
-                    }
-                    if refs != branches {
-                        branches = refs;
-                        let _ = tx.unbounded_send(Message::Moved);
-                    }
-                }
-                // Changes from the settings page are written one after another, and show at once.
+                // One after another, and they show at once.
                 match wanted.recv_timeout(Duration::from_millis(500)) {
                     Ok(mut changes) => {
                         changes.extend(wanted.try_iter().flatten());
@@ -765,6 +720,39 @@ impl App {
                 }
             }
         });
+        tasks.push(Task::run(rx, |m| m));
+        Task::batch(tasks)
+    }
+
+    /// Opens the project of the workspace on show: `agents` of them and any still running, or else
+    /// those that were open last time, or `usual` of them. And `also` this one.
+    fn enter(&mut self, agents: Option<usize>, usual: usize, also: Option<usize>) -> Task<Message> {
+        let (Some(project), place) = (self.here.project.clone(), self.here.place) else { return Task::none() };
+        let mut tasks = Vec::new();
+        let opened = project.clone();
+        let find = move || {
+            let _ = workspace::used(place, opened.root());
+            // Also starts shpool, so it comes first.
+            let mut found = opened.running()?;
+            match opened.remembered().filter(|_| agents.is_none()) {
+                Some(open) => found = open,
+                None => found.extend((0..agents.unwrap_or(usual)).filter(|i| !found.contains(i)).collect::<Vec<_>>()),
+            }
+            found.extend(also.filter(|i| !found.contains(i)));
+            Ok(found)
+        };
+        tasks.push(away(find, Message::Found));
+
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        let (ask, asked) = std::sync::mpsc::channel();
+        self.here.sync = Some(ask);
+        let shares = project.clone();
+        std::thread::spawn(move || keep_shared(&shares, &asked, |words| tx.unbounded_send(Message::Said(words)).is_ok()));
+        tasks.push(Task::run(rx, |m| m));
+
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        let alive = Arc::downgrade(&self.here.alive);
+        std::thread::spawn(move || watch(&project, || alive.strong_count() > 0, |news| drop(tx.unbounded_send(news))));
         tasks.push(Task::run(rx, |m| m));
         Task::batch(tasks)
     }
@@ -804,20 +792,29 @@ impl App {
     }
 
     fn places(&self) -> Places {
-        let open = std::array::from_fn(|i| matches!(self.corners[i], Corner::Open { .. }));
-        places::arrange(self.size, open, self.full.then_some(self.focus), self.extras)
+        let open = std::array::from_fn(|i| matches!(self.here.corners[i], Corner::Open { .. }));
+        let extras = match self.asks_project() && self.extras.page.is_none() {
+            true => Extras { page: Some(Page::Start), panel: false, timeline: false, ..self.extras },
+            false => self.extras,
+        };
+        places::arrange(self.size, open, self.here.full.then_some(self.here.focus), extras)
+    }
+
+    /// Whether this workspace has no project yet.
+    fn asks_project(&self) -> bool {
+        self.here.project.is_none() && self.bench.is_none()
     }
 
     fn is_open(&self, i: usize) -> bool {
-        matches!(self.corners[i], Corner::Open { .. })
+        matches!(self.here.corners[i], Corner::Open { .. })
     }
 
     fn open(&mut self, i: usize) -> Task<Message> {
-        let Some(project) = self.project.clone() else { return Task::none() };
-        if !matches!(self.corners[i], Corner::Empty) {
+        let Some(project) = self.here.project.clone() else { return Task::none() };
+        if !matches!(self.here.corners[i], Corner::Empty) {
             return Task::none();
         }
-        self.corners[i] = Corner::Opening;
+        self.here.corners[i] = Corner::Opening;
         let program = self.program.clone();
         away(move || project.open(i, program), move |command| Message::Ready(i, command))
     }
@@ -827,12 +824,51 @@ impl App {
         let (session, events) = Session::new(name, command, None);
         self.runs += 1;
         let run = self.runs;
-        self.corners[i] = Corner::Open { session: session.into(), title: String::new(), run, changes: None };
+        self.here.corners[i] = Corner::Open { session: session.into(), title: String::new(), run, changes: None };
         Task::run(events, move |e| Message::Terminal(i, run, e))
     }
 
+    /// News goes to the workspace it is about, and what comes of it goes back there.
     fn update(&mut self, message: Message) -> Task<Message> {
+        let (serial, message) = match message {
+            Message::In(serial, message) => (serial, *message),
+            message => (self.here.serial, message),
+        };
+        let task = if serial == self.here.serial {
+            self.handle(message)
+        } else if let Some(mut other) = self.other.take_if(|o| o.serial == serial) {
+            std::mem::swap(&mut self.here, &mut other);
+            self.behind = true;
+            let task = self.handle(message);
+            self.behind = false;
+            std::mem::swap(&mut self.here, &mut other);
+            // Its last agent may just have ended.
+            self.other = Some(other).filter(|o| o.place == 0 || !o.is_unused());
+            task
+        } else {
+            // It is not there any more.
+            return Task::none();
+        };
+        task.map(move |m| m.within(serial))
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
+            Message::In(..) => return self.update(message),
+            Message::Visit(place) => return self.visit(place),
+            Message::Folder(typed) => {
+                self.here.start = workspace::Start { typed, at: 0, wrong: None, ..std::mem::take(&mut self.here.start) };
+            }
+            Message::Open(at) => return self.choose_project(at.unwrap_or(self.here.start.at), None),
+            Message::Chosen(Ok(mut project), agent) if self.here.project.is_none() => {
+                project.second = self.other.as_ref().and_then(|o| o.project.as_ref()).is_some_and(|p| p.root() == project.root());
+                self.here.project = Some(project);
+                self.here.focus = agent.unwrap_or(0);
+                let enter = self.enter(None, usize::from(agent.is_none()), agent);
+                return Task::batch([enter, self.go(Spot::Agent), self.paint()]);
+            }
+            Message::Chosen(Ok(_), _) => {}
+            Message::Chosen(Err(why), _) => self.here.start.wrong = Some(why),
             Message::Window(id, event) => {
                 self.window = Some(id);
                 match event {
@@ -863,25 +899,27 @@ impl App {
                 };
             }
             Message::Found(Ok(agents)) => {
-                self.focus = agents.iter().copied().min().unwrap_or(0);
+                if !agents.contains(&self.here.focus) {
+                    self.here.focus = agents.iter().copied().min().unwrap_or(0);
+                }
                 if agents.is_empty() {
-                    self.notice = Some("No agents open".into());
+                    self.here.notice = Some("No agents open".into());
                 }
                 return Task::batch(agents.into_iter().map(|i| self.open(i)).collect::<Vec<_>>());
             }
-            Message::Found(Err(why)) => self.notice = Some(why),
+            Message::Found(Err(why)) => self.here.notice = Some(why),
             Message::Ready(i, Ok(command)) => {
                 let started = self.start(i, command);
                 return Task::batch([started, self.paint(), self.reload(), self.look(i)]);
             }
             Message::Ready(i, Err(why)) => {
-                self.corners[i] = Corner::Empty;
-                self.notice = Some(format!("{}: {why}", agent::name(i)));
+                self.here.corners[i] = Corner::Empty;
+                self.here.notice = Some(format!("{}: {why}", agent::name(i)));
                 self.settle();
             }
             Message::Terminal(i, run, event) => return self.terminal(i, run, event),
             Message::Focus(i) => {
-                self.focus = i;
+                self.here.focus = i;
                 return self.go(Spot::Agent);
             }
             Message::Key(key) => return self.key(&key),
@@ -891,40 +929,48 @@ impl App {
                 return self.type_in(line);
             }
             Message::Submit => return self.submit(),
-            Message::Master(news) => return self.heard(news),
+            Message::Master(news) => {
+                let asked = |s: &Space| s.asked.contains(&news.0);
+                let serial = self.other.as_ref().filter(|o| asked(o) && !asked(&self.here)).map(|o| o.serial);
+                return match serial {
+                    Some(serial) => self.update(Message::In(serial, Box::new(Message::Heard(news)))),
+                    None => self.heard(news),
+                };
+            }
+            Message::Heard(news) => return self.heard(news),
             Message::Give(order) => return self.give(order),
             Message::Full(i) => {
-                self.full = !(self.full && self.focus == i);
-                self.focus = i;
+                self.here.full = !(self.here.full && self.here.focus == i);
+                self.here.focus = i;
                 return Task::batch([self.go(Spot::Agent), self.paint()]);
             }
             Message::SendBack(i) => {
-                self.prompt = format!("{}: ", agent::name(i));
+                self.here.prompt = format!("{}: ", agent::name(i));
                 self.spot = Spot::Prompt;
                 return Task::batch([operation::focus(PROMPT), operation::move_cursor_to_end(PROMPT)]);
             }
-            Message::Keep => self.confirm = None,
+            Message::Keep => self.here.confirm = None,
             Message::ReallyDiscard(i) => {
-                self.confirm = None;
-                if let Some(project) = self.project.clone().filter(|_| self.may_move(i)) {
-                    self.moving[i] = true;
+                self.here.confirm = None;
+                if let Some(project) = self.here.project.clone().filter(|_| self.may_move(i)) {
+                    self.here.moving[i] = true;
                     let claims = self.settings.claims;
                     return away(move || project.discard(i, claims), move |r| Message::Discarded(i, r));
                 }
             }
             Message::Accepted(i, result) => {
-                self.moving[i] = false;
+                self.here.moving[i] = false;
                 self.share();
-                self.notice = Some(match result {
+                self.here.notice = Some(match result {
                     Ok(()) => format!("{} accepted", agent::name(i)),
                     Err(why) => format!("{} not accepted: {why}", agent::name(i)),
                 });
                 return self.look(i);
             }
             Message::Discarded(i, result) => {
-                self.moving[i] = false;
+                self.here.moving[i] = false;
                 self.share();
-                self.notice = Some(match result {
+                self.here.notice = Some(match result {
                     Ok(kept) => format!("{} discarded, kept as {kept}", agent::name(i)),
                     Err(why) => format!("{} not discarded: {why}", agent::name(i)),
                 });
@@ -935,34 +981,34 @@ impl App {
                 let (session, events) = Session::new(name, command, None);
                 self.runs += 1;
                 let id = self.runs;
-                if let Corner::Open { changes, .. } = &mut self.corners[i] {
+                if let Corner::Open { changes, .. } = &mut self.here.corners[i] {
                     *changes = Some((session.into(), id));
-                    self.focus = i;
+                    self.here.focus = i;
                     let events = Task::run(events, move |e| Message::Terminal(i, id, e));
                     return Task::batch([events, self.go(Spot::Agent)]);
                 }
             }
-            Message::Changes(i, Err(why)) => self.notice = Some(format!("{}: {why}", agent::name(i))),
+            Message::Changes(i, Err(why)) => self.here.notice = Some(format!("{}: {why}", agent::name(i))),
             Message::Deliver(d) => return self.deliver(d),
             Message::States(new) => {
-                let changed: Vec<_> = (0..4).filter(|&i| new[i] != self.states[i]).collect();
+                let changed: Vec<_> = (0..4).filter(|&i| new[i] != self.here.states[i]).collect();
                 for &i in changed.iter().filter(|&&i| new[i] == State::Finished) {
-                    self.finished[i] += 1;
+                    self.here.finished[i] += 1;
                 }
-                self.states = new;
+                self.here.states = new;
                 return Task::batch(changed.into_iter().map(|i| self.look(i)).collect::<Vec<_>>());
             }
             Message::Usage(new) => {
-                self.usage = *new;
+                self.here.usage = *new;
                 return self.switch();
             }
             Message::Plan(plan) => self.plan = plan,
             Message::Steps(steps) => {
-                self.steps = steps;
+                self.here.steps = steps;
                 self.show_steps();
             }
             Message::Board(board) => {
-                self.board = board;
+                self.here.board = board;
                 return self.count();
             }
             Message::Remembered(extras, picks) => {
@@ -990,9 +1036,9 @@ impl App {
                 self.sheets += 1;
             }
             Message::Counted(graphs) => {
-                self.counting = false;
-                self.graphs = graphs;
-                if self.stale {
+                self.here.counting = false;
+                self.here.graphs = graphs;
+                if self.here.stale {
                     return Task::batch([self.count(), self.paint()]);
                 }
             }
@@ -1002,25 +1048,25 @@ impl App {
                 return Task::batch(tasks);
             }
             Message::History(Ok(history)) => {
-                self.commits = Some(history);
+                self.here.commits = Some(history);
                 self.show_steps();
             }
-            Message::History(Err(why)) => self.notice = Some(format!("timeline: {why}")),
+            Message::History(Err(why)) => self.here.notice = Some(format!("timeline: {why}")),
             Message::Look(i) => {
-                self.looking[i] = false;
-                if let Some(project) = self.project.clone().filter(|_| self.is_open(i)) {
+                self.here.looking[i] = false;
+                if let Some(project) = self.here.project.clone().filter(|_| self.is_open(i)) {
                     return away(move || project.work(i), move |r| Message::Work(i, r));
                 }
             }
             Message::Work(i, Ok(work)) => {
-                let before = std::mem::replace(&mut self.work[i], work);
+                let before = std::mem::replace(&mut self.here.work[i], work);
                 if (before.files > 0) != (work.files > 0) {
                     self.show_steps();
                 }
             }
-            Message::Work(i, Err(why)) => self.notice = Some(format!("{}: {why}", agent::name(i))),
+            Message::Work(i, Err(why)) => self.here.notice = Some(format!("{}: {why}", agent::name(i))),
             Message::Loaded(loaded) => return Task::batch([self.wear(*loaded), self.paint()]),
-            Message::Said(why) => self.notice = Some(why).filter(|w| !w.is_empty()),
+            Message::Said(why) => self.here.notice = Some(why).filter(|w| !w.is_empty()),
             Message::Change(changes) => {
                 self.end_capture();
                 if changes.iter().any(|c| c.path[0] == "colors" || c.path[0] == "actions") {
@@ -1079,9 +1125,9 @@ impl App {
             // From there on they come from the file.
             Message::TeamSaved(Ok(key)) => {
                 let load = vec![Change::none(&["names"]), Change::none(&["colors"]), Change::new(&["team"], key)];
-                return self.update(Message::Change(load));
+                return self.handle(Message::Change(load));
             }
-            Message::TeamSaved(Err(why)) => self.notice = Some(why),
+            Message::TeamSaved(Err(why)) => self.here.notice = Some(why),
             Message::Switch => {
                 self.in_tokens = !self.in_tokens;
                 self.switching = false;
@@ -1103,7 +1149,7 @@ impl App {
                 return away(make, Message::OwnStyleMade);
             }
             Message::OwnStyleMade(Ok(key)) => self.change(vec![Change::new(&["style"], key)]),
-            Message::OwnStyleMade(Err(why)) => self.notice = Some(why),
+            Message::OwnStyleMade(Err(why)) => self.here.notice = Some(why),
             Message::OpenFile(name) => {
                 self.end_capture();
                 let (folder, settings) = (self.folder(), self.settings_file.clone());
@@ -1120,12 +1166,12 @@ impl App {
             }
             Message::Painted(area, wanted, result) => {
                 self.painting.remove(&area);
-                let picture = result.map_err(|why| self.notice = Some(why)).ok();
+                let picture = result.map_err(|why| self.here.notice = Some(why)).ok();
                 self.painted.insert(area, (wanted, picture));
             }
             Message::Type => {
                 self.stats.get_mut().typed();
-                if let Corner::Open { session, .. } = &self.corners[0] {
+                if let Corner::Open { session, .. } = &self.here.corners[0] {
                     session.send(&b"x"[..]);
                 }
                 return Task::none();
@@ -1146,29 +1192,29 @@ impl App {
     }
 
     fn key(&mut self, key: &Physical) -> Task<Message> {
-        self.notice = None;
+        self.here.notice = None;
         match (self.spot, *key) {
             (Spot::Prompt, TAB) => match self.suggestion() {
-                Some((_, words)) if self.prompt.is_empty() => self.put(words),
+                Some((_, words)) if self.here.prompt.is_empty() => self.put(words),
                 _ => {
                     // Nobody is shown before the first Tab, so that one shows the likeliest.
-                    let next = if self.chosen || !self.asks() { self.next_aim() } else { self.guess() };
-                    (self.aim, self.chosen) = (Some(next), true);
+                    let next = if self.here.chosen || !self.asks() { self.next_aim() } else { self.guess() };
+                    (self.here.aim, self.here.chosen) = (Some(next), true);
                     Task::none()
                 }
             },
-            (Spot::Prompt, UP) if self.replaced.as_ref().is_some_and(|(exact, _)| *exact == self.prompt) => {
-                let (_, typed) = self.replaced.take().unwrap_or_default();
+            (Spot::Prompt, UP) if self.here.replaced.as_ref().is_some_and(|(exact, _)| *exact == self.here.prompt) => {
+                let (_, typed) = self.here.replaced.take().unwrap_or_default();
                 let back = self.put(typed);
                 // It did not mean that, so it is a message.
-                self.chosen = true;
+                self.here.chosen = true;
                 back
             }
-            (Spot::Prompt, UP) if self.prompt.is_empty() => self.put(self.sent.clone()),
+            (Spot::Prompt, UP) if self.here.prompt.is_empty() => self.put(self.here.sent.clone()),
             (Spot::Prompt, UP) => Task::none(),
             (Spot::Picker, ENTER) => {
                 let at = self.picker.as_ref().map_or(0, |p| p.at);
-                self.update(Message::Choose(at))
+                self.handle(Message::Choose(at))
             }
             (Spot::Picker, UP | DOWN) => {
                 let last = self.specs.all.len().saturating_sub(1);
@@ -1178,34 +1224,53 @@ impl App {
                 self.scroll()
             }
             (Spot::Picker, _) => self.go(Spot::Graphs),
+            (Spot::Start, UP | DOWN) => {
+                let start = &mut self.here.start;
+                let last = start.choices().len().saturating_sub(1);
+                start.at = if *key == UP { start.at.saturating_sub(1) } else { (start.at + 1).min(last) };
+                Task::none()
+            }
+            (Spot::Start, _) => self.visit(0),
             _ => Task::batch([self.go(Spot::Agent), self.paint()]),
         }
     }
 
     fn act(&mut self, act: Act) -> Task<Message> {
-        self.notice = None;
+        self.here.notice = None;
+        if self.asks_project() {
+            let agent = match act {
+                Act::Agent(i) => Some(i),
+                Act::More => Some(0),
+                Act::Workspace(_) | Act::Keys | Act::StopAll => None,
+                _ => return Task::none(),
+            };
+            if agent.is_some() {
+                return self.choose_project(self.here.start.at, agent);
+            }
+        }
         let there = match act {
             Act::Graphs => return self.give(Order::Graphs),
             Act::Roadmap => return self.give(Order::Roadmap),
             Act::Keys => return self.give(Order::Keys),
-            Act::StopAll => return self.give(Order::Stop((0..4).collect())),
+            Act::StopAll => return self.stop_all(),
+            Act::Workspace(place) => return self.visit(place),
             Act::More => {
-                let Some(i) = (0..4).find(|&i| matches!(self.corners[i], Corner::Empty)) else { return Task::none() };
-                self.full = false;
+                let Some(i) = (0..4).find(|&i| matches!(self.here.corners[i], Corner::Empty)) else { return Task::none() };
+                self.here.full = false;
                 self.extras.timeline = false;
                 let opening = self.open(i);
                 self.remember_open();
                 return Task::batch([opening, self.paint()]);
             }
             Act::Fewer => return self.remove(),
-            Act::Agent(i) if i == self.focus && self.spot == Spot::Agent && self.is_open(i) => {
-                self.full = !self.full;
+            Act::Agent(i) if i == self.here.focus && self.spot == Spot::Agent && self.is_open(i) => {
+                self.here.full = !self.here.full;
                 Spot::Agent
             }
             Act::Agent(i) => {
-                self.focus = i;
+                self.here.focus = i;
                 if !self.is_open(i) {
-                    self.full = false;
+                    self.here.full = false;
                     let opening = self.open(i);
                     self.remember_open();
                     return Task::batch([opening, self.go(Spot::Agent)]);
@@ -1277,6 +1342,9 @@ impl App {
         let count = match loaded.specs {
             Ok(specs) if specs != *self.specs => {
                 self.specs = specs.into();
+                if let Some(other) = &mut self.other {
+                    other.stale = true;
+                }
                 self.picker = None;
                 if self.spot == Spot::Picker {
                     self.spot = Spot::Graphs;
@@ -1289,7 +1357,7 @@ impl App {
                 Task::none()
             }
         };
-        self.notice = wrong.into_iter().next();
+        self.here.notice = wrong.into_iter().next();
         let blur = match self.window.filter(|_| blur != self.settings.blur) {
             Some(id) if self.settings.blur => window::enable_blur(id),
             Some(id) => window::disable_blur(id),
@@ -1304,7 +1372,7 @@ impl App {
 
     /// Has the context switch between tokens and percent, for as long as there is any.
     fn switch(&mut self) -> Task<Message> {
-        if self.switching || self.usage.sessions.iter().all(|s| s.tokens.is_none()) {
+        if self.switching || self.here.usage.sessions.iter().all(|s| s.tokens.is_none()) {
             return Task::none();
         }
         self.switching = true;
@@ -1363,9 +1431,9 @@ impl App {
     /// The agent a new task fits best: one that is free, and rather one that has not begun anything.
     fn guess(&self) -> usize {
         let rank = |i: usize| {
-            let fresh = !self.told[i] && self.usage.sessions[i].context.unwrap_or(0.0) == 0.0;
-            match self.states[i] {
-                _ if self.work[i].any() => 3,
+            let fresh = !self.here.told[i] && self.here.usage.sessions[i].context.unwrap_or(0.0) == 0.0;
+            match self.here.states[i] {
+                _ if self.here.work[i].any() => 3,
                 State::Working => 4,
                 State::Waiting => 5,
                 _ if fresh => 0,
@@ -1374,69 +1442,70 @@ impl App {
             }
         };
         let open = (0..4).filter(|&i| self.is_open(i));
-        open.min_by_key(|&i| (rank(i), i != self.focus)).unwrap_or(self.focus)
+        open.min_by_key(|&i| (rank(i), i != self.here.focus)).unwrap_or(self.here.focus)
     }
 
     fn aimed(&self) -> To {
-        let free = match self.aim.unwrap_or_else(|| self.guess()) {
+        let free = match self.here.aim.unwrap_or_else(|| self.guess()) {
             4 => (0..4).collect(),
             i => vec![i],
         };
-        match self.chosen {
+        match self.here.chosen {
             true => To { here: free.clone(), free },
-            false => To { here: vec![self.focus], free },
+            false => To { here: vec![self.here.focus], free },
         }
     }
 
     fn put(&mut self, line: String) -> Task<Message> {
-        Task::batch([self.type_in(line), operation::move_cursor_to_end(PROMPT)])
+        let typed = self.type_in(line);
+        if self.behind { typed } else { Task::batch([typed, operation::move_cursor_to_end(PROMPT)]) }
     }
 
     fn type_in(&mut self, line: String) -> Task<Message> {
-        self.prompt = line;
-        self.notice = None;
-        if self.prompt.trim().is_empty() {
-            (self.aim, self.chosen) = (None, false);
+        self.here.prompt = line;
+        self.here.notice = None;
+        if self.here.prompt.trim().is_empty() {
+            (self.here.aim, self.here.chosen) = (None, false);
             return Task::none();
         }
         // Chosen once, so that it cannot change just before Enter.
-        self.aim = self.aim.or_else(|| Some(self.guess()));
+        self.here.aim = self.here.aim.or_else(|| Some(self.guess()));
         Task::none()
     }
 
     /// Whether Claude reads what is not exact, rather than a free agent or the one that was picked.
     fn asks(&self) -> bool {
-        self.master.is_some() && self.settings.master != master::OFF && !self.chosen
+        self.master.is_some() && self.settings.master != master::OFF && !self.here.chosen
     }
 
     fn known(&self) -> Option<About> {
-        Some(About { project: self.project.clone()?, model: self.settings.master.clone() })
+        Some(About { project: self.here.project.clone()?, model: self.settings.master.clone(), workspace: workspace::NAMES[self.here.place] })
     }
 
     /// What Enter does now, unless that is for Claude to say.
     fn order(&self) -> Option<Order> {
-        let (line, to) = (self.prompt.trim(), self.aimed());
+        let (line, to) = (self.here.prompt.trim(), self.aimed());
         order::read(line, &to).filter(|_| !self.asks() || order::exact(line, &to).is_some())
     }
 
     fn submit(&mut self) -> Task<Message> {
-        let line = self.prompt.trim().to_owned();
+        let line = self.here.prompt.trim().to_owned();
         let order = self.order();
         if order.is_none() && order::read(&line, &self.aimed()).is_none() {
             return Task::none();
         }
         if let Some((hint, _)) = self.suggestion() {
-            self.passed.insert(hint);
+            self.here.passed.insert(hint);
         }
-        self.sent = std::mem::take(&mut self.prompt);
-        (self.aim, self.chosen, self.replaced) = (None, false, None);
+        self.here.sent = std::mem::take(&mut self.here.prompt);
+        (self.here.aim, self.here.chosen, self.here.replaced) = (None, false, None);
         let done = match order {
             Some(order) => self.give(order),
             None => {
-                self.notice = None;
+                self.here.notice = None;
                 if let (Some(master), Some(about)) = (&self.master, self.known()) {
                     let _ = master.send(Job::Ask(about, Box::new(std::array::from_fn(|i| self.seen(i))), line.clone()));
-                    self.asked.push(line);
+                    self.here.asked.push(line);
                 }
                 Task::none()
             }
@@ -1447,18 +1516,18 @@ impl App {
     fn seen(&self, i: usize) -> Seen {
         Seen {
             open: self.is_open(i),
-            in_use: self.focus == i,
-            state: self.states[i],
-            work: self.work[i],
-            task: self.steps[i].iter().rev().find(|s| s.act == steps::Act::Task).map(|s| s.words.clone()),
-            context: self.usage.sessions[i].context,
+            in_use: self.here.focus == i,
+            state: self.here.states[i],
+            work: self.here.work[i],
+            task: self.here.steps[i].iter().rev().find(|s| s.act == steps::Act::Task).map(|s| s.words.clone()),
+            context: self.here.usage.sessions[i].context,
         }
     }
 
     /// Does what Claude made of a line.
     fn heard(&mut self, (line, said): News) -> Task<Message> {
-        if let Some(at) = self.asked.iter().position(|l| *l == line) {
-            self.asked.remove(at);
+        if let Some(at) = self.here.asked.iter().position(|l| *l == line) {
+            self.here.asked.remove(at);
         }
         let mut tasks = Vec::new();
         let mut notices = Vec::new();
@@ -1473,7 +1542,7 @@ impl App {
                         Said::Do(order) => order,
                     };
                     if let Some(exact) = order.check() {
-                        self.checks.push_back((exact, line.clone()));
+                        self.here.checks.push_back((exact, line.clone()));
                         continue;
                     }
                     // It asks for a page to be there, not to be gone.
@@ -1494,28 +1563,28 @@ impl App {
                         _ => None,
                     };
                     tasks.push(self.give(order));
-                    notices.extend(self.notice.take().or(sent));
+                    notices.extend(self.here.notice.take().or(sent));
                 }
                 tasks.push(self.next_check());
             }
             Err(why) => {
                 // Up brings it back, if something else is there by now.
-                if self.prompt.is_empty() { tasks.push(self.put(line)) } else { self.sent = line }
+                if self.here.prompt.is_empty() { tasks.push(self.put(line)) } else { self.here.sent = line }
                 notices.push(why);
             }
         }
-        self.notice = Some(notices.join("   ")).filter(|n| !n.is_empty());
+        self.here.notice = Some(notices.join("   ")).filter(|n| !n.is_empty());
         tasks.push(self.paint());
         Task::batch(tasks)
     }
 
     /// Writes out the next exact command that waits for an Enter. Up brings back what was typed.
     fn next_check(&mut self) -> Task<Message> {
-        if !self.prompt.is_empty() {
+        if !self.here.prompt.is_empty() {
             return Task::none();
         }
-        let Some((exact, typed)) = self.checks.pop_front() else { return Task::none() };
-        self.replaced = Some((exact.clone(), typed));
+        let Some((exact, typed)) = self.here.checks.pop_front() else { return Task::none() };
+        self.here.replaced = Some((exact.clone(), typed));
         self.put(exact)
     }
 
@@ -1526,14 +1595,14 @@ impl App {
         if !self.settings.suggestions {
             return None;
         }
-        let rests = |i: &usize| self.is_open(*i) && !self.states[*i].busy() && !self.moving[*i];
-        let full: Vec<usize> = (0..4).filter(rests).filter(|&i| self.usage.sessions[i].context.unwrap_or(0.0) >= 75.0).collect();
-        let done = |i: &usize| self.states[*i] == State::Finished && self.work[*i].any();
-        let shown = |hint, i: usize| hint == Hint::Changes && matches!(self.corners[i], Corner::Open { changes: Some(_), .. });
+        let rests = |i: &usize| self.is_open(*i) && !self.here.states[*i].busy() && !self.here.moving[*i];
+        let full: Vec<usize> = (0..4).filter(rests).filter(|&i| self.here.usage.sessions[i].context.unwrap_or(0.0) >= 75.0).collect();
+        let done = |i: &usize| self.here.states[*i] == State::Finished && self.here.work[*i].any();
+        let shown = |hint, i: usize| hint == Hint::Changes && matches!(self.here.corners[i], Corner::Open { changes: Some(_), .. });
         let all = full.len() > 1 && full.len() == (0..4).filter(|&i| self.is_open(i)).count();
         let hints = (full.into_iter().map(|i| (Hint::Compact, i)))
             .chain((0..4).filter(rests).filter(done).flat_map(|i| [(Hint::Test, i), (Hint::Changes, i)]));
-        let (hint, i) = hints.into_iter().find(|&(hint, i)| !shown(hint, i) && !self.passed.contains(&(hint, i, self.finished[i])))?;
+        let (hint, i) = hints.into_iter().find(|&(hint, i)| !shown(hint, i) && !self.here.passed.contains(&(hint, i, self.here.finished[i])))?;
         let name = agent::name(i);
         let words = match hint {
             Hint::Compact if all => "compact all".into(),
@@ -1541,24 +1610,27 @@ impl App {
             Hint::Test => format!("run all tests on {name}"),
             Hint::Changes => format!("changes {name}"),
         };
-        Some(((hint, i, self.finished[i]), words))
+        Some(((hint, i, self.here.finished[i]), words))
     }
 
     /// The next open agent, and after the last one, all of them.
     fn next_aim(&self) -> usize {
-        let now = self.aim.unwrap_or_else(|| self.guess());
+        let now = self.here.aim.unwrap_or_else(|| self.guess());
         let open = |from: usize| (from..4).find(|&i| self.is_open(i));
-        if now >= 4 { open(0).unwrap_or(self.focus) } else { open(now + 1).unwrap_or(4) }
+        if now >= 4 { open(0).unwrap_or(self.here.focus) } else { open(now + 1).unwrap_or(4) }
     }
 
     fn show_steps(&mut self) {
-        if let Some(commits) = &self.commits {
-            self.history = Some(commits.with_steps(&self.steps, self.work.map(|w| w.files > 0)).into());
+        if let Some(commits) = &self.here.commits {
+            self.here.history = Some(commits.with_steps(&self.here.steps, self.here.work.map(|w| w.files > 0)).into());
             self.version += 1;
         }
     }
 
     fn go(&mut self, spot: Spot) -> Task<Message> {
+        if self.behind {
+            return Task::none();
+        }
         self.keys = false;
         if spot == Spot::Agent {
             self.extras.page = None;
@@ -1578,12 +1650,15 @@ impl App {
         // A click on the page means whichever is open.
         let spot = match self.extras.page {
             Some(Page::Settings) if spot == Spot::Graphs => Spot::Settings,
+            // Nothing else has anything in it yet.
+            _ if self.asks_project() && !matches!(spot, Spot::Settings | Spot::Capture) => Spot::Start,
             _ => spot,
         };
         let before = std::mem::replace(&mut self.spot, spot);
         match (before, spot) {
             (Spot::Prompt, Spot::Prompt) => Task::none(),
             (_, Spot::Prompt) => operation::focus(PROMPT),
+            (_, Spot::Start) => operation::focus(workspace::FOLDER),
             // A click on one of its fields has put the cursor there already.
             (_, Spot::Settings | Spot::Capture) => Task::none(),
             // Takes the cursor out of the prompt or the settings.
@@ -1593,34 +1668,34 @@ impl App {
     }
 
     fn share(&self) {
-        if let Some(sync) = &self.sync {
+        if let Some(sync) = &self.here.sync {
             let _ = sync.send(());
         }
     }
 
     /// The row of the roadmap that agent `i` claimed last.
     fn claimed(&self, i: usize) -> Option<&str> {
-        let agent = AGENTS[i].to_lowercase();
-        self.board.claims.iter().rfind(|c| c.is_of(&agent)).map(|c| c.title.as_str())
+        let agent = self.here.project.as_ref()?.agent(i);
+        self.here.board.claims.iter().rfind(|c| c.is_of(&agent)).map(|c| c.title.as_str())
     }
 
     /// Whether agent `i`'s work can be accepted or discarded: not while it is still changing.
     fn may_move(&self, i: usize) -> bool {
-        self.is_open(i) && (self.work[i].any() || self.claimed(i).is_some()) && !self.states[i].busy() && !self.moving[i]
+        self.is_open(i) && (self.here.work[i].any() || self.claimed(i).is_some()) && !self.here.states[i].busy() && !self.here.moving[i]
     }
 
     fn reload(&self) -> Task<Message> {
-        let Some(project) = self.project.clone() else { return Task::none() };
+        let Some(project) = self.here.project.clone() else { return Task::none() };
         let open = std::array::from_fn(|i| self.is_open(i));
-        away(move || history::load(project.root(), open).map(Arc::new), Message::History)
+        away(move || history::load(&project, open).map(Arc::new), Message::History)
     }
 
     fn count(&mut self) -> Task<Message> {
-        self.stale = true;
-        let Some(project) = self.project.clone().filter(|_| self.extras.page == Some(Page::Graphs) && !self.counting) else {
+        self.here.stale = true;
+        let Some(project) = self.here.project.clone().filter(|_| self.extras.page == Some(Page::Graphs) && !self.here.counting) else {
             return Task::none();
         };
-        (self.stale, self.counting) = (false, true);
+        (self.here.stale, self.here.counting) = (false, true);
         let specs = self.specs.clone();
         let count = move || {
             let names = specs.all.iter().map(|g| g.name.clone());
@@ -1666,7 +1741,7 @@ impl App {
     }
 
     fn look(&mut self, i: usize) -> Task<Message> {
-        if self.project.is_none() || !self.is_open(i) || std::mem::replace(&mut self.looking[i], true) {
+        if self.here.project.is_none() || !self.is_open(i) || std::mem::replace(&mut self.here.looking[i], true) {
             return Task::none();
         }
         later(Duration::from_millis(1500), Message::Look(i))
@@ -1674,7 +1749,7 @@ impl App {
 
     /// What agent `i`'s session is about, for commit messages.
     fn about(&self, i: usize) -> String {
-        let Corner::Open { title, .. } = &self.corners[i] else { return String::new() };
+        let Corner::Open { title, .. } = &self.here.corners[i] else { return String::new() };
         let plain = title.trim_start_matches(|c: char| !c.is_alphanumeric()).trim();
         match plain {
             "" | "Claude Code" => format!("work of {}", agent::name(i)),
@@ -1683,7 +1758,7 @@ impl App {
     }
 
     fn give(&mut self, order: Order) -> Task<Message> {
-        self.notice = None;
+        self.here.notice = None;
         self.keys = order == Order::Keys && !self.keys;
         let closed = |app: &Self, who: &[usize]| {
             let names: Vec<_> = who.iter().filter(|&&i| !app.is_open(i)).map(|&i| agent::name(i)).collect();
@@ -1693,39 +1768,39 @@ impl App {
             Order::Tell(who, message) => {
                 // "all" means everyone who is there.
                 if who.len() < 4 {
-                    self.notice = closed(self, &who);
+                    self.here.notice = closed(self, &who);
                 }
                 let who = who.into_iter().filter(|&i| self.is_open(i)).collect::<Vec<_>>();
                 return Task::batch(who.into_iter().map(|i| self.tell(i, &message)).collect::<Vec<_>>());
             }
             Order::Run(who, command) => {
                 if who.len() < 4 {
-                    self.notice = closed(self, &who);
+                    self.here.notice = closed(self, &who);
                 }
                 let who: Vec<_> = who.into_iter().filter(|&i| self.is_open(i)).collect();
                 // Claude Code's own commands need it to be at rest.
-                let (busy, free): (Vec<_>, Vec<_>) = who.into_iter().partition(|&i| command.is_slash() && self.states[i].busy());
+                let (busy, free): (Vec<_>, Vec<_>) = who.into_iter().partition(|&i| command.is_slash() && self.here.states[i].busy());
                 let tasks: Vec<_> = free.into_iter().map(|i| self.tell(i, &command.send)).collect();
                 if !busy.is_empty() {
                     let names: Vec<_> = busy.into_iter().map(agent::name).collect();
-                    self.notice = Some(format!("Still working: {}", names.join(", ")));
+                    self.here.notice = Some(format!("Still working: {}", names.join(", ")));
                 }
                 return Task::batch(tasks);
             }
             Order::Which(what) => {
-                self.notice = Some(format!("{what}: which agent?"));
+                self.here.notice = Some(format!("{what}: which agent?"));
             }
             Order::Stop(who) => {
                 let mut stopped = Vec::new();
                 for i in who {
-                    let Corner::Open { session, .. } = &self.corners[i] else { continue };
-                    if self.states[i].busy() || self.states[i] == State::Unknown {
+                    let Corner::Open { session, .. } = &self.here.corners[i] else { continue };
+                    if self.here.states[i].busy() || self.here.states[i] == State::Unknown {
                         session.send(&b"\x1b"[..]);
                         stopped.push(agent::name(i));
                     }
                 }
-                self.notice = Some(match stopped.is_empty() {
-                    true => "Nothing to stop".into(),
+                self.here.notice = Some(match stopped.is_empty() {
+                    true => NOTHING.into(),
                     false => format!("Stopping {}", stopped.join(", ")),
                 });
             }
@@ -1734,7 +1809,7 @@ impl App {
             Order::Graphs => {
                 self.extras.page = Some(Page::Graphs);
                 self.extras.timeline = false;
-                let count = if self.stale { self.count() } else { Task::none() };
+                let count = if self.here.stale { self.count() } else { Task::none() };
                 return Task::batch([self.go(Spot::Graphs), count, self.paint()]);
             }
             Order::Settings if self.extras.page == Some(Page::Settings) => return self.go(Spot::Agent),
@@ -1752,39 +1827,39 @@ impl App {
                 self.remember();
                 return self.paint();
             }
-            Order::Open(who) if matches!(who[..], [i] if self.is_open(i)) => return self.update(Message::Focus(who[0])),
+            Order::Open(who) if matches!(who[..], [i] if self.is_open(i)) => return self.handle(Message::Focus(who[0])),
             Order::Open(who) => {
-                self.full = false;
+                self.here.full = false;
                 let back = if self.extras.page.is_some() || self.extras.timeline { self.go(Spot::Agent) } else { Task::none() };
                 let open = who.into_iter().map(|i| self.open(i)).collect::<Vec<_>>();
                 self.remember_open();
                 return Task::batch([back, Task::batch(open)]);
             }
             Order::Full(i) => match closed(self, &[i]) {
-                None => return self.update(Message::Full(i)),
-                why => self.notice = why,
+                None => return self.handle(Message::Full(i)),
+                why => self.here.notice = why,
             },
             Order::Changes(i) => {
-                if let Corner::Open { changes: changes @ Some(_), .. } = &mut self.corners[i] {
+                if let Corner::Open { changes: changes @ Some(_), .. } = &mut self.here.corners[i] {
                     *changes = None;
-                } else if let Some(project) = self.project.clone().filter(|_| self.is_open(i)) {
+                } else if let Some(project) = self.here.project.clone().filter(|_| self.is_open(i)) {
                     return away(move || project.changes(i), move |r| Message::Changes(i, r));
                 }
             }
             Order::Accept(_) | Order::Discard(_) => {
                 let (Order::Accept(i) | Order::Discard(i)) = order else { return Task::none() };
-                let nothing = matches!(order, Order::Accept(_)) && !self.work[i].any();
+                let nothing = matches!(order, Order::Accept(_)) && !self.here.work[i].any();
                 if nothing || !self.may_move(i) {
-                    self.notice = closed(self, &[i]).or_else(|| {
-                        let why = if self.states[i].busy() { "is still working" } else { "has nothing new" };
+                    self.here.notice = closed(self, &[i]).or_else(|| {
+                        let why = if self.here.states[i].busy() { "is still working" } else { "has nothing new" };
                         Some(format!("{} {why}", agent::name(i)))
                     });
                 } else if matches!(order, Order::Discard(_)) {
-                    self.confirm = Some(i);
+                    self.here.confirm = Some(i);
                     // The question is on the agent.
                     self.extras.timeline = false;
-                } else if let Some(project) = self.project.clone() {
-                    self.moving[i] = true;
+                } else if let Some(project) = self.here.project.clone() {
+                    self.here.moving[i] = true;
                     let (about, claims) = (self.about(i), self.settings.claims);
                     return away(move || project.accept(i, &about, claims), move |r| Message::Accepted(i, r));
                 }
@@ -1793,43 +1868,60 @@ impl App {
         Task::none()
     }
 
+    /// Stops the agents of both workspaces.
+    fn stop_all(&mut self) -> Task<Message> {
+        let everyone = || Order::Stop((0..4).collect());
+        let here = self.give(everyone());
+        let Some(mut other) = self.other.take() else { return here };
+        std::mem::swap(&mut self.here, &mut other);
+        let there = self.give(everyone());
+        std::mem::swap(&mut self.here, &mut other);
+        if other.notice.as_deref().is_some_and(|n| n != NOTHING) {
+            let (named, words) = (workspace::NAMES[other.place], other.notice.take().unwrap_or_default());
+            let own = self.here.notice.take().filter(|n| n != NOTHING).map(|n| n + "   ").unwrap_or_default();
+            self.here.notice = Some(format!("{own}{words} in {named}"));
+        }
+        self.other = Some(other);
+        Task::batch([here, there])
+    }
+
     /// Types a message into agent `i`, unless it is asking something.
     fn tell(&mut self, i: usize, message: &str) -> Task<Message> {
-        let Corner::Open { session, run, .. } = &self.corners[i] else { return Task::none() };
-        if self.states[i] == State::Waiting {
-            self.notice = Some(format!("{} is waiting for your answer", agent::name(i)));
+        let Corner::Open { session, run, .. } = &self.here.corners[i] else { return Task::none() };
+        if self.here.states[i] == State::Waiting {
+            self.here.notice = Some(format!("{} is waiting for your answer", agent::name(i)));
             return Task::none();
         }
         let look_for: String = message.chars().filter(|c| !c.is_whitespace()).take(16).collect();
         let before = session.letters().matches(&look_for).count();
         session.paste(message);
-        self.told[i] = message != "/clear";
+        self.here.told[i] = message != "/clear";
         let delivery = Delivery { to: i, run: *run, look_for, before, tries: 0 };
         later(Duration::from_millis(120), Message::Deliver(delivery))
     }
 
     /// Presses Enter once the message is really in the agent's own prompt.
     fn deliver(&mut self, d: Delivery) -> Task<Message> {
-        let Corner::Open { session, run, .. } = &self.corners[d.to] else { return Task::none() };
+        let Corner::Open { session, run, .. } = &self.here.corners[d.to] else { return Task::none() };
         if *run != d.run {
             return Task::none();
         }
         let screen = session.letters();
         // Claude Code shortens long pastes to a note like this one.
         let there = screen.matches(&d.look_for).count() > d.before || screen.contains("[Pastedtext");
-        if there && self.states[d.to] != State::Waiting {
+        if there && self.here.states[d.to] != State::Waiting {
             session.send(&b"\r"[..]);
         } else if d.tries < 15 {
             let again = Delivery { tries: d.tries + 1, ..d };
             return later(Duration::from_millis(120), Message::Deliver(again));
         } else {
-            self.notice = Some(format!("{} didn't get the message", agent::name(d.to)));
+            self.here.notice = Some(format!("{} didn't get the message", agent::name(d.to)));
         }
         Task::none()
     }
 
     fn terminal(&mut self, i: usize, run: u32, event: Event) -> Task<Message> {
-        let Corner::Open { session, title, run: now, changes } = &mut self.corners[i] else {
+        let Corner::Open { session, title, run: now, changes } = &mut self.here.corners[i] else {
             return Task::none();
         };
         if let Some((shown, id)) = changes
@@ -1856,11 +1948,11 @@ impl App {
                     self.stats.get_mut().report(&name);
                     return iced::exit();
                 }
-                self.corners[i] = Corner::Empty;
-                self.told[i] = false;
+                self.here.corners[i] = Corner::Empty;
+                self.here.told[i] = false;
                 let why = why.map(|w| format!(": {w}")).unwrap_or_default();
                 let name = agent::name(i);
-                self.notice =
+                self.here.notice =
                     Some(format!("{name} closed{why}"));
                 self.settle();
                 return Task::batch([self.paint(), self.reload()]);
@@ -1872,18 +1964,18 @@ impl App {
 
     /// Takes the last agent out of the window. Its session stays, so it comes back as it was.
     fn remove(&mut self) -> Task<Message> {
-        let there: Vec<_> = (0..4).filter(|&i| !matches!(self.corners[i], Corner::Empty)).collect();
+        let there: Vec<_> = (0..4).filter(|&i| !matches!(self.here.corners[i], Corner::Empty)).collect();
         let &[_, .., i] = &there[..] else { return Task::none() };
         if !self.is_open(i) {
             return Task::none();
         }
         // Out of sight it could not be stopped, or answered.
-        if self.states[i].busy() || self.moving[i] {
-            self.notice = Some(format!("{} is still working", agent::name(i)));
+        if self.here.states[i].busy() || self.here.moving[i] {
+            self.here.notice = Some(format!("{} is still working", agent::name(i)));
             return Task::none();
         }
-        self.corners[i] = Corner::Empty;
-        self.told[i] = false;
+        self.here.corners[i] = Corner::Empty;
+        self.here.told[i] = false;
         self.settle();
         self.remember_open();
         let there = if self.spot == Spot::Agent { self.go(Spot::Agent) } else { Task::none() };
@@ -1891,15 +1983,15 @@ impl App {
     }
 
     fn remember_open(&self) {
-        let Some(project) = self.project.clone() else { return };
-        let open = std::array::from_fn(|i| !matches!(self.corners[i], Corner::Empty));
+        let Some(project) = self.here.project.clone() else { return };
+        let open = std::array::from_fn(|i| !matches!(self.here.corners[i], Corner::Empty));
         std::thread::spawn(move || project.remember(open));
     }
 
     fn settle(&mut self) {
-        if !self.is_open(self.focus) {
-            self.full = false;
-            self.focus = (0..4).find(|&i| self.is_open(i)).unwrap_or(self.focus);
+        if !self.is_open(self.here.focus) {
+            self.here.full = false;
+            self.here.focus = (0..4).find(|&i| self.is_open(i)).unwrap_or(self.here.focus);
         }
     }
 
@@ -1919,13 +2011,16 @@ impl App {
 
     /// Has every background that is missing or out of date painted, one at a time per area.
     fn paint(&mut self) -> Task<Message> {
+        if self.behind {
+            return Task::none();
+        }
         let Some(dpi) = self.dpi else { return Task::none() };
         let places = self.places();
         let mut tasks = Vec::new();
         for area in Area::ALL {
             let (_, _, w, h) = screen::pixels(self.place(&places, area), dpi);
             let shown = w > 0 && h > 0 && (area != Area::Graphs || self.extras.page == Some(Page::Graphs));
-            let Some(backdrop) = self.settings.at(area).filter(|_| shown).map(Backdrop::colored) else {
+            let Some(backdrop) = self.settings.at(area, self.here.place).filter(|_| shown).map(Backdrop::colored) else {
                 self.painted.remove(&area);
                 continue;
             };
@@ -1945,7 +2040,7 @@ impl App {
         if self.extras.page == Some(Page::Graphs) && !self.painting_sheet {
             let card = |i: usize| {
                 let g = &self.specs.all[i];
-                let graph = self.graphs.get(&g.name).cloned();
+                let graph = self.here.graphs.get(&g.name).cloned();
                 charts::Card { title: g.title.clone(), form: g.form, hue: g.color, graph }
             };
             let cards = self.nine().iter().map(|g| g.map(card)).collect();
@@ -1978,12 +2073,12 @@ impl App {
         }
         for i in (0..4).filter(|&i| places.shows(i)) {
             let (place, color) = (places.corners[i], agent::color(i));
-            let (shade, thick) = match (i == self.focus, self.spot) {
-                _ if self.states[i] == State::Waiting => (style::attention(), 2.0),
+            let (shade, thick) = match (i == self.here.focus, self.spot) {
+                _ if self.here.states[i] == State::Waiting => (style::attention(), 2.0),
                 (true, Spot::Agent) => (color, 1.0),
                 _ => (color.scale_alpha(0.3), 1.0),
             };
-            if self.states[i] == State::Waiting {
+            if self.here.states[i] == State::Waiting {
                 frames.push(line(place.expand(2.0), style::attention().scale_alpha(0.35), 2.0, ui::ROUND + 2.0));
             }
             frames.push(line(place, shade, thick, ui::ROUND));
@@ -2001,7 +2096,8 @@ impl App {
         let page = match self.extras.page {
             Some(Page::Graphs) => self.graphs_page(dpi),
             Some(Page::Settings) => self.settings_page(),
-            None => space().into(),
+            _ if self.asks_project() => self.start_page(),
+            _ => space().into(),
         };
         let overlay = self.keys.then(|| self.overlay(&places, dpi));
         if overlay.is_none() {
@@ -2020,7 +2116,7 @@ impl App {
             places,
             dpi,
             spot: self.spot,
-            focus: self.focus,
+            focus: self.here.focus,
             backdrops,
             frames,
             children,
@@ -2066,12 +2162,12 @@ impl App {
         for i in 0..4 {
             let color = agent::color(i);
             let open = self.is_open(i);
-            let words = match (&self.corners[i], self.states[i]) {
+            let words = match (&self.here.corners[i], self.here.states[i]) {
                 (Corner::Empty, _) => "open it",
                 (Corner::Opening, _) => "opening",
                 (_, state) => state.words(),
             };
-            let words = text(words).size(12).color(if open && self.states[i] == State::Waiting { style::attention() } else { style::quiet() });
+            let words = text(words).size(12).color(if open && self.here.states[i] == State::Waiting { style::attention() } else { style::quiet() });
             let name = text(agent::name(i)).size(13).color(color);
             let mut inside = row![self.light(i), name].spacing(7).align_y(MIDDLE);
             // In a narrow window the light says it alone.
@@ -2079,12 +2175,21 @@ impl App {
                 inside = inside.push(words);
             }
             let press = if open { Message::Focus(i) } else { Message::Give(Order::Open(vec![i])) };
-            line = line.push(ui::button_in(inside, color, if i == self.focus && open { Kind::On } else { Kind::Bare }).padding([4, 11]).on_press(press));
+            line = line.push(ui::button_in(inside, color, if i == self.here.focus && open { Kind::On } else { Kind::Bare }).padding([4, 11]).on_press(press));
         }
+        let line = line.push(space::horizontal());
+        let line = match &self.other {
+            Some(other) => {
+                let mut both = [&self.here, &**other];
+                both.sort_by_key(|s| s.place);
+                line.push(row(both.map(|s| self.workspace_light(s))).spacing(2))
+            }
+            None => line,
+        };
         let settings = ui::words("Settings");
         let open = self.extras.page == Some(Page::Settings);
         let settings = ui::button_in(settings, style::ink(), if open { Kind::On } else { Kind::Bare }).padding([4, 11]).on_press(Message::Give(Order::Settings));
-        let line = line.push(space::horizontal()).push(settings);
+        let line = line.push(settings);
         if !self.own_frame {
             return container(line).padding([0, 8]).center_y(Length::Fill).into();
         }
@@ -2097,9 +2202,18 @@ impl App {
             .into()
     }
 
+    /// Filled for the one on show. Yellow if an agent in the other one needs the user.
+    fn workspace_light(&self, of: &Space) -> Element<'_, Message> {
+        let now = style::now();
+        let color = style::color(style::accents(now.lines)[of.place]);
+        let here = of.place == self.here.place;
+        let color = if !here && of.needs_you() { style::attention() } else { color };
+        ui::button_in(lamp(color, here || of.needs_you()), color, Kind::Bare).padding([7, 6]).on_press(Message::Visit(of.place)).into()
+    }
+
     /// Filled: working. Yellow: needs the user. Hollow: idle.
     fn light(&self, i: usize) -> Element<'_, Message> {
-        match (self.is_open(i), self.states[i]) {
+        match (self.is_open(i), self.here.states[i]) {
             (false, _) => lamp(style::quiet().scale_alpha(0.5), false),
             (_, State::Waiting) => lamp(style::attention(), true),
             (_, State::Working) => lamp(agent::color(i), true),
@@ -2109,9 +2223,9 @@ impl App {
 
     fn prompt_line(&self) -> Element<'_, Message> {
         let suggestion = self.suggestion().map(|(_, words)| words).unwrap_or_default();
-        let input = text_input(&suggestion, &self.prompt)
+        let input = text_input(&suggestion, &self.here.prompt)
             .id(PROMPT)
-            .on_input(Message::Prompt)
+            .on_input_maybe((!self.asks_project()).then_some(Message::Prompt))
             .on_submit(Message::Submit)
             .size(14)
             .padding(0)
@@ -2124,7 +2238,7 @@ impl App {
                 selection: style::accent().scale_alpha(0.4),
             });
         let mut line = row![text(">").size(16).color(style::accent()), input].spacing(10).align_y(MIDDLE);
-        let waiting = (0..4).find(|&i| self.is_open(i) && self.states[i] == State::Waiting);
+        let waiting = (0..4).find(|&i| self.is_open(i) && self.here.states[i] == State::Waiting);
         if let Some(order) = self.order() {
             let mut what: String = order.verb().chars().take(60).collect();
             if what.len() < order.verb().len() {
@@ -2139,10 +2253,10 @@ impl App {
                     }
                 }
             }
-        } else if let Some(asked) = self.asked.last() {
+        } else if let Some(asked) = self.here.asked.last() {
             let words = format!("{} …", master::short(asked, 60));
             line = line.push(text(words).size(12).color(style::quiet()).wrapping(text::Wrapping::None));
-        } else if let Some(notice) = &self.notice {
+        } else if let Some(notice) = &self.here.notice {
             line = line.push(text(notice.as_str()).size(12).color(style::ink()).wrapping(text::Wrapping::None));
         } else if let Some(i) = waiting {
             let words = text(format!("{} needs you", agent::name(i))).size(12);
@@ -2155,7 +2269,7 @@ impl App {
         let now = usage::now();
         let quiet = |words: String| text(words).size(12).color(style::quiet());
         let mut line = row![].spacing(18).align_y(MIDDLE);
-        let account = &self.usage.account;
+        let account = &self.here.usage.account;
         let limits = [("5 hours", account.five_hours), ("Week", account.week), ("Spend", account.spend)];
         for (name, meter) in limits {
             let Some(meter) = meter else { continue };
@@ -2179,7 +2293,7 @@ impl App {
             line = line.push(quiet("Context".into()));
         }
         for i in open.into_iter().filter(|_| self.program.is_empty()) {
-            let session = &self.usage.sessions[i];
+            let session = &self.here.usage.sessions[i];
             let used = session.context.unwrap_or(0.0);
             let tokens = session.tokens.filter(|_| self.in_tokens).map(usage::tokens);
             let value = tokens.unwrap_or_else(|| format!("{used:.0}%"));
@@ -2192,7 +2306,7 @@ impl App {
         if self.places().panel.width == 0.0 {
             return space().into();
         }
-        let board = &self.board;
+        let board = &self.here.board;
         if !board.docs {
             let key = keys::now().of(Act::Roadmap).words();
             let words = [
@@ -2213,7 +2327,8 @@ impl App {
         ];
         let small = |words: &str, color: Color| text(words.to_owned()).size(12).color(color);
         let claims = board.claims.iter().filter(|c| !c.done).map(|c| {
-            let agent = AGENTS.iter().position(|a| c.mine && a.eq_ignore_ascii_case(&c.agent));
+            let own = |i: &usize| c.mine && self.here.project.as_ref().is_some_and(|p| p.agent(*i) == c.agent);
+            let agent = (0..4).find(own);
             let (who, color) = agent.map_or((c.owner.as_str(), style::quiet()), |i| (agent::name(i), agent::color(i)));
             column![small(&c.title, style::ink()), small(who, color)].width(Length::Fill).into()
         });
@@ -2257,29 +2372,29 @@ impl App {
     }
 
     fn timeline(&self, dpi: f32) -> Element<'_, Message> {
-        let Some(history) = &self.history else { return space().into() };
+        let Some(history) = &self.here.history else { return space().into() };
         let notes = std::array::from_fn(|i| {
-            let mut note = format!("{}  {}", agent::name(i), self.states[i].words());
-            if self.work[i].any() {
-                note += &format!("  {}", self.work[i].words());
+            let mut note = format!("{}  {}", agent::name(i), self.here.states[i].words());
+            if self.here.work[i].any() {
+                note += &format!("  {}", self.here.work[i].words());
             }
             note
         });
-        timeline::Timeline { history, version: self.version, states: self.states, notes, dpi, full: self.extras.timeline }.into()
+        timeline::Timeline { history, version: self.version, states: self.here.states, notes, dpi, full: self.extras.timeline }.into()
     }
 
     fn corner(&self, i: usize, dpi: f32) -> Element<'_, Message> {
-        let Corner::Open { session, title, changes, .. } = &self.corners[i] else {
+        let Corner::Open { session, title, changes, .. } = &self.here.corners[i] else {
             return space().into();
         };
         let color = agent::color(i);
         let press = |label: &str, color, kind| ui::button_in(ui::words(label).size(12), color, kind).padding([2, 9]);
         let name = text(agent::name(i)).size(13).color(color);
         let mut strip = row![self.light(i), name].spacing(8).align_y(MIDDLE);
-        if self.confirm == Some(i) {
-            let question = match self.claimed(i).filter(|_| !self.work[i].any()) {
+        if self.here.confirm == Some(i) {
+            let question = match self.claimed(i).filter(|_| !self.here.work[i].any()) {
                 Some(title) => format!("Give back \"{title}\"?"),
-                None => format!("Throw away {}?", self.work[i].words()),
+                None => format!("Throw away {}?", self.here.work[i].words()),
             };
             strip = strip
                 .push(container(text(question).size(12).color(style::attention())).clip(true).width(Length::Fill))
@@ -2288,18 +2403,18 @@ impl App {
         } else {
             // Until the session has a subject, its name says less than the model does.
             let plain = title.trim_start_matches(|c: char| !c.is_alphanumeric()).trim();
-            let title = if matches!(plain, "" | "Claude Code") { &self.usage.sessions[i].model } else { plain };
+            let title = if matches!(plain, "" | "Claude Code") { &self.here.usage.sessions[i].model } else { plain };
             let title = text(title).size(12).color(style::quiet()).wrapping(text::Wrapping::None);
             strip = strip.push(container(title).clip(true).width(Length::Fill));
-            if self.work[i].any() || changes.is_some() {
-                let label = if changes.is_some() { "Back to agent".into() } else { self.work[i].words() };
+            if self.here.work[i].any() || changes.is_some() {
+                let label = if changes.is_some() { "Back to agent".into() } else { self.here.work[i].words() };
                 let look = Message::Give(Order::Changes(i));
                 let label = text(label).size(12).wrapping(text::Wrapping::None);
                 let may = |m| self.may_move(i).then_some(m);
                 let [red, green, ..] = self.look.hues;
-                let tests = match steps::tested(&self.steps[i]) {
+                let tests = match steps::tested(&self.here.steps[i]) {
                     // Other programs than Claude Code say nothing about their tests.
-                    _ if !self.work[i].any() || self.steps[i].is_empty() => None,
+                    _ if !self.here.work[i].any() || self.here.steps[i].is_empty() => None,
                     Tested::Passed => Some(("Tests passed", style::color(green))),
                     Tested::Failed => Some(("Tests failed", style::color(red))),
                     Tested::Old => Some(("Changed since tests", style::quiet())),
@@ -2325,7 +2440,7 @@ impl App {
             size: self.text_size(),
             dpi,
             plain: true,
-            active: i == self.focus && self.spot == Spot::Agent,
+            active: i == self.here.focus && self.spot == Spot::Agent,
             on_press: Some(Message::Focus(i)),
             reserved,
         };

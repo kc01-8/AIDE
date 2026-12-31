@@ -47,6 +47,14 @@ Selecting, copying and scrolling work as in Part IV.
 
 `aide --install-icon`, once, gives AIDE its icon in the taskbar.
 
+### Two workspaces
+Alt+Right goes to a second workspace, in violet, and Alt+Left back to the first one. The second one asks for a project: pick one with the
+arrows and Enter, search, or type a folder. Alt+1 to Alt+4 opens that agent there right away. If you choose the project you already
+have, you get four more agents on it, with branches such as `aide/alpha-2`.
+
+Going there and back without opening anything leaves nothing running. Once it has an agent, it stays and works on while you are in the
+other one. Two lights beside Settings then show both. A yellow one has an agent that needs you.
+
 ### What an agent is doing
 
 The light beside its name is hollow when it is **ready** or **finished**, filled while it is **working**, and yellow when it

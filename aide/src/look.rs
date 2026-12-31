@@ -135,6 +135,7 @@ impl Names {
 #[serde(default, deny_unknown_fields)]
 pub struct Workspaces {
     pub blue: Option<Backdrop>,
+    pub violet: Option<Backdrop>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -247,6 +248,7 @@ impl Settings {
         let (segment, agents) = (&mut self.segment, &mut self.agent);
         let special = [
             &mut self.workspace.blue,
+            &mut self.workspace.violet,
             &mut segment.bar,
             &mut segment.prompt,
             &mut segment.timeline,
@@ -267,10 +269,10 @@ impl Settings {
     }
 
     /// What has to be painted there. The app's plain colour is not: the window is cleared to it.
-    pub fn at(&self, area: Area) -> Option<&Backdrop> {
+    pub fn at(&self, area: Area, place: usize) -> Option<&Backdrop> {
         match area {
             Area::App => Some(&self.background).filter(|b| b.image.is_some()),
-            Area::Workspace => self.workspace.blue.as_ref(),
+            Area::Workspace => [&self.workspace.blue, &self.workspace.violet][place].as_ref(),
             Area::Bar => self.segment.bar.as_ref(),
             Area::Prompt => self.segment.prompt.as_ref(),
             Area::Timeline => self.segment.timeline.as_ref(),
@@ -443,14 +445,14 @@ mod tests {
         let offered: Vec<&str> = EXAMPLE.lines().filter_map(|l| l.strip_prefix("#: ")).collect();
         let s = parse(&offered.join("\n")).unwrap();
         let offered = [Area::App, Area::Workspace, Area::Bar, Area::Agent(0)];
-        assert!(offered.iter().all(|&a| s.at(a).is_some()), "{s:?}");
+        assert!(offered.iter().all(|&a| s.at(a, 0).is_some()), "{s:?}");
     }
 
     #[test]
     fn paths_and_mistakes() {
         let s = parse("[agent.bravo]\nimage = 'a.png'").unwrap();
-        assert_eq!(s.at(Area::Agent(1)).unwrap().image.as_deref(), Some(Path::new("/conf/a.png")));
-        assert_eq!(s.at(Area::Agent(0)), None);
+        assert_eq!(s.at(Area::Agent(1), 0).unwrap().image.as_deref(), Some(Path::new("/conf/a.png")));
+        assert_eq!(s.at(Area::Agent(0), 0), None);
         for (text, says) in [
             ("[background]\ncolor = 'red'", "line 2: a color looks like"),
             ("[agent.zulu]\n", "line 1: unknown field"),
