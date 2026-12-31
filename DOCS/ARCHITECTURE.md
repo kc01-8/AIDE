@@ -104,6 +104,10 @@ Rules for everything built here:
   since the hook runs before the edit. Changes made through the shell get in there too, so they show but are not prevented.
 - **The setup command comes from the user's settings only,** never from the project: a cloned project could otherwise run anything. It waits in
   `$XDG_DATA_HOME/aide/setup/SESSION.sh` and removes itself once it went well.
+- **Changes are laid out once** (`review::Rows`, by content and width) and drawn from the first visible row, so a long diff costs no more than a
+  short one. Moving the cursor raises `version`, other lines or comments raise `content`; mixing them up makes every key slow.
+- **While the changes are open the keys belong to the comment field** (`Spot::Review`), so that typing never needs a mode. `App::go(Spot::Agent)`
+  turns into it by itself.
 - **Nothing on the screen is ever run.** `editor::open` gives text files (no zero byte in the first 8000) to the editor, a fixed list of other
   kinds to `xdg-open`, and refuses the rest. `xdg-open` with any file could start a program.
 - **The settings file belongs to the user.** Only `look::change` writes to it, and keeps comments and everything else. All of it

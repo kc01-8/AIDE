@@ -46,7 +46,7 @@
 
 ### bench.sh — `./bench.sh [agent|tui|flood|typing] [plain|images]`: four terminals on a private Xvfb display
 
-### check.py — `agents|use|timeline|claims|files|commands|crew|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
+### check.py — `agents|use|timeline|claims|files|review|commands|crew|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
 - Its own project, settings and sessions, removed afterwards, and a stand-in for the `claude` of the master prompt (`means(line, orders)`, `asked(kind)`). Screenshots in `target/check-*.png`. `clear` needs KDE.
 
 ### settings.example.toml — written to `~/.config/aide/settings.toml` on the first start. `#: ` marks lines a test uncomments
@@ -127,6 +127,7 @@
 `all(project)` — cheap, no network. `sync(project)` — with the Git server, slow. `accepted`, `discarded`. `run(args)` — `--claim TITLE`,
 `--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `MESSAGE` begins its commits.
 
+### src/review.rs — an agent's changes with comments on lines: `Review` (`.load(diff)`, `.step(by)`, `.next_file()`, `.press(On, control)`, `.keep()`, `.message()`, `.clear()`), `Sheet` draws it
 ### src/in_use.rs — files each agent is changing: `all(project)`, `overlaps(&all) -> Vec<Overlap { agents, files }>`, `refresh(project, i, busy)` (slow), `clear(project, agent)`, `briefing(copy)`, `find(folder, text)` for `open FILE`. `run(args)` answers `--using`, `--hello` and `--show`
 ### src/notify.rs — `start(click) -> Sender<Note>`: messages on the desktop, one per agent. `Note { Show, Close }`
 
@@ -169,7 +170,7 @@
 - `Project::find(folder)`, `.running() -> Result<Vec<usize>>`, `.open(i, program) -> Result<command>` (slow).
 - `.remember(open)`, `.remembered()` — which agents were open. `.set()`, `Project::set_of(session)`. `.records(i, now)` — its session records so far.
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
-- Slow, run git: `.work(i)`, `.changes(i) -> Result<command>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`.
+- Slow, run git: `.work(i)`, `.changes(i) -> Result<diff>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`.
 - `AGENTS`, `branch(i)`, `accepted(message)` (whose work a merge brought in). `hash` names folders on disk and must never change.
 
 ### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, layout, team, names, colors, actions, keys, master, suggestions, background, ... }`

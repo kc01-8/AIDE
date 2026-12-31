@@ -293,6 +293,10 @@ pub fn clear() -> [f32; 2] {
     colors::clear().map(|c| f32::from(c) / 255.0)
 }
 
+pub fn ground() -> Color {
+    color(now().ground)
+}
+
 pub fn ink() -> Color {
     color(now().ink)
 }

@@ -26,6 +26,7 @@ mod order;
 mod places;
 mod press;
 mod project;
+mod review;
 mod screen;
 mod settings_page;
 mod workspace;
@@ -127,8 +128,6 @@ enum Corner {
         session: Box<Session>,
         title: String,
         run: u32,
-        /// Its changes, shown over it by a program of their own.
-        changes: Option<(Box<Session>, u32)>,
     },
 }
 
@@ -273,7 +272,14 @@ enum Message {
     Keep,
     Accepted(usize, Result<(), String>),
     Discarded(usize, Result<String, String>),
-    Changes(usize, Result<Vec<String>, String>),
+    /// A diff to look at.
+    Changes(usize, Result<String, String>),
+    /// The same after the agent did more.
+    Fresh(usize, Result<String, String>),
+    Review(usize, review::On, bool),
+    Comment(usize, String),
+    KeepComment,
+    SendComments(Option<usize>),
     Deliver(Delivery),
     States([State; 4]),
     Usage(Box<Usage>),
@@ -719,6 +725,8 @@ const ESCAPE: Physical = Physical::Code(Code::Escape);
 const UP: Physical = Physical::Code(Code::ArrowUp);
 const DOWN: Physical = Physical::Code(Code::ArrowDown);
 const ENTER: Physical = Physical::Code(Code::Enter);
+const PAGE_UP: Physical = Physical::Code(Code::PageUp);
+const PAGE_DOWN: Physical = Physical::Code(Code::PageDown);
 const TAB: Physical = Physical::Code(Code::Tab);
 const LEFT: Physical = Physical::Code(Code::ArrowLeft);
 
@@ -745,6 +753,9 @@ fn app_key(spot: Spot, key: &Physical, mods: Modifiers) -> Option<Message> {
     if let Some(act) = keys::now().act(key, mods) {
         return Some(Message::Act(act));
     }
+    if spot == Spot::Review && *key == ENTER && mods == Modifiers::CTRL {
+        return Some(Message::SendComments(None));
+    }
     if !mods.is_empty() {
         return None;
     }
@@ -755,6 +766,7 @@ fn app_key(spot: Spot, key: &Physical, mods: Modifiers) -> Option<Message> {
         Spot::Agent | Spot::Capture => false,
         Spot::Graphs => matches!(*key, ESCAPE | LEFT),
         Spot::Picker => matches!(*key, ESCAPE | UP | DOWN | ENTER),
+        Spot::Review => matches!(*key, ESCAPE | UP | DOWN | TAB | PAGE_UP | PAGE_DOWN),
         Spot::Start => matches!(*key, ESCAPE | UP | DOWN),
         Spot::Prompt => matches!(*key, ESCAPE | TAB | UP),
         Spot::Timeline | Spot::Settings => *key == ESCAPE,
@@ -876,6 +888,13 @@ impl App {
         if let Some(to) = &self.notes {
             let _ = to.send(notify::Note::Close(at));
         }
+    }
+
+    /// What was typed stays for the next time.
+    fn close_review(&mut self, i: usize) -> Task<Message> {
+        self.here.reviews[i].keep();
+        self.here.reviews[i].open = false;
+        if i == self.here.focus && matches!(self.spot, Spot::Agent | Spot::Review) { self.go(Spot::Agent) } else { Task::none() }
     }
 
     /// Opens a file from the copy of an agent, or the project's own if that agent has none. Without a name, the folder.
@@ -1132,7 +1151,7 @@ impl App {
         let (session, events) = Session::new(name, command, None);
         self.runs += 1;
         let run = self.runs;
-        self.here.corners[i] = Corner::Open { session: session.into(), title: String::new(), run, changes: None };
+        self.here.corners[i] = Corner::Open { session: session.into(), title: String::new(), run };
         Task::run(events, move |e| Message::Terminal(i, run, e))
     }
 
@@ -1332,17 +1351,49 @@ impl App {
                 });
                 return self.look(i);
             }
-            Message::Changes(i, Ok(mut command)) => {
-                let name = command.remove(0);
-                let (session, events) = Session::new(name, command, None);
-                self.runs += 1;
-                let id = self.runs;
-                if let Corner::Open { changes, .. } = &mut self.here.corners[i] {
-                    *changes = Some((session.into(), id));
-                    self.here.focus = i;
-                    let events = Task::run(events, move |e| Message::Terminal(i, id, e));
-                    return Task::batch([events, self.go(Spot::Agent)]);
+            Message::Changes(i, Ok(diff)) => {
+                self.here.reviews[i].load(&diff);
+                if self.here.reviews[i].is_empty() {
+                    self.here.notice = Some(format!("{} has no changes", agent::name(i)));
+                    return Task::none();
                 }
+                self.here.reviews[i].open = true;
+                self.here.focus = i;
+                return Task::batch([self.go(Spot::Agent), self.paint()]);
+            }
+            Message::Fresh(i, diff) => {
+                if let Ok(diff) = diff
+                    && self.here.reviews[i].open
+                {
+                    self.here.reviews[i].load(&diff);
+                }
+            }
+            Message::Review(i, on, control) => {
+                if let Some((file, line)) = self.here.reviews[i].press(on, control) {
+                    return self.show_file(i, format!("./{}:{line}", file.display()));
+                }
+                return self.handle(Message::Focus(i));
+            }
+            Message::Comment(i, words) => {
+                self.here.reviews[i].typed = words;
+                if self.here.focus != i || self.spot != Spot::Review {
+                    return self.handle(Message::Focus(i));
+                }
+            }
+            Message::KeepComment => self.here.reviews[self.here.focus].keep(),
+            Message::SendComments(i) => {
+                let i = i.unwrap_or(self.here.focus);
+                self.here.reviews[i].keep();
+                if self.here.reviews[i].count() == 0 {
+                    return Task::none();
+                }
+                let sent = self.tell(i, &self.here.reviews[i].message());
+                if self.here.states[i] == State::Waiting {
+                    return sent;
+                }
+                self.here.reviews[i].clear();
+                self.here.focus = i;
+                return Task::batch([sent, self.go(Spot::Agent)]);
             }
             Message::Changes(i, Err(why)) => self.here.notice = Some(format!("{}: {why}", agent::name(i))),
             Message::Deliver(d) => return self.deliver(d),
@@ -1464,6 +1515,15 @@ impl App {
                 let before = std::mem::replace(&mut self.here.work[i], work);
                 if (before.files > 0) != (work.files > 0) {
                     self.show_steps();
+                }
+                if !work.any() {
+                    let shown = self.here.reviews[i].open;
+                    self.here.reviews[i].clear();
+                    if shown && i == self.here.focus && self.spot == Spot::Review {
+                        return self.go(Spot::Agent);
+                    }
+                } else if let Some(project) = self.here.project.clone().filter(|_| self.here.reviews[i].open) {
+                    return away(move || project.changes(i), move |r| Message::Fresh(i, r));
                 }
             }
             Message::Work(i, Err(why)) => self.here.notice = Some(format!("{}: {why}", agent::name(i))),
@@ -1688,6 +1748,19 @@ impl App {
                 self.scroll()
             }
             (Spot::Picker, _) => self.go(Spot::Graphs),
+            (Spot::Review, ESCAPE) => self.close_review(self.here.focus),
+            (Spot::Review, key) => {
+                let review = &mut self.here.reviews[self.here.focus];
+                review.keep();
+                match key {
+                    UP => review.step(-1),
+                    DOWN => review.step(1),
+                    PAGE_UP => review.step(-20),
+                    PAGE_DOWN => review.step(20),
+                    _ => review.next_file(),
+                }
+                Task::none()
+            }
             (Spot::Start, UP | DOWN) => {
                 let start = &mut self.here.start;
                 let last = start.choices().len().saturating_sub(1);
@@ -1736,7 +1809,7 @@ impl App {
                 return self.show_file(i, format!("./{file}"));
             }
             Act::Folder => return self.show_file(self.here.focus, String::new()),
-            Act::Agent(i) if i == self.here.focus && self.spot == Spot::Agent && self.is_open(i) => {
+            Act::Agent(i) if i == self.here.focus && matches!(self.spot, Spot::Agent | Spot::Review) && self.is_open(i) => {
                 self.here.full = !self.here.full;
                 Spot::Agent
             }
@@ -2143,7 +2216,7 @@ impl App {
         let rests = |i: &usize| self.is_open(*i) && !self.here.states[*i].busy() && !self.here.moving[*i];
         let full: Vec<usize> = (0..4).filter(rests).filter(|&i| self.here.usage.sessions[i].context.unwrap_or(0.0) >= 75.0).collect();
         let done = |i: &usize| self.here.states[*i] == State::Finished && self.here.work[*i].any();
-        let shown = |hint, i: usize| hint == Hint::Changes && matches!(self.here.corners[i], Corner::Open { changes: Some(_), .. });
+        let shown = |hint, i: usize| hint == Hint::Changes && self.here.reviews[i].open;
         let all = full.len() > 1 && full.len() == (0..4).filter(|&i| self.is_open(i)).count();
         let hints = (full.into_iter().map(|i| (Hint::Compact, i)))
             .chain((0..4).filter(rests).filter(done).flat_map(|i| [(Hint::Test, i), (Hint::Changes, i)]));
@@ -2206,17 +2279,19 @@ impl App {
             Some(Page::Settings) if spot == Spot::Graphs => Spot::Settings,
             // Nothing else has anything in it yet.
             _ if self.asks_project() && !matches!(spot, Spot::Settings | Spot::Capture | Spot::Prompt) => Spot::Start,
+            _ if spot == Spot::Agent && self.here.reviews[self.here.focus].open && self.is_open(self.here.focus) => Spot::Review,
             _ => spot,
         };
         let before = std::mem::replace(&mut self.spot, spot);
         match (before, spot) {
             (Spot::Prompt, Spot::Prompt) => Task::none(),
             (_, Spot::Prompt) => operation::focus(PROMPT),
+            (_, Spot::Review) => operation::focus(comment_id(self.here.focus)),
             (_, Spot::Start) => operation::focus(workspace::FOLDER),
             // A click on one of its fields has put the cursor there already.
             (_, Spot::Settings | Spot::Capture) => Task::none(),
             // Takes the cursor out of the prompt or the settings.
-            (Spot::Prompt | Spot::Settings, _) => operation::focus(Id::new("nothing")),
+            (Spot::Prompt | Spot::Settings | Spot::Review, _) => operation::focus(Id::new("nothing")),
             _ => Task::none(),
         }
     }
@@ -2404,8 +2479,8 @@ impl App {
                 why => self.here.notice = why,
             },
             Order::Changes(i) => {
-                if let Corner::Open { changes: changes @ Some(_), .. } = &mut self.here.corners[i] {
-                    *changes = None;
+                if self.here.reviews[i].open {
+                    return self.close_review(i);
                 } else if let Some(project) = self.here.project.clone().filter(|_| self.is_open(i)) {
                     return away(move || project.changes(i), move |r| Message::Changes(i, r));
                 }
@@ -2593,20 +2668,9 @@ impl App {
     }
 
     fn terminal(&mut self, i: usize, run: u32, event: Event) -> Task<Message> {
-        let Corner::Open { session, title, run: now, changes } = &mut self.here.corners[i] else {
+        let Corner::Open { session, title, run: now } = &mut self.here.corners[i] else {
             return Task::none();
         };
-        if let Some((shown, id)) = changes
-            && *id == run
-        {
-            match shown.handle(event) {
-                Reply::Ended(_) => *changes = None,
-                Reply::Copy(text) => return clipboard::write(text),
-                Reply::CopySelected(text) => return clipboard::write_primary(text),
-                _ => {}
-            }
-            return Task::none();
-        }
         // While quitting, which agents were open stays remembered for the next start.
         if *now != run || self.quitting {
             return Task::none();
@@ -2658,7 +2722,7 @@ impl App {
         self.here.told[i] = false;
         self.settle();
         self.remember_open();
-        let there = if self.spot == Spot::Agent { self.go(Spot::Agent) } else { Task::none() };
+        let there = if matches!(self.spot, Spot::Agent | Spot::Review) { self.go(Spot::Agent) } else { Task::none() };
         Task::batch([there, self.paint(), self.reload()])
     }
 
@@ -2761,10 +2825,10 @@ impl App {
             let (place, color) = (places.corners[i], agent::color(i));
             let (shade, thick) = match (i == self.here.focus, self.spot) {
                 _ if self.here.states[i] == State::Waiting => (style::attention(), 2.0),
-                (true, Spot::Agent) => (color, 1.0),
+                (true, Spot::Agent | Spot::Review) => (color, 1.0),
                 _ => (color.scale_alpha(0.3), 1.0),
             };
-            if self.here.states[i] == State::Waiting && !(i == self.here.focus && self.spot == Spot::Agent) {
+            if self.here.states[i] == State::Waiting && !(i == self.here.focus && matches!(self.spot, Spot::Agent | Spot::Review)) {
                 rings.push(Ring { id: 1 + i, place, color: style::attention() });
             }
             frames.push(line(place, shade, thick, ui::ROUND));
@@ -2781,9 +2845,9 @@ impl App {
         }
         let i = self.here.focus;
         let (place, color) = match self.spot {
-            Spot::Agent if places.shows(i) && self.here.states[i] == State::Waiting => (places.corners[i], style::attention()),
-            Spot::Agent if places.shows(i) => (places.corners[i], agent::color(i)),
-            Spot::Agent => (Rectangle::default(), Color::TRANSPARENT),
+            Spot::Agent | Spot::Review if places.shows(i) && self.here.states[i] == State::Waiting => (places.corners[i], style::attention()),
+            Spot::Agent | Spot::Review if places.shows(i) => (places.corners[i], agent::color(i)),
+            Spot::Agent | Spot::Review => (Rectangle::default(), Color::TRANSPARENT),
             Spot::Prompt => (places.prompt, style::accent()),
             Spot::Timeline => (places.timeline, style::accent()),
             _ => (Rectangle::default(), Color::TRANSPARENT),
@@ -2931,14 +2995,7 @@ impl App {
             .on_submit(Message::Submit)
             .size(14)
             .padding(0)
-            .style(|_, _| text_input::Style {
-                background: Background::Color(Color::TRANSPARENT),
-                border: Border::default(),
-                icon: style::quiet(),
-                placeholder: style::quiet().scale_alpha(0.7),
-                value: style::ink(),
-                selection: style::accent().scale_alpha(0.4),
-            });
+            .style(|_, _| bare_input());
         let mut line = row![text(">").size(16).color(style::accent()), input].spacing(10).align_y(MIDDLE);
         let waiting = (0..4).find(|&i| self.is_open(i) && self.here.states[i] == State::Waiting);
         if let Some((_, Err(why))) = &self.here.offer {
@@ -3099,10 +3156,11 @@ impl App {
     }
 
     fn corner(&self, i: usize, dpi: f32) -> Element<'_, Message> {
-        let Corner::Open { session, title, changes, .. } = &self.here.corners[i] else {
+        let Corner::Open { session, title, .. } = &self.here.corners[i] else {
             return space().into();
         };
         let color = agent::color(i);
+        let review = Some(&self.here.reviews[i]).filter(|r| r.open);
         let press = |label: &str, color, kind| ui::button_in(ui::words(label).size(12), color, kind).padding([2, 9]);
         let name = text(agent::name(i)).size(13).color(color);
         let mut strip = row![self.light(i), name].spacing(8).align_y(MIDDLE);
@@ -3128,12 +3186,12 @@ impl App {
                 about = about.push(quiet(plain.to_owned()));
             }
             strip = strip.push(container(about).clip(true).width(Length::Fill));
-            if self.here.work[i].any() || changes.is_some() {
+            if self.here.work[i].any() || review.is_some() {
                 // A narrow window has no room for all of it, and the buttons matter most.
                 let narrow = self.places().corners[i].width < 620.0;
                 let work = self.here.work[i].words();
                 let work = if narrow { work.replace(" changed", "") } else { work };
-                let label = if changes.is_some() { "Back to agent".into() } else { work };
+                let label = if review.is_some() { "Back to agent".into() } else { work };
                 let look = Message::Give(Order::Changes(i));
                 let label = text(label).size(12).wrapping(text::Wrapping::None);
                 let may = |m| self.may_move(i).then_some(m);
@@ -3153,18 +3211,47 @@ impl App {
                     strip = strip.push(text(words).size(12).color(color).wrapping(text::Wrapping::None));
                 }
                 strip = strip
-                    .push(ui::button_in(label, color, if changes.is_some() { Kind::On } else { Kind::Bare }).padding([2, 9]).on_press(look))
+                    .push(ui::button_in(label, color, if review.is_some() { Kind::On } else { Kind::Bare }).padding([2, 9]).on_press(look))
                     .push(press("Accept", color, Kind::Main).on_press_maybe(may(Message::Give(Order::Accept(i)))))
-                    .push(press("Send back", style::ink(), Kind::Plain).on_press(Message::SendBack(i)))
+                    .push(match self.here.reviews[i].count() {
+                        0 => press("Send back", style::ink(), Kind::Plain).on_press(Message::SendBack(i)),
+                        1 => press("Send 1 comment", style::accent(), Kind::Main).on_press(Message::SendComments(Some(i))),
+                        n => press(&format!("Send {n} comments"), style::accent(), Kind::Main).on_press(Message::SendComments(Some(i))),
+                    })
                     .push(press("Discard", style::ink(), Kind::Plain).on_press_maybe(may(Message::Give(Order::Discard(i)))));
             }
         }
 
-        let shown = changes.as_ref().map_or(session, |(changes, _)| changes);
+        let strip = container(strip).padding([0, 8]).center_y(STRIP).width(Length::Fill).clip(true).style(move |_| {
+            let border = Border { radius: iced::border::top(ui::ROUND), ..Border::default() };
+            container::Style { background: Some(color.scale_alpha(0.07).into()), border, ..Default::default() }
+        });
+        if let Some(review) = review {
+            let sheet = review::Sheet {
+                review,
+                color,
+                font: self.font_name(),
+                size: self.text_size(),
+                on_press: Box::new(move |on, control| Message::Review(i, on, control)),
+            };
+            let place = review.place().unwrap_or_default();
+            let place = container(text(place).size(12).color(color).wrapping(text::Wrapping::None)).max_width(220).clip(true);
+            let input = text_input("Comment on this line", &review.typed)
+                .id(comment_id(i))
+                .on_input(move |words| Message::Comment(i, words))
+                .on_submit(Message::KeepComment)
+                .size(13)
+                .padding(0)
+                .style(|_, _| bare_input());
+            let line = container(row![place, input].spacing(10).align_y(MIDDLE)).padding([0, 10]).center_y(30);
+            let sheet = container(sheet).padding(iced::Padding { top: 2.0, right: 2.0, bottom: 2.0, left: 2.0 });
+            // More children than a terminal has, so that the two do not share their widget state.
+            return column![strip, space(), sheet, line].into();
+        }
         let terminal = Terminal {
-            session: shown,
+            session,
             // Alpha stands for the whole window here: every frame draws it once.
-            stats: (i == 0 && changes.is_none()).then_some(&self.stats),
+            stats: (i == 0).then_some(&self.stats),
             font: self.font_name(),
             size: self.text_size(),
             dpi,
@@ -3174,17 +3261,8 @@ impl App {
             reserved,
             files: self.here.project.as_ref().and_then(|p| Some((p.place(i).ok()?, Message::ShowFile as fn(_, _) -> _))),
         };
-        let strip = container(strip).padding([0, 8]).center_y(STRIP).width(Length::Fill).clip(true).style(move |_| {
-            let border = Border { radius: iced::border::top(ui::ROUND), ..Border::default() };
-            container::Style { background: Some(color.scale_alpha(0.07).into()), border, ..Default::default() }
-        });
         let terminal = container(terminal).padding(iced::Padding { top: 4.0, right: 6.0, bottom: 6.0, left: 8.0 });
-        // The changes are another child, so that the two terminals do not share their widget state.
-        match changes {
-            None => column![strip, terminal],
-            Some(_) => column![strip, space(), terminal],
-        }
-        .into()
+        column![strip, terminal].into()
     }
 }
 
@@ -3209,6 +3287,23 @@ fn open_file(path: &Path) -> Result<(), String> {
         .map_err(|e| format!("could not open {}: {e}", path.display()))?;
     std::thread::spawn(move || child.wait());
     Ok(())
+}
+
+/// Where a comment on agent `i`'s changes is typed.
+fn comment_id(i: usize) -> Id {
+    Id::from(format!("comment{i}"))
+}
+
+/// A field without a frame, because what is around it has one.
+fn bare_input() -> text_input::Style {
+    text_input::Style {
+        background: Background::Color(Color::TRANSPARENT),
+        border: Border::default(),
+        icon: style::quiet(),
+        placeholder: style::quiet().scale_alpha(0.7),
+        value: style::ink(),
+        selection: style::accent().scale_alpha(0.4),
+    }
 }
 
 /// For the parts Iced draws by itself, such as scroll bars.

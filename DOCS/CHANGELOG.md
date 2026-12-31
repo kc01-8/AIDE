@@ -13,6 +13,11 @@
 
 ---
 
+## 2026-12-31 — Comment on lines of an agent's changes
+- **The changes have a page of their own** instead of a pager. Choose a line, type a comment, and send all of them back as one message.
+  Comments stay with their lines while the agent goes on, and Ctrl+click opens a line in your editor.
+- `check.py review` checks it, also with 20000 changed lines.
+
 ## 2026-12-31 — Files open in your editor, and agents keep out of each other's files
 - **Open files in your default editor:** Ctrl+click a path in a terminal, `open cart.rs:20 from bravo` in the master prompt, or ask an agent.
   Alt+E opens the file the agent changed last, Alt+Shift+E its folder.

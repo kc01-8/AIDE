@@ -17,6 +17,8 @@ use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Renderer, Si
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Spot {
     Agent,
+    /// The changes of an agent, over its terminal.
+    Review,
     Prompt,
     Timeline,
     Graphs,
@@ -86,7 +88,7 @@ impl<M> Screen<'_, M> {
 
     fn has_keys(&self, child: usize) -> bool {
         match self.spot {
-            Spot::Agent => child == FIRST + self.focus,
+            Spot::Agent | Spot::Review => child == FIRST + self.focus,
             Spot::Graphs | Spot::Picker | Spot::Capture => false,
             Spot::Settings | Spot::Start => child == FIRST - 1,
             Spot::Prompt => child == 1,
@@ -165,8 +167,14 @@ impl<M> Widget<M, Theme, Renderer> for Screen<'_, M> {
                 }
                 if let Some(message) = (self.on_key)(self.spot, physical_key, *modifiers) {
                     // Held down, only these go on.
-                    let moves = matches!(physical_key, Physical::Code(Code::ArrowUp | Code::ArrowDown)) && modifiers.is_empty();
-                    if !repeat || moves && matches!(self.spot, Spot::Picker | Spot::Start) {
+                    let moves = Physical::Code(Code::ArrowUp) == *physical_key || Physical::Code(Code::ArrowDown) == *physical_key;
+                    let pages = Physical::Code(Code::PageUp) == *physical_key || Physical::Code(Code::PageDown) == *physical_key;
+                    let on = match self.spot {
+                        Spot::Picker | Spot::Start => moves,
+                        Spot::Review => moves || pages,
+                        _ => false,
+                    };
+                    if !repeat || on && modifiers.is_empty() {
                         shell.publish(message);
                     }
                     shell.capture_event();

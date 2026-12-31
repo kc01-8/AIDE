@@ -354,7 +354,7 @@ impl Project {
     }
 
     /// The command that shows agent `i`'s changes, also in files Git does not know yet.
-    pub fn changes(&self, i: usize) -> Result<Vec<String>, String> {
+    pub fn changes(&self, i: usize) -> Result<String, String> {
         if !self.git {
             return Err(SHARED.into());
         }
@@ -366,8 +366,10 @@ index=$(mktemp) && cp "$(git rev-parse --git-path index)" "$index"
 trap 'rm -f "$index"' EXIT
 export GIT_INDEX_FILE="$index"
 git add -A 2>/dev/null
-git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R less"#;
-        Ok(["sh", "-c", script, "sh", &copy, &base].map(String::from).to_vec())
+git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv --src-prefix=a/ --dst-prefix=b/ "$2" | head -c 8000000"#;
+        let out = Command::new("sh").args(["-c", script, "sh", &copy, &base]).stdin(std::process::Stdio::null()).output();
+        let out = out.map_err(|e| format!("could not run git: {e}"))?;
+        Ok(String::from_utf8_lossy(&out.stdout).into_owned())
     }
 
     /// Saves agent `i`'s work and merges it into the branch the project is on. Either all of it

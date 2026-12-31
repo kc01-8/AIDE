@@ -73,11 +73,27 @@ Documents in `DOCS/` are left out, because AIDE merges them line by line. Withou
 An agent with new work shows these once it has stopped working:
 
 - **The tests:** passed, failed, not tested, or changed since they ran.
-- **The count,** such as "2 commits, 1 changed file", shows the changes. `q` closes them.
+- **The count,** such as "2 commits, 1 changed file", shows the changes line by line.
 - **Accept** saves the work and merges it into the branch your project is on. It does not push. If the work conflicts with newer
   work in your project, nothing changes and AIDE tells you.
 - **Send back** starts a message to that agent.
 - **Discard** asks first, then puts the copy back to where your project is. Files that Git ignores stay.
+
+##### Comment on lines
+In the changes, choose a line and type. Your comments collect under their lines, and **Send 2 comments** gives them to the agent as one message.
+While the agent goes on, the page keeps up and comments stay with their lines.
+
+| Key | Does |
+|---|---|
+| Up, Down, Page Up, Page Down, or a click | Choose a line |
+| Enter | Keep the comment. Choosing another line keeps it too |
+| Click a comment | Change it. Empty it to remove it |
+| Tab | Next file |
+| Ctrl+Enter | Send all comments |
+| Ctrl+click a line | Open it in your editor |
+| Escape | Back to the agent. Comments stay until you send them |
+
+New lines have the agent's color, and lines that are gone are struck through.
 
 #### Claim work on the roadmap
 In a project with `DOCS/ROADMAP.md`, an agent has to claim the row it works on before it can change any files. AIDE commits the claim to the

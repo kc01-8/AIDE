@@ -1,6 +1,7 @@
 //! A workspace: one project with up to four agents. There are two, Blue and Violet. The second one is
 //! there only from when it is looked at, and stays only if an agent was opened in it.
 
+use crate::review::Review;
 use crate::instance;
 use crate::project::Project;
 use crate::ui::{self, Kind, words};
@@ -53,6 +54,8 @@ pub struct Space {
     pub coming: [Coming; 4],
     /// The files each agent is changing, the last one at the end.
     pub using: [Vec<String>; 4],
+    /// Their changes, with comments on them.
+    pub reviews: [Review; 4],
     /// What each agent said last.
     pub said: [String; 4],
     /// Work that agent 1 gave them and has not heard back about.
@@ -130,6 +133,7 @@ impl Space {
             steps: Default::default(),
             coming: Default::default(),
             using: Default::default(),
+            reviews: Default::default(),
             said: Default::default(),
             led: [false; 4],
             leads: false,

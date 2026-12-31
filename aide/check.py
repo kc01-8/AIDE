@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|crew|widgets|settings|scroll|keys|frame|look|claims|files|spaces|tray|setup|glow|anywhere|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|crew|widgets|settings|scroll|keys|frame|look|claims|files|review|spaces|tray|setup|glow|anywhere|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
@@ -17,9 +17,9 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79", "anywhere": ":78", "crew": ":77"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79", "anywhere": ":78", "crew": ":77"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
-SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "files", "spaces") else "1200x760"
+SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "files", "review", "spaces") else "1200x760"
 if WHAT == "settings":
     SIZE = "1600x1040"  # What it clicks is at fixed places.
 server, env = display(SCREEN, SIZE)
@@ -733,6 +733,120 @@ try:
         git("commit", "-q", "-am", "By hand")
         code, said = edit("charlie", ".gitignore")
         expect(f"a copy from before is told to catch up: {said}", code == 2 and "git merge main" in said)
+    elif WHAT == "review":
+        os.makedirs(f"{repo}/src")
+        old = [f"let line_{n} = {n};" for n in range(1, 61)]
+        with open(f"{repo}/src/cart.rs", "w") as f:
+            f.write("\n".join(old) + "\n")
+        with open(f"{repo}/old.txt", "w") as f:
+            f.write("gone\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "Files")
+        app = start("--agents", "2")
+        time.sleep(2)
+        alpha = copy("alpha")
+        new = old[:]
+        new[2] = "let price = total * 1.2;"
+        new[40:41] = ["// A long line: " + "tax and shipping are worked out here, " * 5, "let last = 1;"]
+        with open(f"{alpha}/src/cart.rs", "w") as f:
+            f.write("\n".join(new) + "\n")
+        os.remove(f"{alpha}/old.txt")
+        with open(f"{alpha}/menu.rs", "w") as f:
+            f.write("fn menu() {\n\tprice();\n}\n")
+        folder = os.listdir(f"{home}/data/aide/worktrees")[0]
+
+        def state(word):
+            with open(f"{home}/run/aide/{folder}-alpha.status", "w") as f:
+                f.write(word + "\n")
+
+        state("finished")
+        time.sleep(1.5)
+        write("cat > got.txt\n")
+        key("Alt_L+Up")
+        write("changes alpha")
+        time.sleep(0.3)
+        key("Return")
+        time.sleep(1)
+        shot("review")
+        write("and tests")  # On the first change, in menu.rs.
+        key("Return")
+        key("Tab")  # Past the file that is gone, to its line.
+        key("Tab")
+        for _ in range(1):
+            key("Down")
+        write("use a const")
+        key("Down")  # Kept too.
+        time.sleep(0.4)
+        shot("review-comments")
+        for _ in range(3):
+            key("Next")
+        time.sleep(0.4)
+        shot("review-end")
+        # The agent goes on, and the page follows.
+        with open(f"{alpha}/src/cart.rs", "w") as f:
+            f.write("\n".join(["// Prices"] + new) + "\n")
+        state("working")
+        time.sleep(1)
+        state("finished")
+        time.sleep(1.5)
+        key("Prior")
+        key("Prior")
+        key("Prior")
+        time.sleep(0.4)
+        shot("review-newer")
+        key("Escape")
+        time.sleep(0.5)
+        shot("review-closed")  # The terminal again, and the button to send them.
+        key("Alt_L+Up")
+        write("changes alpha")
+        time.sleep(0.3)
+        key("Return")
+        time.sleep(1)
+        key("Control_L+Return")
+        time.sleep(1)
+        key("Control_L+d")
+        key("Control_L+d")
+        time.sleep(0.5)
+        shot("review-sent")
+        with open(f"{alpha}/got.txt") as f:
+            got = f.read()
+        print("     " + got.strip().replace("\n", "\n     "))
+        expect("the comments arrive together", got.startswith("Comments on your changes:\n") and "- menu.rs:1 (fn menu() {): and tests\n" in got
+               and "- src/cart.rs:4 (let price = total * 1.2;): use a const" in got)
+
+        # A very long one.
+        key("Alt_L+1")
+        with open(f"{alpha}/src/cart.rs", "w") as f:
+            f.write("".join(f"let changed_{n} = {n} + tax(shipping, country, total);\n" for n in range(20000)))
+        key("Alt_L+Up")
+        write("changes alpha")
+        time.sleep(0.3)
+        key("Return")
+        time.sleep(1.5)
+
+        def cpu():
+            with open(f"/proc/{app.pid}/stat") as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+            return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+        move(300, 400)
+        rounds = []
+        for _ in range(3):
+            before = cpu()
+            for i in range(30):
+                button(5, 1)
+                button(5, 0)
+            rounds.append((cpu() - before) * 1000 / 30)
+        expect(f"scrolling 20000 changed lines is smooth: {min(rounds):.1f} ms of work for each step of the wheel", min(rounds) < 8)
+        before = cpu()
+        for _ in range(60):
+            key("Down")
+        each = (cpu() - before) * 1000 / 60
+        expect(f"so is going down line by line: {each:.1f} ms", each < 8)
+        shot("review-long")
+        before = cpu()
+        time.sleep(3)
+        expect("and it costs nothing at rest", cpu() - before < 0.05)
     elif WHAT == "spaces":
         os.makedirs(f"{repo}/DOCS")
         with open(f"{repo}/DOCS/ROADMAP.md", "w") as f:
@@ -2040,6 +2154,6 @@ finally:
         p.wait()
     if WHAT in ("tray", "files"):
         tray.stop()
-    subprocess.run(["pkill", "-f", f"shpool .*{home}/run/aide/.* daemon"])
+    subprocess.run(["pkill", "-f", f"shpool .*{home}/.*run/aide/.* daemon"])
     time.sleep(0.3)
     shutil.rmtree(home)
