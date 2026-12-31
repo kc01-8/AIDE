@@ -11,6 +11,7 @@ mod dialog;
 mod docs;
 mod facts;
 mod frame;
+mod github;
 mod graphs;
 mod hotkeys;
 mod glow;
@@ -276,6 +277,9 @@ enum Message {
     Changes(usize, Result<String, String>),
     /// The same after the agent did more.
     Fresh(usize, Result<String, String>),
+    GitHub(github::News),
+    Pulled(usize, Result<String, String>),
+    Browse(String),
     Review(usize, review::On, bool),
     Comment(usize, String),
     KeepComment,
@@ -696,7 +700,7 @@ impl Message {
     fn within(self, serial: u32) -> Self {
         use Message::*;
         match self {
-            Found(..) | Trusted | Ready(..) | Terminal(..) | Accepted(..) | Discarded(..) | Changes(..) | Deliver(..) | States(..) | Usage(..)
+            Found(..) | Trusted | Ready(..) | Terminal(..) | Accepted(..) | Discarded(..) | Changes(..) | Fresh(..) | Using(..) | GitHub(..) | Pulled(..) | Deliver(..) | States(..) | Usage(..)
             | Board(..) | Steps(..) | Counted(..) | Moved | History(..) | Look(..) | Work(..) | Chosen(..) | Offered(..) | Moving(..) => In(serial, Box::new(self)),
             other => other,
         }
@@ -870,6 +874,11 @@ impl App {
                 return Task::none();
             }
         };
+        self.show_note(at, format!("{} {words}", agent::name(i)), state == State::Waiting)
+    }
+
+    /// On the desktop, unless they are looking at AIDE.
+    fn show_note(&mut self, at: notify::At, title: String, urgent: bool) -> Task<Message> {
         if self.focused || self.quitting || !self.settings.notifications || self.bench.is_some() {
             return Task::none();
         }
@@ -880,7 +889,7 @@ impl App {
             notify::start(move |(place, i)| drop(tx.unbounded_send(tray::Act::Agent(place, i))))
         });
         let about = self.here.project.as_ref().map(|p| p.name.clone()).unwrap_or_default();
-        let _ = to.send(notify::Note::Show { at, title: format!("{} {words}", agent::name(i)), about, urgent: state == State::Waiting });
+        let _ = to.send(notify::Note::Show { at, title, about, urgent });
         task
     }
 
@@ -888,6 +897,40 @@ impl App {
         if let Some(to) = &self.notes {
             let _ = to.send(notify::Note::Close(at));
         }
+    }
+
+    /// Has GitHub looked at soon.
+    fn look_up(&self) {
+        if let Some(ask) = &self.here.look_up {
+            let _ = ask.send(());
+        }
+    }
+
+    /// Takes over what GitHub says, and tells the user what changed.
+    fn checked(&mut self, news: github::News) -> Task<Message> {
+        use github::Checks;
+        let old = std::mem::replace(&mut self.here.github, news);
+        let mut said = Vec::new();
+        for i in 0..4 {
+            let (Some(now), Some(before)) = (&self.here.github.pulls[i], &old.pulls[i]) else { continue };
+            let done = now.checks != before.checks && matches!(now.checks, Checks::Passed | Checks::Failed);
+            if now.number == before.number && (done || now.merged && !before.merged) {
+                said.push((i, format!("{}'s pull request {}", agent::name(i), now.words())));
+            }
+        }
+        let newest = |n: &github::News| n.commits.iter().find(|c| c.checks != Checks::None).map(|c| (c.id.clone(), c.checks));
+        if let (Some((id, Checks::Failed)), Some(before)) = (newest(&self.here.github), newest(&old))
+            && before != (id, Checks::Failed)
+        {
+            said.push((4, "GitHub's checks failed on your branch".into()));
+        }
+        self.show_steps();
+        let mut tasks = Vec::new();
+        for (i, words) in said {
+            self.here.notice = Some(words.clone());
+            tasks.push(self.show_note((self.here.place, i), words, false));
+        }
+        Task::batch(tasks)
     }
 
     /// What was typed stays for the next time.
@@ -1024,6 +1067,13 @@ impl App {
         self.here.sync = Some(ask);
         let shares = project.clone();
         std::thread::spawn(move || keep_shared(&shares, &asked, |words| tx.unbounded_send(Message::Said(words)).is_ok()));
+        tasks.push(Task::run(rx, |m| m));
+
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        let (ask, asked) = std::sync::mpsc::channel();
+        self.here.look_up = Some(ask);
+        let (looks, serial) = (project.clone(), self.here.serial);
+        std::thread::spawn(move || github::follow(&looks, &asked, |news| tx.unbounded_send(Message::GitHub(news).within(serial)).is_ok()));
         tasks.push(Task::run(rx, |m| m));
 
         let (tx, rx) = iced::futures::channel::mpsc::unbounded();
@@ -1211,7 +1261,7 @@ impl App {
                     window::Event::Closed => return iced::exit(),
                     window::Event::Focused => {
                         self.focused = true;
-                        for at in (0..2).flat_map(|place| (0..4).map(move |i| (place, i))) {
+                        for at in (0..2).flat_map(|place| (0..5).map(move |i| (place, i))) {
                             self.close_note(at);
                         }
                     }
@@ -1331,6 +1381,8 @@ impl App {
                 self.here.moving[i] = false;
                 self.share();
                 if result.is_ok() {
+                    self.here.github.pulls[i] = None;
+                    self.look_up();
                     self.tell_lead(format!("The person accepted {}. It is in the project now.", theirs(i)));
                 }
                 self.here.notice = Some(match result {
@@ -1343,6 +1395,8 @@ impl App {
                 self.here.moving[i] = false;
                 self.share();
                 if result.is_ok() {
+                    self.here.github.pulls[i] = None;
+                    self.look_up();
                     self.tell_lead(format!("The person discarded {}.", theirs(i)));
                 }
                 self.here.notice = Some(match result {
@@ -1431,6 +1485,14 @@ impl App {
                 return Task::batch(tasks);
             }
             Message::Using(new) => self.here.using = new,
+            Message::GitHub(news) => return self.checked(news),
+            Message::Pulled(i, result) => {
+                self.here.moving[i] = false;
+                self.look_up();
+                self.here.notice = Some(result.map_or_else(|why| format!("{}: {why}", agent::name(i)), |done| format!("{}: {done}", agent::name(i))));
+                return self.look(i);
+            }
+            Message::Browse(url) => editor::browse(url),
             Message::ShowFile(file, line) => return away(move || editor::open(&file, line), |r| Message::Said(r.err().unwrap_or_default())),
             Message::Setup(command) => {
                 self.end_capture();
@@ -1845,6 +1907,7 @@ impl App {
         }
         glow::set(self.settings.glow, self.settings.motion);
         editor::choose(self.settings.editor.clone());
+        github::set(self.settings.github);
         self.looks = loaded.looks;
         let key = &self.settings.style;
         match self.looks.iter().find(|l| l.key == *key) {
@@ -2247,6 +2310,9 @@ impl App {
     fn show_steps(&mut self) {
         if let Some(commits) = &self.here.commits {
             self.here.history = Some(commits.with_steps(&self.here.steps, self.here.work.map(|w| w.files > 0)).into());
+            if let Some(history) = self.here.history.as_mut().and_then(Arc::get_mut) {
+                history.check(&self.here.github.commits);
+            }
             self.version += 1;
         }
     }
@@ -2425,6 +2491,41 @@ impl App {
                 self.here.waits = Some(line);
                 return self.give(Order::Open(vec![crew::LEAD]));
             }
+            Order::Pull(i) => {
+                let why = match () {
+                    () if self.here.project.as_ref().is_none_or(|p| !p.git) => Some("This project is not on GitHub".to_owned()),
+                    () if self.here.states[i].busy() => Some(format!("{} is still working", agent::name(i))),
+                    () if !self.here.work[i].any() => Some(format!("{} has nothing new", agent::name(i))),
+                    () if self.here.moving[i] => return Task::none(),
+                    () => None,
+                };
+                if let (None, Some(project)) = (&why, self.here.project.clone()) {
+                    self.here.moving[i] = true;
+                    let about = self.about(i);
+                    return away(move || github::pull(&project, i, &about), move |r| Message::Pulled(i, r));
+                }
+                self.here.notice = why;
+            }
+            Order::FixChecks(who) => {
+                let news = &self.here.github;
+                let failed = |i: usize| news.pulls[i].as_ref().filter(|p| p.open() && !p.failed.is_empty());
+                let own = who.or_else(|| (0..4).find(|&i| failed(i).is_some())).and_then(|i| Some((i, failed(i)?)));
+                let (to, text) = match own {
+                    Some((i, pull)) => (i, github::fix(&pull.failed, &format!("your pull request #{}", pull.number))),
+                    None => match news.commits.iter().find(|c| c.checks != github::Checks::None).filter(|c| !c.failed.is_empty()) {
+                        Some(c) => {
+                            let to = who.unwrap_or_else(|| self.aimed().free.first().copied().unwrap_or(self.here.focus));
+                            (to, github::fix(&c.failed, &format!("commit {}", c.id.chars().take(9).collect::<String>())))
+                        }
+                        None => {
+                            self.here.notice = Some("No failed checks on GitHub".into());
+                            return Task::none();
+                        }
+                    },
+                };
+                self.here.notice = closed(self, &[to]);
+                return self.tell(to, &text);
+            }
             Order::File(who, name) => return self.show_file(who.unwrap_or(self.here.focus), name),
             Order::Which(what) => {
                 self.here.notice = Some(format!("{what}: which agent?"));
@@ -2504,7 +2605,12 @@ impl App {
                 } else if let Some(project) = self.here.project.clone() {
                     self.here.moving[i] = true;
                     let (about, claims) = (self.about(i), self.settings.claims);
-                    return away(move || project.accept(i, &about, claims), move |r| Message::Accepted(i, r));
+                    let merged = self.here.github.pulls[i].clone().filter(|p| p.merged);
+                    let accept = move || match merged.filter(|p| github::has_all(&project, i, p)) {
+                        Some(_) => github::bring(&project, i, claims),
+                        None => project.accept(i, &about, claims),
+                    };
+                    return away(accept, move |r| Message::Accepted(i, r));
                 }
             }
         }
@@ -3144,6 +3250,9 @@ impl App {
             if self.here.work[i].any() {
                 note += &format!("  {}", self.here.work[i].words());
             }
+            if let Some(pull) = &self.here.github.pulls[i] {
+                note += &format!("  {}", pull.words());
+            }
             note
         });
         let board = &self.here.board;
@@ -3209,6 +3318,22 @@ impl App {
                     strip = strip.push_maybe(ran.then(|| lamp(color, true)));
                 } else if let Some((words, color)) = tests {
                     strip = strip.push(text(words).size(12).color(color).wrapping(text::Wrapping::None));
+                }
+                if let Some(pull) = &self.here.github.pulls[i] {
+                    use github::Checks;
+                    let (light, words) = match pull.checks {
+                        _ if !pull.open() => (style::quiet(), pull.words()),
+                        Checks::Passed => (style::color(green), pull.words()),
+                        Checks::Failed => (style::color(red), pull.words()),
+                        _ => (style::quiet(), pull.words()),
+                    };
+                    let words = if narrow { format!("#{}", pull.number) } else { words };
+                    let inside = row![lamp(light, pull.checks != Checks::Running), text(words).size(12).wrapping(text::Wrapping::None)];
+                    let inside = inside.spacing(6).align_y(MIDDLE);
+                    strip = strip.push(ui::button_in(inside, light, Kind::Bare).padding([2, 7]).on_press(Message::Browse(pull.url.clone())));
+                    if pull.open() && pull.checks == Checks::Failed {
+                        strip = strip.push(press("Fix", style::ink(), Kind::Plain).on_press(Message::Give(Order::FixChecks(Some(i)))));
+                    }
                 }
                 strip = strip
                     .push(ui::button_in(label, color, if review.is_some() { Kind::On } else { Kind::Bare }).padding([2, 9]).on_press(look))

@@ -21,6 +21,10 @@ pub enum Order {
     Which(&'static str),
     /// A file for the user's editor, from the copy of that agent, or of the one in use.
     File(Option<usize>, String),
+    /// Puts an agent's work on GitHub as a pull request.
+    Pull(usize),
+    /// Has the agent look into checks that failed on GitHub. Its own ones, or those of the project's branch.
+    FixChecks(Option<usize>),
     /// For agent 1 to work out with the others.
     Lead(String),
 }
@@ -168,6 +172,16 @@ fn known(line: &str, to: &To) -> Option<Order> {
     if let Some(order) = one.and_then(|one| app(one, who.clone())) {
         return Some(order);
     }
+    match short[..] {
+        ["pr"] | ["pull", "request"] | ["open" | "make" | "create", .., "pr"] | ["open" | "make" | "create", .., "pull", "request"] if short.len() < 5 => {
+            return Some(match who.as_deref() {
+                Some(&[i]) => Order::Pull(i),
+                _ => Order::Which("pull request"),
+            });
+        }
+        ["fix", "checks"] | ["fix", "the" | "github", "checks"] => return Some(Order::FixChecks(who.and_then(|w| w.first().copied()))),
+        _ => {}
+    }
     Some(Order::Run(who?, commands::find(&short.join(" "))?))
 }
 
@@ -273,6 +287,8 @@ impl Order {
             Self::Roadmap => "roadmap",
             Self::Which(what) => what,
             Self::File(..) => "open in your editor",
+            Self::Pull(_) => "pull request",
+            Self::FixChecks(_) => "fix checks",
             Self::Lead(_) => "leads",
         }
     }
@@ -281,7 +297,8 @@ impl Order {
         match self {
             Self::Tell(who, _) | Self::Run(who, _) | Self::Stop(who) | Self::Open(who) => who,
             Self::Full(i) | Self::Changes(i) | Self::Accept(i) | Self::Discard(i) => std::slice::from_ref(i),
-            Self::File(who, _) => who.as_slice(),
+            Self::File(who, _) | Self::FixChecks(who) => who.as_slice(),
+            Self::Pull(i) => std::slice::from_ref(i),
             Self::Lead(_) => &[crate::crew::LEAD],
             Self::Graphs | Self::Settings | Self::Keys | Self::Roadmap | Self::Which(_) => &[],
         }
@@ -415,6 +432,16 @@ mod tests {
 
     #[test]
     fn files_go_to_the_editor() {
+        let _turn = agent::NAMING.lock();
+        for (line, order) in [
+            ("pull request alpha", Order::Pull(0)),
+            ("open a pr for bravo", Order::Pull(1)),
+            ("pull request", Order::Which("pull request")),
+            ("fix checks", Order::FixChecks(None)),
+            ("fix checks on charlie", Order::FixChecks(Some(2))),
+        ] {
+            assert_eq!(exact(line, &to()), Some(order), "{line}");
+        }
         let file = |who, name: &str| Some(Order::File(who, name.into()));
         assert_eq!(super::file("open src/main.rs:20"), file(None, "src/main.rs:20"));
         assert_eq!(super::file("show `main.rs` from bravo"), file(Some(1), "main.rs"));

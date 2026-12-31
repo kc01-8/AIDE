@@ -3,6 +3,7 @@
 //! Horizontal positions are in abstract "units"; the camera decides how many pixels a unit is.
 
 use crate::project::{self, Project};
+use crate::github::{Checked, Checks};
 use crate::steps::{Act, Step};
 use std::collections::HashMap;
 use std::path::Path;
@@ -21,6 +22,8 @@ pub enum Level {
 
 #[derive(Debug, Clone)]
 pub struct Commit {
+    /// Git's name for it. Steps have none.
+    pub id: String,
     pub x: f64,
     pub level: Level,
     pub label: String,
@@ -300,6 +303,7 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)], second: 
         .into_iter()
         .enumerate()
         .map(|(i, c)| Commit {
+            id: c.id.clone(),
             x: xs[i],
             act: act(&c),
             level: match (&c.tag, parents[i].len()) {
@@ -353,6 +357,17 @@ impl History {
         old.insert(steps, loose, real)
     }
 
+    /// Colours the commits that GitHub's checks passed or failed on.
+    pub fn check(&mut self, checked: &[Checked]) {
+        for c in self.commits.iter_mut().filter(|c| c.act.is_none() && c.level != Level::Now && !c.id.is_empty()) {
+            c.act = checked.iter().find(|k| k.id == c.id).and_then(|k| match k.checks {
+                Checks::Passed => Some(Act::Passed),
+                Checks::Failed => Some(Act::Failed),
+                _ => None,
+            });
+        }
+    }
+
     fn insert(&self, steps: &[Vec<Step>; 4], loose: [bool; 4], real: usize) -> Self {
         // Each step with its line, and the commit it comes before.
         let mut new: Vec<(usize, usize, &Step)> = Vec::new();
@@ -381,6 +396,7 @@ impl History {
                 own[line].push(h.commits.len());
                 h.lane_of.push(self.branches[line].lane);
                 h.commits.push(Commit {
+                    id: String::new(),
                     x: h.commits.last().map_or(0.0, |c| c.x) + by,
                     level: if task { Level::Task } else { Level::Step },
                     label: shorten(&step.words),

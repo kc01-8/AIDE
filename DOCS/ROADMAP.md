@@ -71,7 +71,7 @@ starting, claim what you take, and don't duplicate.
 | Desktop notifications | 🚧 to check | kc / main | An agent needs you or has finished, while you are in another window |
 | Files in use: a short list per agent, checked before every edit | 🚧 to check | kc / main | Names only, emptied when not in use. Overlaps stand out on the timeline |
 | Comments on lines of the changes, sent back together | 🚧 to check | kc / main | |
-| Pull requests and GitHub's checks | 🚧 | kc / main | Checks as dots on the timeline; a failure goes to an agent in one step |
+| Pull requests and GitHub's checks | 🚧 to check | kc / main | Not tried on GitHub itself yet |
 | Go back to an earlier point | 🔲 | kc | To discuss |
 | Other agents: Codex, Gemini, Grok Build, open ones | 🔲 | — | After the app is complete |
 | More of Claude Customizer's widgets | 🔲 | — | Scenes, companion, notifications, hover help, disk graphs |

@@ -13,6 +13,13 @@
 
 ---
 
+## 2026-12-31 — Pull requests and GitHub's checks
+- **`pull request alpha`** opens a pull request with an agent's work, or adds to it. The strip above the agent shows how its checks went.
+- **A failed check goes to the agent** with **Fix** or `fix checks`. Commits on your branch turn green or red on the timeline.
+- **Accept brings in a pull request that was merged on GitHub,** also a squashed one.
+- Needs GitHub's program `gh`. Settings, GitHub turns it off. `check.py github` checks it with stand-ins for GitHub and `gh`.
+- `check.py settings` clicks in the right places again. It failed since the page got its section for new copies.
+
 ## 2026-12-31 — Comment on lines of an agent's changes
 - **The changes have a page of their own** instead of a pager. Choose a line, type a comment, and send all of them back as one message.
   Comments stay with their lines while the agent goes on, and Ctrl+click opens a line in your editor.

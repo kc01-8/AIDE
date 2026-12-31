@@ -127,6 +127,7 @@
 `all(project)` — cheap, no network. `sync(project)` — with the Git server, slow. `accepted`, `discarded`. `run(args)` — `--claim TITLE`,
 `--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `MESSAGE` begins its commits.
 
+### src/github.rs — pull requests and checks through `gh`: `follow(project, asked, tell)` (a thread's loop), `pull(project, i, about)`, `bring(project, i, claims)`, `forget(project, i)`, `has_all(project, i, pull)`, `fix(failed, what)`, `set(on)`; `News { pulls, commits }`, `Pull`, `Checked`, `Checks { None, Running, Passed, Failed }`, `Failure`
 ### src/review.rs — an agent's changes with comments on lines: `Review` (`.load(diff)`, `.step(by)`, `.next_file()`, `.press(On, control)`, `.keep()`, `.message()`, `.clear()`), `Sheet` draws it
 ### src/in_use.rs — files each agent is changing: `all(project)`, `overlaps(&all) -> Vec<Overlap { agents, files }>`, `refresh(project, i, busy)` (slow), `clear(project, agent)`, `briefing(copy)`, `find(folder, text)` for `open FILE`. `run(args)` answers `--using`, `--hello` and `--show`
 ### src/notify.rs — `start(click) -> Sender<Note>`: messages on the desktop, one per agent. `Note { Show, Close }`

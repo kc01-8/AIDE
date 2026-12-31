@@ -4,7 +4,7 @@ use crate::agent::{State, Work};
 use crate::docs;
 use crate::board;
 use crate::claim;
-use crate::in_use;
+use crate::{github, in_use};
 use crate::usage::{Account, Session, Usage};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -387,12 +387,7 @@ git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv
         if git(&self.root, &["rev-parse", "--verify", "MERGE_HEAD"]).is_ok() {
             return Err("the project is in the middle of a merge. Finish that first".into());
         }
-        if !git(&copy, &["status", "--porcelain"])?.is_empty() {
-            git(&copy, &["add", "-A"])?;
-            let signed = self.signed(i);
-            let signed: Vec<_> = signed.iter().map(|(name, value)| (*name, value.as_str())).collect();
-            git_with(&copy, &["commit", "-q", "-m", &format!("{name}: {about}")], &signed)?;
-        }
+        self.save_loose(i, about)?;
         let docs = self.docs_merge(copy.with_file_name("attributes"))?;
         let with = |args: &[&str]| git(&self.root, &[&["-c", &docs[0], "-c", &docs[1]], args].concat());
         // Tried out first without touching any file.
@@ -409,7 +404,38 @@ git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv
         }
         claim::accepted(self, &self.agent(i), claims);
         in_use::clear(self, &self.agent(i));
+        github::forget(self, i);
         git(&copy, &["merge", "-q", "--ff-only", &on]).map(drop)
+    }
+
+    /// Commits what the agent changed but did not commit itself.
+    pub fn save_loose(&self, i: usize, about: &str) -> Result<(), String> {
+        let copy = self.place(i)?;
+        if git(&copy, &["status", "--porcelain"])?.is_empty() {
+            return Ok(());
+        }
+        let name = AGENTS[i].to_owned() + if self.second { SECOND } else { "" };
+        git(&copy, &["add", "-A"])?;
+        let signed = self.signed(i);
+        let signed: Vec<_> = signed.iter().map(|(name, value)| (*name, value.as_str())).collect();
+        git_with(&copy, &["commit", "-q", "-m", &format!("{name}: {about}")], &signed).map(drop)
+    }
+
+    /// The agent's work came into the project another way. Its copy starts again from there, and what it had is kept.
+    pub fn renew(&self, i: usize, claims: claim::Mode) -> Result<(), String> {
+        let copy = self.place(i)?;
+        let target = git(&self.root, &["rev-parse", "HEAD"])?;
+        claim::accepted(self, &self.agent(i), claims);
+        in_use::clear(self, &self.agent(i));
+        github::forget(self, i);
+        git(&copy, &["update-ref", &self.kept(i), "HEAD"])?;
+        git(&copy, &["reset", "-q", "--hard", &target]).map(drop)
+    }
+
+    /// A new ref for work that nothing else holds on to.
+    fn kept(&self, i: usize) -> String {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        format!("refs/aide/discarded/{}-{}", self.agent(i), now.map_or(0, |t| t.as_secs()))
     }
 
     /// Git's settings for merging documents line by line, so that agents who each add an entry in the
@@ -434,12 +460,7 @@ git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv
         }
         let copy = self.place(i)?;
         let target = git(&self.root, &["rev-parse", "HEAD"])?;
-        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
-        let kept = format!(
-            "refs/aide/discarded/{}-{}",
-            self.agent(i),
-            now.map_or(0, |t| t.as_secs())
-        );
+        let kept = self.kept(i);
         if !git(&copy, &["status", "--porcelain"])?.is_empty() {
             git(&copy, &["add", "-A"])?;
             git(&copy, &["commit", "-q", "--no-verify", "-m", "Discarded in AIDE"])?;
@@ -448,6 +469,7 @@ git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv
         git(&copy, &["reset", "-q", "--hard", &target])?;
         claim::discarded(self, &self.agent(i), claims);
         in_use::clear(self, &self.agent(i));
+        github::forget(self, i);
         Ok(kept)
     }
 

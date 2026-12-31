@@ -1,6 +1,7 @@
 //! A workspace: one project with up to four agents. There are two, Blue and Violet. The second one is
 //! there only from when it is looked at, and stays only if an agent was opened in it.
 
+use crate::github;
 use crate::review::Review;
 use crate::instance;
 use crate::project::Project;
@@ -89,6 +90,9 @@ pub struct Space {
     pub offer: Option<(String, Result<Project, String>)>,
     /// Has the claims compared with the Git server now rather than later.
     pub sync: Option<std::sync::mpsc::Sender<()>>,
+    /// Pull requests and checks, and how to have them looked at now.
+    pub github: github::News,
+    pub look_up: Option<std::sync::mpsc::Sender<()>>,
     pub start: Start,
 }
 
@@ -152,6 +156,8 @@ impl Space {
             notice: None,
             offer: None,
             sync: None,
+            github: Default::default(),
+            look_up: None,
             start: Start::default(),
         }
     }

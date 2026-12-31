@@ -46,6 +46,10 @@ style = "aide"
 # another window.
 #: notifications = false
 
+# Whether to ask GitHub how its checks went, for projects that are there. Needs GitHub's
+# own program, gh.
+#: github = false
+
 # The editor that files open in, if it is not your desktop's default one.
 #: editor = "kate"
 

@@ -389,7 +389,7 @@ fn one(part: &Value, line: &str, all: &mut Vec<Said>) -> Result<(), String> {
     let text = part["text"].as_str().unwrap_or_default().trim();
     let each = |order: fn(usize) -> Order| who.iter().map(|&i| Said::Do(order(i))).collect::<Vec<_>>();
     let what = part["do"].as_str().unwrap_or_default();
-    if who.is_empty() && matches!(what, "send" | "run" | "open" | "full" | "changes" | "accept" | "discard") {
+    if who.is_empty() && matches!(what, "send" | "run" | "open" | "full" | "changes" | "accept" | "discard" | "pull") {
         return Err("Which agent?".into());
     }
     match what {
@@ -420,6 +420,8 @@ fn one(part: &Value, line: &str, all: &mut Vec<Said>) -> Result<(), String> {
         "changes" => all.push(Said::Do(Order::Changes(who[0]))),
         "accept" => all.extend(each(Order::Accept)),
         "discard" => all.extend(each(Order::Discard)),
+        "pull" => all.extend(each(Order::Pull)),
+        "checks" => all.push(Said::Do(Order::FixChecks(who.first().copied()))),
         "show" => all.push(Said::Do(match part["page"].as_str() {
             Some("graphs") => Order::Graphs,
             Some("settings") => Order::Settings,

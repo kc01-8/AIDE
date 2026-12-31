@@ -89,6 +89,11 @@ fn same(title: &str) -> String {
 
 /// Git that asks nothing, does not wait forever, and leaves the project's own hooks alone.
 fn net(project: &Project, args: &[&str]) -> Result<(), String> {
+    net_for(project, args, PATIENCE)
+}
+
+/// The same with another limit.
+pub fn net_for(project: &Project, args: &[&str], patience: Duration) -> Result<(), String> {
     let mut command = Command::new("git");
     command.arg("-C").arg(project.root()).args(args);
     command.envs([("GIT_TERMINAL_PROMPT", "0"), ("GIT_ASKPASS", "true"), ("SSH_ASKPASS_REQUIRE", "never"), ("LC_ALL", "C")]);
@@ -97,7 +102,7 @@ fn net(project: &Project, args: &[&str]) -> Result<(), String> {
     }
     command.process_group(0).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::piped());
     let mut child = command.spawn().map_err(|e| format!("could not run git: {e}"))?;
-    let end = Instant::now() + PATIENCE;
+    let end = Instant::now() + patience;
     let status = loop {
         match child.try_wait().map_err(|e| e.to_string())? {
             Some(status) => break status,
@@ -121,13 +126,13 @@ fn net(project: &Project, args: &[&str]) -> Result<(), String> {
 }
 
 /// The server and the branch there that the project follows.
-struct Server {
-    name: String,
-    branch: String,
+pub struct Server {
+    pub name: String,
+    pub branch: String,
 }
 
 impl Server {
-    fn of(project: &Project) -> Option<Self> {
+    pub fn of(project: &Project) -> Option<Self> {
         let own = project.git(&["branch", "--show-current"]).ok()?;
         let config = |what: &str| project.git(&["config", &format!("branch.{own}.{what}")]).ok();
         let all = project.git(&["remote"]).ok()?;
@@ -138,12 +143,12 @@ impl Server {
         Some(Self { name, branch })
     }
 
-    fn tracking(&self) -> String {
+    pub fn tracking(&self) -> String {
         format!("refs/remotes/{}/{}", self.name, self.branch)
     }
 
     /// Brings the claims and the project's branch up to date, and nothing of the user's.
-    fn fetch(&self, project: &Project) -> Result<(), String> {
+    pub fn fetch(&self, project: &Project) -> Result<(), String> {
         let claims = format!("+{HERE}*:{SHARED}*");
         let branch = format!("+refs/heads/{}:{}", self.branch, self.tracking());
         let quiet = ["fetch", "-q", "--prune", "--no-tags", "--no-write-fetch-head", "--no-auto-maintenance", "--recurse-submodules=no", &self.name];

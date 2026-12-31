@@ -158,6 +158,7 @@ impl App {
             section("Timeline dots", self.dots()),
             section("Master prompt", self.master_prompt()),
             section("Roadmap claims", self.claims()),
+            section("GitHub", self.github()),
             section("Keys", self.key_list()),
             section("Terminals", self.terminals()),
             section("Window", self.window_part()),
@@ -467,6 +468,13 @@ impl App {
         let glow = turn("Glow", "glow", self.settings.glow);
         let motion = turn("Motion", "motion", self.settings.motion);
         column![title, tray, notes, glow, motion].spacing(4).into()
+    }
+
+    fn github(&self) -> Element<'_, Message> {
+        let on = self.settings.github;
+        let show = line("Show checks and pull requests", LONG, switch(on, |on| Message::Change(vec![Change::new(&["github"], on)]))).height(30);
+        let missing = on && terminal::path::find("gh").is_none();
+        column![show].push_maybe(missing.then(|| note("This needs GitHub's program gh. Install it, then run: gh auth login"))).spacing(6).into()
     }
 
     fn copies(&self) -> Element<'_, Message> {

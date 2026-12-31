@@ -96,6 +96,12 @@ Rules for everything built here:
   until the server has that merge, or others would begin again. `.git/aide-place` tells this clone's claims from others'.
 - **Everything about claims that uses the network is in `claim::net`:** it asks for no password, gives up after 25 s, and skips the
   project's own hooks.
+- **Everything about GitHub goes through the program `gh`** (`github.rs`), so AIDE holds no login. One thread per project asks every 60 s, or
+  20 s while checks run, and only about branches that have a pull request, or a pushed commit whose checks are not through.
+- **An agent's work leaves this PC only in `github::pull`,** which only the user's order calls. The branch there is `aide/WORK`, not
+  `aide/alpha`, which another person's agent would have too. The copy's `branch.NAME.aidePull` in Git's config remembers it.
+- **A squashed merge has another commit than the agent's,** so Accept does not merge then. `github::bring` moves the user's branch
+  forward and `Project::renew` starts the copy again there, keeping the old work under `refs/aide/discarded/`.
 - **Files in use** (`in_use.rs`) are names in `SESSION.files` in the runtime folder, the last changed one at the end. They are not in `DOCS/`,
   because the agents' copies would see each other's lists only after a merge. A `PreToolUse` hook on edits runs `aide --using`, which adds the
   file or refuses it with exit code 2. A busy agent's file is always refused; one that waits to be accepted, or that is newer in the project,
@@ -201,7 +207,7 @@ The last known account limits are in `$XDG_STATE_HOME/aide/account.json` (defaul
 only after its first answer. `view` beside it holds the open panel and the chosen graphs. `projects` lists the projects used in each workspace. `$XDG_DATA_HOME/aide/open/PROJECT-HASH` lists the
 agents that were open, for the next start. The plan's name comes from
 `claude auth status`. AIDE itself uses the network only for
-roadmap claims, through `git`: it fetches the project's branch and `refs/aide/claims/` from its server once a minute, and pushes claims.
+GitHub (`gh`, see section 3) and roadmap claims. Those go through `git`: it fetches the project's branch and `refs/aide/claims/` from its server once a minute, and pushes claims.
 With `claims = "local"` or `"off"`, or without a server or a roadmap, it uses none.
 The master prompt's Claude runs in `$XDG_DATA_HOME/aide/master/PROJECT-HASH/`. The `CLAUDE.md` there is its quickstart, rewritten with
 the current state for every line, and handed over as its system prompt, because `--safe-mode` keeps the user's add-ons and instructions

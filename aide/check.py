@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|crew|widgets|settings|scroll|keys|frame|look|claims|files|review|spaces|tray|setup|glow|anywhere|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|crew|widgets|settings|scroll|keys|frame|look|claims|files|review|github|spaces|tray|setup|glow|anywhere|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
@@ -17,9 +17,9 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79", "anywhere": ":78", "crew": ":77"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "github": ":74", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79", "anywhere": ":78", "crew": ":77"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
-SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "files", "review", "spaces") else "1200x760"
+SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "files", "review", "github", "spaces") else "1200x760"
 if WHAT == "settings":
     SIZE = "1600x1040"  # What it clicks is at fixed places.
 server, env = display(SCREEN, SIZE)
@@ -805,7 +805,6 @@ try:
         key("Control_L+Return")
         time.sleep(1)
         key("Control_L+d")
-        key("Control_L+d")
         time.sleep(0.5)
         shot("review-sent")
         with open(f"{alpha}/got.txt") as f:
@@ -837,16 +836,144 @@ try:
                 button(5, 1)
                 button(5, 0)
             rounds.append((cpu() - before) * 1000 / 30)
+        shot("review-long")
         expect(f"scrolling 20000 changed lines is smooth: {min(rounds):.1f} ms of work for each step of the wheel", min(rounds) < 8)
         before = cpu()
         for _ in range(60):
             key("Down")
         each = (cpu() - before) * 1000 / 60
         expect(f"so is going down line by line: {each:.1f} ms", each < 8)
-        shot("review-long")
         before = cpu()
         time.sleep(3)
         expect("and it costs nothing at rest", cpu() - before < 0.05)
+    elif WHAT == "github":
+        # A folder stands in for GitHub, and a script for its program gh. What it says is in one file.
+        server_repo = f"{home}/github/sam/shop.git"
+        with open(f"{home}/config/aide/settings.toml", "w") as f:
+            f.write('claims = "off"\n')
+        with open(f"{repo}/a.txt", "w") as f:
+            f.write("one\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "Files")
+        subprocess.run(["git", "clone", "-q", "--bare", repo, server_repo], check=True)
+        with open(env["GIT_CONFIG_GLOBAL"], "a") as f:
+            f.write(f'[url "{home}/github/"]\n\tinsteadOf = https://github.com/\n')
+        os.environ["GIT_CONFIG_GLOBAL"] = env["GIT_CONFIG_GLOBAL"]
+        git("remote", "add", "origin", "https://github.com/sam/shop.git")
+        git("fetch", "-q")
+        git("branch", "-q", "--set-upstream-to=origin/main")
+        first = git("rev-parse", "HEAD").strip()
+        with open(f"{home}/bin/gh", "w") as f:
+            f.write(f"""#!{sys.executable}
+import json, sys
+args = sys.argv[1:]
+with open("{home}/gh.jsonl", "a") as f:
+    f.write(json.dumps(args) + chr(10))
+with open("{home}/gh.json") as f:
+    said = json.load(f)
+if args[:2] == ["pr", "create"]:
+    print("https://github.com/sam/shop/pull/12")
+elif args[:2] == ["pr", "list"]:
+    print(json.dumps(said["pulls"] if "--head" in args else []))
+elif args[:2] == ["run", "list"]:
+    print(json.dumps(said["runs"]))
+""")
+        os.chmod(f"{home}/bin/gh", 0o755)
+        said = {"pulls": [], "runs": [{"databaseId": 5, "headSha": first, "name": "Test", "status": "completed", "conclusion": "failure"}]}
+
+        def github(**more):
+            said.update(more)
+            with open(f"{home}/gh.json.new", "w") as f:
+                json.dump(said, f)
+            os.rename(f"{home}/gh.json.new", f"{home}/gh.json")
+
+        def gh(*start):
+            if not os.path.exists(f"{home}/gh.jsonl"):
+                return []
+            with open(f"{home}/gh.jsonl") as f:
+                return [a for a in map(json.loads, f) if a[:len(start)] == list(start)]
+
+        def say(line, wait=2.0):
+            key("Alt_L+Up")
+            write(line)
+            time.sleep(0.3)
+            key("Return")
+            time.sleep(wait)
+
+        def on_server(ref):
+            done = subprocess.run(["git", "-C", server_repo, "rev-parse", "--verify", "--quiet", ref], capture_output=True, text=True)
+            return done.stdout.strip()
+
+        github()
+        app = start("--agents", "2")
+        time.sleep(2.5)
+        shot("github-failed")  # A red dot on "Files".
+        alpha = copy("alpha")
+        folder = os.listdir(f"{home}/data/aide/worktrees")[0]
+        with open(f"{alpha}/b.txt", "w") as f:
+            f.write("two\n")
+        with open(f"{home}/run/aide/{folder}-alpha.status", "w") as f:
+            f.write("finished\n")
+        time.sleep(1.5)
+        git("commit", "-q", "--allow-empty", "-m", "Not pushed")
+        say("pull request alpha")
+        shot("github-refused")
+        expect("no pull request while the user's own branch is not pushed", gh("pr", "create") == [] and on_server("aide/work-of-alpha") == "")
+        git("reset", "-q", "--hard", "HEAD~1")
+        time.sleep(1)
+
+        head = lambda: subprocess.run(["git", "-C", alpha, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        test = {"name": "unit", "status": "IN_PROGRESS", "conclusion": "", "detailsUrl": "https://github.com/sam/shop/actions/runs/7/job/99"}
+        pull = {"number": 12, "url": "https://github.com/sam/shop/pull/12", "state": "OPEN", "headRefOid": "", "statusCheckRollup": [test]}
+        github(pulls=[pull])
+        say("pull request alpha", 3)
+        made = gh("pr", "create")
+        expect(f"the work is on GitHub, on a branch of its own", on_server("aide/work-of-alpha") == head() != first and on_server("aide/alpha") == "")
+        expect(f"with a pull request {made}", len(made) == 1 and made[0][made[0].index("--base") + 1] == "main" and made[0][-1] == "sam/shop")
+        shot("github-running")
+        test.update(status="COMPLETED", conclusion="FAILURE")
+        github()
+
+        def look():
+            """Has GitHub asked now: adding to a pull request does."""
+            say("pull request alpha", 2.5)
+
+        look()
+        expect("a second time adds to the same one", len(gh("pr", "create")) == 1)
+        shot("github-red")
+        key("Alt_L+1")
+        write("cat > got.txt\n")
+        say("fix checks", 1)
+        key("Alt_L+1")
+        key("Control_L+d")
+        time.sleep(0.4)
+        with open(f"{alpha}/got.txt") as f:
+            got = f.read()
+        os.remove(f"{alpha}/got.txt")
+        expect(f"the failure goes to Alpha: {got.strip()!r}", "your pull request #12" in got and "unit: gh run view -R sam/shop --job 99 --log-failed" in got)
+
+        # Squashed on GitHub, so its commit is another one.
+        test.update(conclusion="SUCCESS")
+        side = f"{home}/side"
+        subprocess.run(["git", "clone", "-q", server_repo, side], check=True)
+        for args in (["merge", "-q", "--squash", "origin/aide/work-of-alpha"], ["-c", "user.name=Sam", "-c", "user.email=sam@localhost", "commit", "-q", "-m", "Two (#12)"], ["push", "-q"]):
+            subprocess.run(["git", "-C", side, *args], check=True, capture_output=True)
+        github()
+        look()
+        pull.update(state="MERGED", headRefOid=head())
+        github()
+        look()
+        expect("a merged one is not opened again", len(gh("pr", "create")) == 1)
+        shot("github-merged")
+        say("accept alpha", 3)
+        shot("github-accepted")
+        expect("Accept brings in what GitHub merged", git("log", "-1", "--format=%s").strip() == "Two (#12)" and os.path.exists(f"{repo}/b.txt"))
+        clean = subprocess.run(["git", "-C", alpha, "status", "--porcelain"], capture_output=True, text=True).stdout == ""
+        shot("github-accepted")
+        expect("and Alpha starts again from there", head() == git("rev-parse", "HEAD").strip() and clean)
+        asked_for = len(gh())
+        time.sleep(3)
+        expect("nothing is asked of GitHub meanwhile", len(gh()) - asked_for <= 1)
     elif WHAT == "spaces":
         os.makedirs(f"{repo}/DOCS")
         with open(f"{repo}/DOCS/ROADMAP.md", "w") as f:
@@ -1387,6 +1514,9 @@ try:
             with open(f"{home}/config/aide/settings.toml", "rb") as f:
                 return tomllib.load(f)
 
+        with open(f"{home}/bin/gh", "w") as f:  # Without it the page has one more line.
+            f.write("#!/bin/sh\nexit 1\n")
+        os.chmod(f"{home}/bin/gh", 0o755)
         os.makedirs(f"{home}/config/aide/styles")
         with open("styles/ember.toml") as f:
             ember = f.read()
@@ -1479,44 +1609,44 @@ try:
                 button(5, 0)
             time.sleep(0.5)
 
-        scroll(3)
+        scroll(5)
         shot("settings-layout")
         # One more line of agent styles than at the start.
-        click(430, 638)
+        click(430, 632)
         time.sleep(0.6)
-        click(430, 674)
+        click(430, 668)
         time.sleep(0.6)
         expect("a layout for two and three agents", settings().get("layout") == {"two": "landscape", "three": "landscape"})
         scroll(7)
         shot("settings-master")
-        click(276, 452)
+        click(276, 446)
         time.sleep(0.6)
         expect("a color for docs on the timeline", "docs" in settings().get("actions", {}))
-        click(448, 614)
+        click(448, 608)
         time.sleep(0.6)
         expect("another model for the master prompt", settings().get("master") == "haiku")
-        click(370, 648)
+        click(370, 642)
         time.sleep(0.6)
         expect("a switch turns something off", settings().get("suggestions") is False)
-        scroll(3)
+        scroll(5)
         shot("settings-keys-list")
-        click(275, 715)
+        click(275, 680)
         key("Alt_L+2")
         time.sleep(0.4)
         shot("settings-taken")  # Builder everywhere, and Alt+2 is taken.
         expect("a key that does something else is refused", "keys" not in settings())
-        click(275, 715)
+        click(275, 680)
         key("Alt_L+x")
         time.sleep(0.7)
         expect("a key of its own for Alpha", settings().get("keys") == {"alpha": "Alt+X"})
         scroll(40)
         # The list of fonts takes one line or two, depending on the system.
         for lower in (0, 37):
-            click(335, 381 + lower)
+            click(335, 304 + lower)
             time.sleep(0.6)
             if settings().get("text") == 14:
                 break
-        click(224, 421 + lower)
+        click(224, 344 + lower)
         time.sleep(0.6)
         expect("a font and a text size", settings().get("font") and settings().get("text") == 14)
         shot("settings-end")

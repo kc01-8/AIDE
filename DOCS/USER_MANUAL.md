@@ -95,6 +95,20 @@ While the agent goes on, the page keeps up and comments stay with their lines.
 
 New lines have the agent's color, and lines that are gone are struck through.
 
+#### Pull requests and GitHub's checks
+For projects on GitHub, with GitHub's own program `gh` installed and logged in (`gh auth login`).
+
+- **`pull request alpha`** in the master prompt puts Alpha's work on GitHub, on a branch named after the work, and opens a pull request into the
+  branch you are on. Said again, it adds what is new. AIDE never does this by itself.
+- Push your own branch first. Otherwise your commits would be in the pull request too, so AIDE refuses.
+- **The strip above the agent** shows the pull request and its checks: `#12 checks passed`. Click it to open it in your browser.
+- **When a check fails,** **Fix** sends the agent the names of the failed checks and how to read their logs. `fix checks` does the same, and
+  works for your own branch too.
+- **On the timeline,** a commit on your branch turns green or red when GitHub's checks are through.
+- **Merged on GitHub?** Accept brings it into your branch, and the agent starts again from there.
+
+Settings, GitHub turns all of this off.
+
 #### Claim work on the roadmap
 In a project with `DOCS/ROADMAP.md`, an agent has to claim the row it works on before it can change any files. AIDE commits the claim to the
 agent's branch, and it shows as a blue dot on the timeline. If no row fits, the agent adds one.
@@ -356,6 +370,7 @@ The Settings button is at the top right. Changes show at once and are written to
 | Timeline dots | What color means what |
 | Master prompt | Which Claude model reads it, or none, and suggestions |
 | Roadmap claims | Shared over Git, only on this PC, or off |
+| GitHub | Show checks and pull requests |
 | Keys | The four sets, and keys of your own |
 | Terminals | Text size and font |
 | Backgrounds and transparency | Opacity, blur, and a background for each part |

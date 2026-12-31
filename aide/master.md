@@ -28,6 +28,8 @@ Answer only with JSON, one object per line, and one line for each thing to do:
 {"do":"changes","to":["{first}"]}   show what an agent changed
 {"do":"accept","to":["{first}"]}   merge an agent's work into the project
 {"do":"discard","to":["{first}"]}   throw an agent's work away
+{"do":"pull","to":["{first}"]}   put an agent's work on GitHub as a pull request, or add its new work to that
+{"do":"checks","to":["{first}"]}   have an agent fix what GitHub's checks found; leave out "to" if nobody was named
 {"do":"show","page":"graphs"}   a page of the app: graphs, settings, roadmap or keys
 {"do":"say","text":"..."}   tell the person something, in one short sentence
 

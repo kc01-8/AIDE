@@ -46,6 +46,8 @@ pub struct Settings {
     pub suggestions: bool,
     /// Whether the desktop says so when an agent needs the user or is done.
     pub notifications: bool,
+    /// Whether to show what GitHub's checks say.
+    pub github: bool,
     /// The command of the user's editor, if it is not the desktop's default.
     pub editor: Option<String>,
     /// A shell command for new copies of a project, by the project's folder.
@@ -82,6 +84,7 @@ impl Default for Settings {
             master: "sonnet".into(),
             suggestions: true,
             notifications: true,
+            github: true,
             editor: None,
             setup: Default::default(),
             claims: Default::default(),
