@@ -22,8 +22,8 @@ and nothing touches your branch until you accept it. If you don't like what one 
 You don't have to sit and watch, either. Close the window and they keep going. When you come back, the timeline shows what
 each one did, which tests passed and what's coming next.
 
-It runs on any Linux machine that can run Claude Code, no graphics card needed. And it can look like a quiet gray editor or
-like Nyan Cat, whichever gets you through the day.
+It runs on Linux and doesn't need a graphics card. And it can look like a quiet gray editor or like Nyan Cat, whichever gets
+you through the day.
 
 ## Build
 
