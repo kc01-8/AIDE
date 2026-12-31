@@ -12,10 +12,14 @@ if [ "$name" = aide-bin ]; then
   cp dist/*.tar.gz "$work/"
   sed -i "s/^pkgver=.*/pkgver=$version/" "$work/PKGBUILD"
 else
-  git -c safe.directory='*' clone -q --bare "$here" "$work/source.git"
+  # The checkout belongs to another user than root.
+  git config --global --add safe.directory '*'
+  git clone -q --bare "$here" "$work/source.git"
   sed -i "s|git+\$url.git|git+file://$work/source.git|" "$work/PKGBUILD"
 fi
 mkdir -p "$out"
 chown -R builder "$work" "$out"
-# shpool is itself in the AUR, and only needed to run.
+# Its dependencies, but for shpool, which is itself in the AUR and only needed to run.
+bash -c '. "$1"; printf "%s\n" "${depends[@]}" "${makedepends[@]}"' - "$work/PKGBUILD" | grep -vx shpool |
+  xargs pacman -S --noconfirm --needed >/dev/null
 su builder -c "cd '$work' && PKGDEST='$out' makepkg --nodeps --noconfirm"
