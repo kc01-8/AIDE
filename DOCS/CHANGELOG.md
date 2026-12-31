@@ -13,6 +13,9 @@
 
 ---
 
+## 2026-12-31 — Agents resume their conversation
+- **After Quit or a restart of the PC, each agent goes on with its last conversation.** Settings, Window: Resume on startup.
+
 ## 2026-12-31 — Agents that work together
 - **Work from agent 1 is no longer blocked:** the others do it under agent 1's roadmap claim, and may run programs and tests for it.
 - **Agents hear what the others do** before and after everything they do, if something changed.

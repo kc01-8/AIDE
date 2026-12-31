@@ -654,7 +654,7 @@ The Settings button is at the top right. Changes show at once and are written to
 | Keyboard shortcuts | The four sets, and your own |
 | Font | Text size and font |
 | Backgrounds and transparency | Opacity, blur, and a background for each part |
-| Window | System title bar and borders, tray, notifications, glow and motion |
+| Window | System title bar and borders, resume on startup, tray, notifications, glow and motion |
 | Files | Your editor. Opens the settings, the graphs, and the folders with your styles and agents |
 
 </blockquote>
@@ -713,8 +713,8 @@ lights beside Settings then show both, and a yellow one has an agent that needs 
 AIDE stays in the tray and the agents go on. Click the icon to show the window or put it away, or right-click it for the agents, Stop all and Quit.
 A yellow light on the icon means an agent needs you. Without a project there is no icon, and closing the window ends AIDE.
 
-Quit ends every agent and closes AIDE. The next start opens the same agents, and `/resume` in Claude Code brings a conversation back, also after
-restarting the PC. To have the window's x end AIDE instead, turn off "Close to tray" in Settings.
+Quit ends every agent and closes AIDE. The next start opens the same agents, and each goes on with its last conversation, also after
+restarting the PC. `/clear` begins a new one, and Settings, Window turns this off with "Resume on startup". To have the window's x end AIDE instead, turn off "Close to tray" in Settings.
 
 </blockquote>
 </details>

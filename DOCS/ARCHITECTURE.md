@@ -104,6 +104,8 @@ Rules for everything built here:
   agent until it gets another message (`--brief` compares). `crew send` is refused while agent 1 has no claim itself.
 - **Agents hear of each other before and after every tool** (`aide --news`, `in_use::news`): only lines that changed since the last time, which are in
   `SESSION.news`. Helpers of an agent hear nothing. It takes about 6 ms.
+- **A new session gets `--resume ID`** (`Project::conversation`): the newest record of this agent that has an answer in it, as Claude Code refuses one
+  without. A session that still runs is only attached to.
 - **Hooks belong to a session from its start.** One that was open before an update keeps the old ones until it is closed and opened again.
 - **A claim is a ref,** `refs/aide/claims/KEY`, because Git makes a ref only once, here and on the server (`--force-with-lease` with
   nothing expected). KEY is a hash of the title, so `claim::key` and `same` must never change. The ref points to a commit of its own

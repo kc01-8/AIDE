@@ -6,6 +6,7 @@ use crate::board;
 use crate::claim;
 use crate::{github, in_use};
 use crate::usage::{Account, Session, Usage};
+use std::io::BufRead;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Mutex;
@@ -249,6 +250,20 @@ impl Project {
         all
     }
 
+    /// The conversation agent `i` had last, for Claude Code to go on with. One without an answer in it cannot
+    /// be resumed.
+    fn conversation(&self, i: usize) -> Option<String> {
+        let files = self.records(i, "").into_iter().map(PathBuf::from);
+        let mut files: Vec<_> = files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f))).collect();
+        files.sort();
+        let answered = |file: &PathBuf| {
+            let lines = std::fs::File::open(file).map(|f| std::io::BufReader::new(f).lines());
+            lines.is_ok_and(|mut l| l.any(|l| l.is_ok_and(|l| l.contains("\"type\":\"assistant\"") || l.contains("\"type\": \"assistant\""))))
+        };
+        let last = files.into_iter().rev().map(|f| f.1).find(answered)?;
+        Some(last.file_stem()?.to_string_lossy().into_owned())
+    }
+
     /// Keeps which agents are open for the next start.
     pub fn remember(&self, open: [bool; 4]) -> Result<(), String> {
         let file = data()?.join("open").join(self.set());
@@ -272,7 +287,7 @@ impl Project {
 
     /// The command that opens agent `i`, in its own copy of the project if it can have one. Slow: runs git and shpool.
     /// `setup` is a shell command for new copies, such as one that gets what the project needs.
-    pub fn open(&self, i: usize, program: Vec<String>, setup: Option<&str>) -> Result<Vec<String>, String> {
+    pub fn open(&self, i: usize, program: Vec<String>, setup: Option<&str>, resume: bool) -> Result<Vec<String>, String> {
         // One at a time: Git and shpool both dislike being set up twice at once.
         static ONE: Mutex<()> = Mutex::new(());
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
@@ -285,7 +300,7 @@ impl Project {
         let docs = docs::plugin(&data()?)?;
         let mut vars = self.signed(i);
         vars.push(("AIDE_PORT", self.port(i, self.second).to_string()));
-        keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)), Some(script.as_path()).filter(|s| s.exists()), &vars)
+        keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)), Some(script.as_path()).filter(|s| s.exists()), &vars, self.conversation(i).filter(|_| resume).as_deref())
     }
 
     /// Has what agent `i` commits say so, as in "Sam:Alpha". The address stays the user's.

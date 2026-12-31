@@ -496,6 +496,24 @@ try:
         strips = [subprocess.run([*(MAGICK or ["convert"]), f"target/check-timeline-{n}.png", "-crop", "700x30+900+735", "+repage", "rgb:-"],
                                  capture_output=True, check=True).stdout for n in ("percent", "tokens")]
         expect("the context switches between percent and tokens", strips[0] != strips[1])
+        # After a restart of the computer, agents go on where they were.
+        def restarted(resume):
+            app.terminate()
+            app.wait()
+            subprocess.run(["pkill", "-f", f"shpool .*{home}/run/aide/.* daemon"])
+            time.sleep(1.5)
+            os.remove(f"{home}/asked.jsonl")
+            with open(f"{home}/config/aide/settings.toml", "a" if resume else "w") as f:
+                f.write("" if resume else "resume = false\n")
+            new = hidden_screen.start(env, PROGRAM, "--size", SIZE, repo)
+            time.sleep(4)
+            return new, [a[a.index("--resume") + 1] if "--resume" in a else None for a in asked("start") if "--settings" in a and "--plugin-dir" in a]
+
+        app, now = restarted(True)
+        # The others wait until the user has trusted the folder.
+        expect(f"an agent resumes its last conversation: {now}", now == ["alpha"])
+        app, now = restarted(False)
+        expect(f"unless that is off: {now}", now == [None])
     elif WHAT == "claims":
         # Two people with a clone each, and one server. Sam also has a different home.
         os.makedirs(f"{repo}/DOCS")
@@ -1853,11 +1871,11 @@ while True:
         scroll(40)
         # The list of fonts takes one line or two, depending on the system.
         for lower in (0, 37):
-            click(335, 304 + lower)
+            click(335, 270 + lower)
             time.sleep(0.6)
             if settings().get("text") == 14:
                 break
-        click(224, 344 + lower)
+        click(224, 310 + lower)
         time.sleep(0.6)
         expect("a font and a text size", settings().get("font") and settings().get("text") == 14)
         shot("settings-end")

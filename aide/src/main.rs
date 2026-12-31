@@ -1236,9 +1236,9 @@ impl App {
             return Task::none();
         }
         self.here.corners[i] = Corner::Opening;
-        let program = self.program.clone();
+        let (program, resume) = (self.program.clone(), self.settings.resume);
         let setup = self.settings.setup.get(&project.root().display().to_string()).cloned();
-        away(move || project.open(i, program, setup.as_deref()), move |command| Message::Ready(i, command))
+        away(move || project.open(i, program, setup.as_deref(), resume), move |command| Message::Ready(i, command))
     }
 
     fn start(&mut self, i: usize, mut command: Vec<String>) -> Task<Message> {

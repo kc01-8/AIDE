@@ -25,6 +25,8 @@ pub struct Settings {
     pub blur: bool,
     /// Leaves the title bar and edges to the desktop. Read when the window opens.
     pub system_frame: bool,
+    /// Agents go on with their last conversation when they are opened again.
+    pub resume: bool,
     /// Has an icon there, where the app stays when the window closes.
     pub tray: bool,
     /// Around what has the keys, and what needs the user.
@@ -73,6 +75,7 @@ impl Default for Settings {
             text: None,
             blur: false,
             system_frame: false,
+            resume: true,
             tray: true,
             glow: true,
             motion: true,

@@ -480,10 +480,11 @@ impl App {
             title = title.push(note("Restart required."));
         }
         let tray = turn("Close to tray", "tray", self.settings.tray);
+        let resume = turn("Resume on startup", "resume", self.settings.resume);
         let notes = turn("Notifications", "notifications", self.settings.notifications);
         let glow = turn("Glow", "glow", self.settings.glow);
         let motion = turn("Motion", "motion", self.settings.motion);
-        column![title, tray, notes, glow, motion].spacing(4).into()
+        column![title, resume, tray, notes, glow, motion].spacing(4).into()
     }
 
     fn github(&self) -> Element<'_, Message> {

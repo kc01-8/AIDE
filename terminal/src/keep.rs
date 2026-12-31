@@ -376,6 +376,7 @@ pub fn command(
     ours: Option<(&str, &Path)>,
     first: Option<&Path>,
     vars: &[(&str, String)],
+    resume: Option<&str>,
 ) -> Result<Vec<String>, String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     if name.is_empty() || !name.chars().all(plain) {
@@ -419,6 +420,9 @@ pub fn command(
             && !addons(folder.unwrap_or(Path::new("."))).on.iter().any(|on| on == plugin)
         {
             claude.extend(["--plugin-dir".into(), text(place)]);
+        }
+        if let Some(id) = resume.filter(|_| !running) {
+            claude.extend(["--resume".into(), id.to_owned()]);
         }
         claude
     } else {

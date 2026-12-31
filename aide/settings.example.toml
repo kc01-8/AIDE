@@ -39,6 +39,9 @@ style = "aide"
 # How many agents to open in a new project, 1 to 4.
 #: agents = 4
 
+# Agents go on with their last conversation when AIDE starts them again.
+#: resume = false
+
 # Without an icon in the tray, closing the window ends AIDE. Agents keep running either way.
 #: tray = false
 

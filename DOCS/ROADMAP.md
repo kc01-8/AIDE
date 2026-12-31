@@ -73,6 +73,7 @@ starting, claim what you take, and don't duplicate.
 | Comments on lines of the changes, sent back together | 🚧 to check | kc / main | |
 | Pull requests and GitHub's checks | 🚧 to check | kc / main | Not tried on GitHub itself yet |
 | Second workspace: [running], a warning, and agent names of its own | 🚧 to check | kc / main | Names for each workspace in Settings |
+| Agents resume their conversation on startup | 🚧 to check | kc / main | Not tried with the real Claude Code yet |
 | Handed-out work runs under agent 1's claim; news before and after each action | 🚧 to check | kc / main | Not tried with the real Claude Code yet |
 | Timeline: always show what a working agent does next | 🚧 to check | kc / main | |
 | Growing World and Test Weather: their scenes | 🚧 to check | kc / main | Behind the graphs. Sunrise & Sunset and Campfire have none yet |
