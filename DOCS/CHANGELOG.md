@@ -13,6 +13,10 @@
 
 ---
 
+## 2026-12-31 — Plainer README text
+- The README says what AIDE does in a few paragraphs, without the list of features.
+- `check.py widgets` and `settings` run with ImageMagick 6 (Debian 12, Ubuntu 24.04), and `settings` finds Alpha's button with DejaVu Sans too.
+
 ## 2026-12-31 — Matrix graphs are made of falling code
 - **The Matrix style has a fill of its own,** `code`: bars, areas and pies of falling letters with shining edges, and faint rain behind each
   graph. The rain moves on when the graphs change, so it costs nothing at rest. Any style can use it.

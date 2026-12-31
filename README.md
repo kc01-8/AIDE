@@ -10,15 +10,19 @@
   <img src="assets/demo.gif" alt="Four agents at work in AIDE, agents being removed and added, live graphs, styles and the timeline">
 </p>
 
-AIDE runs up to four Claude Code agents side by side on one project. Linux only.
+AIDE is a Linux desktop app that runs up to four Claude Code sessions in one window, all on the same project.
 
-- **One prompt for all of them.** Say who should do what, or let the first agent plan the work and hand it out.
-- **A live timeline** of commits, tests and docs, for every agent and everyone else on the project.
-- **Your branch stays yours.** With Git, each agent works in its own worktree, and you accept, send back or discard the result.
-- **Any folder works,** with or without Git.
-- **Agents keep running** when the window closes.
-- **Live graphs, 28 styles, backgrounds and transparency.** Styles, graphs and keys are small files you can edit.
-- **No graphics card needed.** Everything is drawn on the CPU.
+You can type to each agent directly, or use the master prompt at the top to send work to any of them by name. If you ask
+it to plan or split up a bigger job, the first agent does the planning and hands parts to the others.
+
+In a Git project, every agent has its own worktree and branch. You read the changes, then merge them, send them back with
+a comment, or throw them out. Without Git, the agents all work in the folder itself.
+
+The timeline shows commits, test runs and doc changes as they happen, including commits from other people on the repo.
+Closing the window leaves the agents running in the tray.
+
+Styles, graphs and shortcuts can be changed in Settings or in TOML files under `~/.config/aide`. AIDE draws on the CPU, so
+it doesn't need a graphics card.
 
 ## Build
 

@@ -976,7 +976,7 @@ try:
         hold("Down", 0)
         time.sleep(0.4)
         shot("widgets-list-held")  # The same as at the end.
-        parts = [subprocess.run(["magick", f"target/check-widgets-list-{w}.png", "-crop", "1100x860+0+40", "-depth", "8", "rgb:-"],
+        parts = [subprocess.run([*(MAGICK or ["convert"]), f"target/check-widgets-list-{w}.png", "-crop", "1100x860+0+40", "-depth", "8", "rgb:-"],
                                 capture_output=True, check=True).stdout for w in ("end", "top", "held")]
         expect("holding Down goes on to the end", parts[0] == parts[2] != parts[1])
         key("Escape")
@@ -1113,7 +1113,7 @@ try:
         path = f"{home}/config/aide/settings.toml"
         with open(path) as f:
             before = f.read()
-        subprocess.run(["magick", "-size", "800x500", "gradient:#c05030-#3050c0", f"{home}/config/aide/wall.png"], check=True)
+        subprocess.run([*(MAGICK or ["convert"]), "-size", "800x500", "gradient:#c05030-#3050c0", f"{home}/config/aide/wall.png"], check=True)
 
         def drag(x, to, y):
             move(x, y)
@@ -1132,7 +1132,7 @@ try:
         expect("one for text, which stays readable", settings().get("text_opacity") == 0.2)
         drag(247, 420, 481)
         shot("settings-faint")  # Fainter boxes and lines, and letters almost as before.
-        click(784, 524)
+        click(796, 524)  # On Alpha in both Noto Sans and DejaVu Sans.
         click(400, 559)
         write("wall.png\n")
         time.sleep(1)
