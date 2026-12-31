@@ -13,6 +13,18 @@
 
 ---
 
+## 2026-12-31 — Layouts, agent styles, and a timeline that shows more
+- **Settings, Layout:** two agents side by side or one above the other, and three with a tall one on the left or a wide one at the
+  bottom. Agents take these places in order, so with two or three open they no longer keep the corners they have with four.
+- **Timeline:** an agent's line rejoins yours when its work is accepted, and breaks off again when it begins something new. Accepted
+  work keeps its color and its dots, also after `/clear`.
+- **Dots have colors:** tests that passed are green, failed red, docs yellow. Settings, Timeline dots changes them.
+- **Accept merges `DOCS/*.md` line by line,** so several agents can each add a changelog entry or change neighboring roadmap rows.
+- **Settings, Agents:** agent styles (names and colors) to pick from, save and share. The first color is the usual one, with an
+  outline. An undo button goes back to what was saved.
+- **Context** above the timeline switches between percent and tokens every 7 seconds.
+- Code: new `merge.rs`, `team.rs`, `agents/*.toml`; `Step.act` replaces `Step.task`; `check.py timeline`.
+
 ## 2026-12-30 — No command list in the settings
 - **The list of commands, its editor and `[commands]` in `settings.toml` are gone.** The commands themselves work as before.
 - The section is called Master prompt now, with the model and suggestions.

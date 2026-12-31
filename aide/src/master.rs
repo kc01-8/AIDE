@@ -421,6 +421,7 @@ mod tests {
 
     #[test]
     fn the_quickstart_is_complete() {
+        let _turn = agent::NAMING.lock();
         let project = Project::find(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap();
         let text = quickstart(&project);
         for word in ["Alpha", "Delta", "sends `/clear`", &project.name] {

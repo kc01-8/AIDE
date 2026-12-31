@@ -1,0 +1,4 @@
+# Bright ones, in about their own colors.
+name = "Stars"
+names = ["Vega", "Rigel", "Altair", "Antares"]
+colors = ["#8fd3ff", "#7f9dff", "#f2f4ff", "#ffa070"]

@@ -38,8 +38,16 @@ pub fn labels(size: Size, places: &Places, now: &Now) -> Vec<Label> {
     // With a full-screen timeline, the keys are where its parts are otherwise.
     let usual = places::arrange(size, now.open, None, Extras { timeline: false, ..now.extras });
     let places = if places.tall { &usual } else { places };
-    // Agents keep their corners, also when a neighbour stretches over one.
-    let corners = places::arrange(size, [true; 4], None, Extras { page: None, ..now.extras }).corners;
+    // Each open agent has the first corner of its place, and the closed ones those left over.
+    let within = |open| places::arrange(size, open, None, Extras { page: None, timeline: false, ..now.extras }).corners;
+    let (quarters, own) = (within([true; 4]), within(now.open));
+    let mut free = vec![0, 1, 2, 3];
+    let mut corners = [Rectangle::default(); 4];
+    let (open, closed): (Vec<_>, Vec<_>) = (0..4).partition(|&i| now.open[i]);
+    for i in open.into_iter().chain(closed) {
+        let at = free.iter().position(|&q: &usize| !now.open[i] || own[i].contains(quarters[q].center()));
+        corners[i] = quarters[free.remove(at.unwrap_or(0))];
+    }
     let mut all: Vec<_> = (0..4)
         .map(|i| {
             let name = agent::name(i).to_uppercase();
@@ -256,7 +264,7 @@ mod tests {
     fn every_label_can_be_written_and_stays_in_its_place() {
         for (w, h) in [(2560.0, 1440.0), (1600.0, 1000.0), (1000.0, 700.0)] {
             for n in 0..16 {
-                let extras = Extras { panel: n & 1 == 1, page: (n & 2 == 2).then_some(Page::Graphs), timeline: n & 8 == 8 };
+                let extras = Extras { panel: n & 1 == 1, page: (n & 2 == 2).then_some(Page::Graphs), timeline: n & 8 == 8, ..Extras::default() };
                 let now = Now { open: [true, n & 4 == 4, false, true], extras };
                 for l in all(Size::new(w, h), &now) {
                     for (words, x, y, block) in fit(&l, 1.0) {
@@ -265,6 +273,24 @@ mod tests {
                         let inside = x >= l.over.x && right <= l.over.x + l.over.width + 1.0;
                         assert!(inside && y >= l.over.y && y + 7.0 * block <= l.over.y + l.over.height, "{w} {l:?}");
                     }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn keys_are_over_the_agents_they_belong_to() {
+        use places::{Layout, Shape};
+        for shape in [Shape::Portrait, Shape::Landscape] {
+            for n in 0..16 {
+                let open = std::array::from_fn(|i| n >> i & 1 == 1);
+                let extras = Extras { layout: Layout { two: shape, three: shape }, ..Extras::default() };
+                let size = Size::new(1600.0, 1000.0);
+                let places = places::arrange(size, open, None, extras);
+                let all = labels(size, &places, &Now { open, extras });
+                for i in 0..4 {
+                    assert!(!open[i] || places.corners[i].contains(all[i].over.center()), "{open:?} {i}");
+                    assert!((0..i).all(|k| all[k].over != all[i].over), "{open:?} {i}");
                 }
             }
         }

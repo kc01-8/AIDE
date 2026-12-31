@@ -207,6 +207,8 @@ pub struct Now {
     /// For what needs the user, brighter than anything else.
     pub attention: Rgb8,
     pub agents: [Rgb8; 4],
+    /// Steps on the timeline: tests that passed or failed, docs, and edits. None is the agent's own.
+    pub acts: [Option<Rgb8>; 4],
     /// For old branches. No red or green: those mean failing and passing.
     pub lines: [Rgb8; 6],
 }
@@ -218,6 +220,7 @@ static NOW: RwLock<Now> = RwLock::new(Now {
     accent: [91, 157, 255],
     attention: [255, 233, 150],
     agents: [[92, 214, 232], [240, 130, 210], [255, 180, 77], [168, 130, 255]],
+    acts: [None; 4],
     lines: [[90, 155, 255]; 6],
 });
 
@@ -225,9 +228,25 @@ pub fn now() -> Now {
     *NOW.read().unwrap_or_else(|e| e.into_inner())
 }
 
-/// Puts a style on, with the colours the user gave agents of their own.
-pub fn wear(look: &Look, agents: [Option<Rgb8>; 4]) {
-    let [_, _, yellow, blue, magenta, cyan] = look.hues;
+/// A colour of the user's own for steps on the timeline, or "agent" for that of the agent.
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(try_from = "String")]
+pub enum Dot {
+    Agent,
+    Own(Rgb8),
+}
+
+impl TryFrom<String> for Dot {
+    type Error = String;
+    fn try_from(text: String) -> Result<Self, String> {
+        if text == "agent" { Ok(Self::Agent) } else { Rgb::try_from(text).map(|c| Self::Own(c.0)) }
+    }
+}
+
+/// Puts a style on, with the colours the user gave agents and steps.
+pub fn wear(look: &Look, agents: [Option<Rgb8>; 4], acts: [Option<Dot>; 4]) {
+    let [red, green, yellow, blue, magenta, cyan] = look.hues;
+    let usual = [Some(green), Some(red), Some(yellow), None];
     let quiet = mix(look.background, look.text, 0.62);
     *NOW.write().unwrap_or_else(|e| e.into_inner()) = Now {
         ground: look.background,
@@ -236,6 +255,11 @@ pub fn wear(look: &Look, agents: [Option<Rgb8>; 4]) {
         accent: blue,
         attention: mix(yellow, [255, 255, 190], 0.65),
         agents: std::array::from_fn(|i| agents[i].unwrap_or(look.agents[i])),
+        acts: std::array::from_fn(|i| match acts[i] {
+            Some(Dot::Agent) => None,
+            Some(Dot::Own(color)) => Some(color),
+            None => usual[i],
+        }),
         lines: [blue, magenta, yellow, cyan, mix(blue, magenta, 0.5), quiet],
     };
     colors::set(look.palette());

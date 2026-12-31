@@ -13,6 +13,7 @@ mod icon;
 mod keys;
 mod look;
 mod master;
+mod merge;
 mod order;
 mod places;
 mod press;
@@ -21,6 +22,7 @@ mod screen;
 mod settings_page;
 mod steps;
 mod style;
+mod team;
 mod timeline;
 mod ui;
 mod usage;
@@ -46,6 +48,7 @@ use project::Project;
 use screen::Spot;
 use settings_page::Draft;
 use steps::{Follower, Step};
+use team::Team;
 use style::Look;
 use ui::Kind;
 use std::cell::RefCell;
@@ -201,6 +204,12 @@ struct App {
     /// Takes what is changed on the settings page, once there is a project.
     changes: Option<std::sync::mpsc::Sender<Vec<Change>>>,
     draft: Draft,
+    teams: Vec<Team>,
+    /// The agent style in use.
+    team: Team,
+    /// The context shows in tokens instead of percent, and whether it is being switched.
+    in_tokens: bool,
+    switching: bool,
     looks: Vec<Look>,
     look: Look,
     theme: Theme,
@@ -262,6 +271,12 @@ enum Message {
     Hex(usize, String),
     Capture(Act),
     Captured(Physical, Modifiers),
+    /// Back to the agent style's name and color.
+    UndoAgent(usize),
+    TeamName(String),
+    SaveTeam,
+    TeamSaved(Result<String, String>),
+    Switch,
     OwnStyle,
     OwnStyleMade(Result<String, String>),
     OpenFile(&'static str),
@@ -365,7 +380,14 @@ fn write_graphs(folder: &Path) -> Result<(), String> {
 }
 
 fn main() -> iced::Result {
-    if let [_, flag, what] = &std::env::args().collect::<Vec<_>>()[..]
+    let args: Vec<_> = std::env::args().collect();
+    // Git runs this while work is accepted: see `Project::accept`.
+    if let [_, flag, base, ours, theirs] = &args[..]
+        && flag == merge::FLAG
+    {
+        std::process::exit(if merge::files(base, ours, theirs) { 0 } else { 1 });
+    }
+    if let [_, flag, what] = &args[..]
         && flag == "--play"
     {
         measure::play(what).unwrap_or_else(|e| fail(&e.to_string()));
@@ -453,6 +475,10 @@ fn main() -> iced::Result {
         settings,
         changes: None,
         draft: Draft::default(),
+        teams: Vec::new(),
+        team: Team::usual(),
+        in_tokens: false,
+        switching: false,
         look: loaded.looks[0].clone(),
         looks: Vec::new(),
         theme: Theme::Dark,
@@ -506,6 +532,7 @@ fn wayland() -> bool {
 struct Loaded {
     settings: Result<Settings, String>,
     looks: Vec<Look>,
+    teams: Vec<Team>,
     specs: Result<Specs, String>,
     wrong: Vec<String>,
 }
@@ -515,6 +542,8 @@ impl Loaded {
         let folder = file.parent().unwrap_or(Path::new(""));
         let mut settings = Settings::load(file);
         let (looks, mut wrong) = style::load(&folder.join("styles"));
+        let (teams, bad) = team::load(&folder.join("agents"));
+        wrong.extend(bad);
         if !wayland() && settings.as_mut().is_ok_and(Settings::make_solid) {
             wrong.push("A see-through window needs Wayland, so this one is solid.".into());
         }
@@ -522,12 +551,12 @@ impl Loaded {
             Ok(text) => Specs::parse(&text),
             Err(_) => Ok(Specs::default()),
         };
-        Self { settings, looks, specs, wrong }
+        Self { settings, looks, teams, specs, wrong }
     }
 
     fn stamp(file: &Path) -> Vec<(PathBuf, Option<std::time::SystemTime>)> {
         let folder = file.parent().unwrap_or(Path::new(""));
-        let styles = std::fs::read_dir(folder.join("styles")).into_iter().flatten().flatten().map(|e| e.path());
+        let styles = ["styles", "agents"].into_iter().flat_map(|f| std::fs::read_dir(folder.join(f))).flatten().flatten().map(|e| e.path());
         let mut files: Vec<_> = styles.chain([file.to_owned(), folder.join("graphs.toml")]).collect();
         files.sort();
         let time = |f: &PathBuf| std::fs::metadata(f).and_then(|m| m.modified()).ok();
@@ -880,7 +909,10 @@ impl App {
                 self.states = new;
                 return Task::batch(changed.into_iter().map(|i| self.look(i)).collect::<Vec<_>>());
             }
-            Message::Usage(new) => self.usage = *new,
+            Message::Usage(new) => {
+                self.usage = *new;
+                return self.switch();
+            }
             Message::Plan(plan) => self.plan = plan,
             Message::Steps(steps) => {
                 self.steps = steps;
@@ -890,7 +922,10 @@ impl App {
                 self.board = board;
                 return self.count();
             }
-            Message::Remembered(extras, picks) => (self.extras, self.picks) = (extras, picks),
+            Message::Remembered(extras, picks) => {
+                self.extras = Extras { layout: self.settings.layout, ..extras };
+                self.picks = picks;
+            }
             Message::CloseKeys => self.keys = false,
             Message::Pick(0) => {
                 self.picks = Default::default();
@@ -934,14 +969,23 @@ impl App {
                     return away(move || project.work(i), move |r| Message::Work(i, r));
                 }
             }
-            Message::Work(i, Ok(work)) => self.work[i] = work,
+            Message::Work(i, Ok(work)) => {
+                let before = std::mem::replace(&mut self.work[i], work);
+                if (before.files > 0) != (work.files > 0) {
+                    self.show_steps();
+                }
+            }
             Message::Work(i, Err(why)) => self.notice = Some(format!("{}: {why}", agent::name(i))),
             Message::Loaded(loaded) => return Task::batch([self.wear(*loaded), self.paint()]),
             Message::Said(why) => self.notice = Some(why).filter(|w| !w.is_empty()),
             Message::Change(changes) => {
                 self.end_capture();
-                if changes.iter().any(|c| c.path[0] == "colors") {
+                if changes.iter().any(|c| c.path[0] == "colors" || c.path[0] == "actions") {
                     self.draft.hex = Default::default();
+                }
+                if changes.iter().any(|c| c.path[0] == "team") {
+                    self.draft.names = Default::default();
+                    self.draft.bad_name = None;
                 }
                 self.change(changes);
             }
@@ -954,7 +998,7 @@ impl App {
                 self.end_capture();
                 self.draft.hex[i] = hex.trim().to_owned();
                 if let Ok(color) = style::Rgb::try_from(self.draft.hex[i].clone()) {
-                    self.change(vec![Change::new(&settings_page::about("colors", i), style::hex(color.0))]);
+                    self.change(vec![Change::new(&settings_page::color_of(i), style::hex(color.0))]);
                 }
             }
             Message::Capture(act) => {
@@ -971,6 +1015,34 @@ impl App {
                         Err(why) => self.draft.bad_key = Some((act, why)),
                     }
                 }
+            }
+            Message::UndoAgent(i) => {
+                self.end_capture();
+                self.draft.names[i].clear();
+                self.draft.hex[i].clear();
+                self.draft.bad_name = None;
+                self.change(["names", "colors"].map(|t| Change::none(&settings_page::about(t, i))).to_vec());
+            }
+            Message::TeamName(name) => {
+                self.end_capture();
+                self.draft.team = name;
+            }
+            Message::SaveTeam => {
+                let (folder, name) = (self.folder().join("agents"), self.draft.team.trim().to_owned());
+                let (names, own) = (std::array::from_fn(agent::name), self.settings.colors.all());
+                let colors = std::array::from_fn(|i| own[i].or(self.team.colors[i]));
+                return away(move || team::save(&folder, &name, names, colors), Message::TeamSaved);
+            }
+            // From there on they come from the file.
+            Message::TeamSaved(Ok(key)) => {
+                let load = vec![Change::none(&["names"]), Change::none(&["colors"]), Change::new(&["team"], key)];
+                return self.update(Message::Change(load));
+            }
+            Message::TeamSaved(Err(why)) => self.notice = Some(why),
+            Message::Switch => {
+                self.in_tokens = !self.in_tokens;
+                self.switching = false;
+                return self.switch();
             }
             Message::OwnStyle => {
                 self.end_capture();
@@ -1128,9 +1200,30 @@ impl App {
                 self.look = self.looks[0].clone();
             }
         }
-        style::wear(&self.look, self.settings.colors.all());
+        self.teams = loaded.teams;
+        let key = &self.settings.team;
+        match self.teams.iter().find(|t| t.key == *key) {
+            Some(team) => self.team = team.clone(),
+            None if self.team.key == *key => {}
+            None => {
+                wrong.push(format!("settings: there is no agent style \"{key}\""));
+                self.team = Team::usual();
+            }
+        }
+        let own = self.settings.colors.all();
+        let colors = std::array::from_fn(|i| own[i].or(self.team.colors[i]));
+        style::wear(&self.look, colors, self.settings.actions.all());
         self.theme = theme();
-        agent::rename(self.settings.names.all());
+        let own = self.settings.names.all();
+        let names = std::array::from_fn(|i| own[i].unwrap_or(&self.team.names[i]));
+        match team::twice(&names) {
+            None => agent::rename(names),
+            Some(name) => {
+                wrong.push(format!("settings: two agents are called \"{name}\""));
+                agent::rename(self.team.names.each_ref().map(String::as_str));
+            }
+        }
+        self.extras.layout = self.settings.layout;
         match keys::Keys::new(&self.settings.keys) {
             Ok(keys) => keys::set(keys),
             Err(why) => wrong.push(why),
@@ -1166,6 +1259,15 @@ impl App {
         self.settings_file.parent().unwrap_or(Path::new("")).to_owned()
     }
 
+    /// Has the context switch between tokens and percent, for as long as there is any.
+    fn switch(&mut self) -> Task<Message> {
+        if self.switching || self.usage.sessions.iter().all(|s| s.tokens.is_none()) {
+            return Task::none();
+        }
+        self.switching = true;
+        later(Duration::from_secs(7), Message::Switch)
+    }
+
     fn font_name(&self) -> Option<String> {
         self.font.clone().or_else(|| self.settings.font.clone())
     }
@@ -1192,7 +1294,7 @@ impl App {
     fn name(&mut self, i: usize) {
         let name = &self.draft.names[i];
         let called = |k: usize| match self.draft.names[k].as_str() {
-            "" => project::AGENTS[k].to_lowercase(),
+            "" => self.team.names[k].to_lowercase(),
             name => name.to_lowercase(),
         };
         self.draft.bad_name = match agent::bad_name(name).filter(|_| !name.is_empty()) {
@@ -1305,7 +1407,7 @@ impl App {
             in_use: self.focus == i,
             state: self.states[i],
             work: self.work[i],
-            task: self.steps[i].iter().rev().find(|s| s.task).map(|s| s.words.clone()),
+            task: self.steps[i].iter().rev().find(|s| s.act == steps::Act::Task).map(|s| s.words.clone()),
             context: self.usage.sessions[i].context,
         }
     }
@@ -1408,7 +1510,7 @@ impl App {
 
     fn show_steps(&mut self) {
         if let Some(commits) = &self.commits {
-            self.history = Some(commits.with_steps(&self.steps).into());
+            self.history = Some(commits.with_steps(&self.steps, self.work.map(|w| w.files > 0)).into());
             self.version += 1;
         }
     }
@@ -1585,7 +1687,8 @@ impl App {
                 self.extras.page = Some(Page::Settings);
                 self.extras.timeline = false;
                 let names = self.settings.names.all().map(|n| n.unwrap_or_default().to_owned());
-                self.draft = Draft { names, fonts: settings_page::fonts(), ..Draft::default() };
+                let team = if self.team.own { self.team.name.clone() } else { String::new() };
+                self.draft = Draft { names, team, fonts: settings_page::fonts(), ..Draft::default() };
                 // Takes the cursor out of the prompt.
                 return Task::batch([operation::focus(Id::new("nothing")), self.go(Spot::Settings), self.paint()]);
             }
@@ -2000,7 +2103,7 @@ impl App {
         let limits = [("5 hours", account.five_hours), ("Week", account.week), ("Spend", account.spend)];
         for (name, meter) in limits {
             let Some(meter) = meter else { continue };
-            let mut one = gauge(name, meter.at(now), style::accent(), 70.0);
+            let mut one = gauge(name, meter.at(now), None, style::accent(), 70.0);
             if meter.resets > now {
                 one = one.push(quiet(format!("until {}", usage::moment(meter.resets, now))));
             }
@@ -2020,8 +2123,11 @@ impl App {
             line = line.push(quiet("Context".into()));
         }
         for i in open.into_iter().filter(|_| self.program.is_empty()) {
-            let used = self.usage.sessions[i].context.unwrap_or(0.0);
-            line = line.push(gauge(agent::name(i), used, agent::color(i), bar));
+            let session = &self.usage.sessions[i];
+            let used = session.context.unwrap_or(0.0);
+            let tokens = session.tokens.filter(|_| self.in_tokens).map(usage::tokens);
+            let value = tokens.unwrap_or_else(|| format!("{used:.0}%"));
+            line = line.push(gauge(agent::name(i), used, Some(value), agent::color(i), bar));
         }
         container(line).padding([0, 8]).center_y(Length::Fill).width(Length::Fill).clip(true).into()
     }
@@ -2206,7 +2312,8 @@ fn lamp<'a>(color: Color, on: bool) -> Element<'a, Message> {
 }
 
 /// A name, a bar and a percentage. Brighter when little is left; red and green are for tests.
-fn gauge<'a>(name: &'a str, percent: f64, color: Color, width: f32) -> iced::widget::Row<'a, Message> {
+/// A `value` of its own changes now and then, so it has the same room each time.
+fn gauge<'a>(name: &'a str, percent: f64, value: Option<String>, color: Color, width: f32) -> iced::widget::Row<'a, Message> {
     let color = if percent >= 80.0 { style::attention() } else { color };
     let full = (percent / 100.0).clamp(0.0, 1.0) as f32;
     // Something used always shows.
@@ -2221,5 +2328,7 @@ fn gauge<'a>(name: &'a str, percent: f64, color: Color, width: f32) -> iced::wid
         let inside = container(space()).width(full).height(6).style(filled(color));
         line = line.push(container(inside).width(width).height(6).style(filled(color.scale_alpha(0.18))));
     }
-    line.push(text(format!("{percent:.0}%")).size(12).color(color))
+    let room = if value.is_some() { Length::Fixed(58.0) } else { Length::Shrink };
+    let value = value.unwrap_or_else(|| format!("{percent:.0}%"));
+    line.push(text(value).size(12).color(color).width(room).wrapping(text::Wrapping::None))
 }

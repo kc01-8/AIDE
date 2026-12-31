@@ -21,6 +21,14 @@ pub struct Project {
     id: String,
 }
 
+const ACCEPT: &str = "Accept ";
+
+/// Whose work a merge brought in, by its message.
+pub fn accepted(message: &str) -> Option<usize> {
+    let (name, _) = message.strip_prefix(ACCEPT)?.split_once(':')?;
+    AGENTS.iter().position(|a| *a == name)
+}
+
 pub fn branch(i: usize) -> String {
     format!("aide/{}", AGENTS[i].to_lowercase())
 }
@@ -200,19 +208,35 @@ git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R 
             git(&copy, &["add", "-A"])?;
             git(&copy, &["commit", "-q", "-m", &format!("{name}: {about}")])?;
         }
+        let docs = self.docs_merge(copy.with_file_name("attributes"))?;
+        let with = |args: &[&str]| git(&self.root, &[&["-c", &docs[0], "-c", &docs[1]], args].concat());
         // Tried out first without touching any file.
-        if git(&self.root, &["merge-tree", "--write-tree", "--name-only", "HEAD", &branch]).is_err() {
+        if with(&["merge-tree", "--write-tree", "--name-only", "HEAD", &branch]).is_err() {
             return Err(format!(
                 "it changes the same lines as newer work in the project. Send {name}: merge {on} into your branch"
             ));
         }
-        let message = format!("Accept {name}: {about}");
-        if let Err(why) = git(&self.root, &["merge", "-q", "--no-ff", "-m", &message, &branch]) {
+        let message = format!("{ACCEPT}{name}: {about}");
+        if let Err(why) = with(&["merge", "-q", "--no-ff", "-m", &message, &branch]) {
             // Only left over if one of the project's own hooks refused it.
             let _ = git(&self.root, &["merge", "--abort"]);
             return Err(why);
         }
         git(&copy, &["merge", "-q", "--ff-only", &on]).map(drop)
+    }
+
+    /// Git's settings for merging documents line by line, so that agents who each add an entry in the
+    /// same place do not stand in each other's way. Only for the merges made here.
+    fn docs_merge(&self, file: PathBuf) -> Result<[String; 2], String> {
+        // Git reads one such file, so what the user has in theirs goes along, and wins.
+        let own = git(&self.root, &["config", "--path", "--get", "core.attributesFile"]).ok().map(PathBuf::from);
+        let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).or_else(|| Some(std::env::home_dir()?.join(".config")));
+        let own = own.or_else(|| Some(config?.join("git/attributes")));
+        let own = own.and_then(|file| std::fs::read_to_string(file).ok()).unwrap_or_default();
+        std::fs::write(&file, format!("**/DOCS/*.md merge=aide-docs\n{own}")).map_err(|e| format!("could not write {}: {e}", file.display()))?;
+        // Found by its process, because a new version may have replaced the file by now.
+        let program = format!("/proc/{}/exe {} %O %A %B", std::process::id(), crate::merge::FLAG);
+        Ok([format!("core.attributesFile={}", file.display()), format!("merge.aide-docs.driver={program}")])
     }
 
     /// Puts agent `i`'s copy back to where the project is. Returns the hidden ref that still holds

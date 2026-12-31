@@ -10,6 +10,10 @@ pub fn color(i: usize) -> Color {
     style::color(style::now().agents[i])
 }
 
+/// For tests that change the names, or look for them.
+#[cfg(test)]
+pub static NAMING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 static NAMES: RwLock<[&str; 4]> = RwLock::new(AGENTS);
 
 /// What the user calls the agent. Branches and folders keep the names in `AGENTS`.
@@ -17,10 +21,9 @@ pub fn name(i: usize) -> &'static str {
     NAMES.read().unwrap_or_else(|e| e.into_inner())[i]
 }
 
-pub fn rename(names: [Option<&str>; 4]) {
+pub fn rename(names: [&str; 4]) {
     let mut now = NAMES.write().unwrap_or_else(|e| e.into_inner());
     for (i, new) in names.into_iter().enumerate() {
-        let new = new.unwrap_or(AGENTS[i]);
         if now[i] != new {
             // Never given back, which is fine for the few times anyone renames an agent.
             now[i] = String::from(new).leak();

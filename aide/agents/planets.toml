@@ -1,0 +1,4 @@
+# From the inside out.
+name = "Planets"
+names = ["Mercury", "Venus", "Mars", "Saturn"]
+colors = ["#b9c4d6", "#ffd27a", "#ff9566", "#cfa8ff"]

@@ -1,0 +1,4 @@
+# The first four letters.
+name = "Greek"
+names = ["Alpha", "Beta", "Gamma", "Delta"]
+colors = ["#6db9ff", "#ffd166", "#c9a2ff", "#f0e9d8"]

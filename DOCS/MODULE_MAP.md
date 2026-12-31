@@ -46,7 +46,7 @@
 
 ### bench.sh — `./bench.sh [agent|tui|flood|typing] [plain|images]`: four terminals on a private Xvfb display
 
-### check.py — `agents|use|commands|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
+### check.py — `agents|use|timeline|commands|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
 - Its own project, settings and sessions, removed afterwards, and a stand-in for the `claude` of the master prompt (`means(line, orders)`, `asked(kind)`). Screenshots in `target/check-*.png`. `clear` needs KDE.
 
 ### settings.example.toml — written to `~/.config/aide/settings.toml` on the first start. `#: ` marks lines a test uncomments
@@ -57,17 +57,18 @@
 - `.go(spot)`, `.give(order)`, `.tell(i, message)` then `.deliver(Delivery)`, `.look(i)`, `.reload()`, `.may_move(i)`.
 - `enum Corner { Empty, Opening, Open { session, title, run, changes } }`. `reserved(key, mods)` — keys agents never get;
   `app_key(spot, key, mods)` — keys the app takes. `later(wait, message)`. `lamp`, `gauge` — small widgets.
-- `Loaded { settings, looks, specs, wrong }`: `::from(file)`, `::stamp(file)`; `.wear(loaded)` takes it over. `.change(changes)` sends
+- `Loaded { settings, looks, teams, specs, wrong }`: `::from(file)`, `::stamp(file)`; `.wear(loaded)` takes it over. `.change(changes)` sends
   changes to the watcher thread, which writes them. `new_key`, `open_file(path)`, `theme()`.
 - `.type_in(line)`, `.submit()`, `.order()` (None if Claude has to say), `.asks()`, `.seen(i)`, `.heard(news)`, `.next_check()`, `.suggestion()`, `Hint` — the prompt.
 - `wayland()`, `away(work, done)` — runs slow work off the drawing thread.
-- `.count()`, `.nine()`, `.usual(n)`, `.choose(i)`, `.remember()` — the graphs. `usage_line`, `panel`, `gauge` — the widgets around the agents.
+- `.count()`, `.nine()`, `.usual(n)`, `.choose(i)`, `.remember()` — the graphs. `usage_line`, `panel`, `gauge` — the widgets around the agents. `.switch()` — context in tokens or percent.
 
-### src/places.rs — `arrange(size, open, full, Extras { panel, page, timeline }) -> Places`, `Page { Graphs, Settings }`, `.shows(corner)`, `.fixed()` (all but the agents)
+### src/places.rs — `arrange(size, open, full, Extras { panel, page, timeline, layout }) -> Places`, `Page { Graphs, Settings }`, `.shows(corner)`, `.fixed()` (all but the agents)
+- `Layout { two, three }`, `Shape { Portrait, Landscape }`, `.slots(agents) -> &[Slot]`, `slot(size, gap, Slot) -> Rectangle`. The icons in the settings use them too.
 
 ### src/usage.rs — account limits and context, from Claude Code's status line JSON
-- `Usage { account, sessions }`, `Account { five_hours, week, spend }`, `Meter` (`.at(now)`), `Session { model, context, record }`.
-- `Plan::ask()` (slow), `.promotion(now)`, `PROMOTIONS`. `now()`, `moment(at, now)`, `local(at)`, `when(at, format)`.
+- `Usage { account, sessions }`, `Account { five_hours, week, spend }`, `Meter` (`.at(now)`), `Session { model, context, tokens, record }`.
+- `Plan::ask()` (slow), `.promotion(now)`, `PROMOTIONS`. `now()`, `moment(at, now)`, `local(at)`, `when(at, format)`, `tokens(count)`.
 
 ### src/board.rs — `Board { changes, doing, check, todo, done, docs }`: `::load(root)`. `split(title)` — its date or number, and the rest. `document(root, name)`, `file`
 
@@ -81,22 +82,27 @@
 - `Wanted { size, dpi, look, cards }`, `Card { title, form, hue, graph }`, `Page { wanted, picture, words }`, `Words`.
 
 ### src/style.rs — the colours of everything
-- `load(folder) -> (Vec<Look>, wrong)`, `wear(&Look, agents)`, `now() -> Now { ground, ink, quiet, accent, attention, agents, lines }`.
-- `ink()`, `quiet()`, `accent()`, `attention()`, `color(rgb)`, `hex(rgb)`, `mix(a, b, share)`. `Look`, `Fill`, `Hue`, `Rgb`, `FILES`.
+- `load(folder) -> (Vec<Look>, wrong)`, `wear(&Look, agents, acts)`, `now() -> Now { ground, ink, quiet, accent, attention, agents, acts, lines }`.
+- `ink()`, `quiet()`, `accent()`, `attention()`, `color(rgb)`, `hex(rgb)`, `mix(a, b, share)`. `Look`, `Fill`, `Hue`, `Rgb`, `Dot { Agent, Own }` (a step's colour in the settings), `FILES`.
 
 ### styles/*.toml — one file per style. `aide.toml` explains the format; the other 27 are the widget app's themes
+
+### src/team.rs — agent styles, names and colours together: `load(folder) -> (Vec<Team>, wrong)`, `save(folder, name, names, colors) -> Result<key>`, `twice(names)`
+- `Team { key, name, names, colors, own }`, `::usual()`.
+
+### agents/*.toml — one file per agent style. `default.toml` explains the format. The user's are in `~/.config/aide/agents/`
 
 ### src/keys.rs — which keys do what: `now() -> Keys`, `set(keys)`
 - `Keys::new(&own)`, `.of(Act)`, `.act(key, mods)`. `Act { Agent(i), Prompt, Timeline, Graphs, Roadmap, StopAll, Keys, More, Fewer }`, `Combo` (`::new`, `.words()`), `SCHEMAS`.
 
-### src/settings_page.rs — the page behind the Settings button: `App::settings_page()`, `Draft`, `own_style(look, name)`, `fonts()`, `about(table, i)`
+### src/settings_page.rs — the page behind the Settings button: `App::settings_page()`, `Draft`, `own_style(look, name)`, `fonts()`, `about(table, i)`, `color_of(i)`
 
 ### src/press.rs — `Press::new(inside, look)` — a button that fades between looks: `.width`, `.height`, `.padding`, `.on_press`, `.on_press_maybe`
 - `look: Fn(Status) -> Face`. `Status { Rest, Hovered, Pressed, Disabled }`, `Face { back, ink, line, thick, round }`.
 
 ### src/ui.rs — the controls everything is built from
 - `Kind { Bare, Plain, On, Main }`, `button_in(inside, color, kind)`, `push(label, kind, press)`, `stepper(value, less, more)`, `switch(on, press)`,
-  `field(value, hint, width, change)`, `swatch(color, on, press)`, `caps(combo)`, `words(label)`, `bold()`, `filled(color, radius)`,
+  `field(value, hint, width, change)`, `swatch(color, on, usual, press)`, `undo(press)`, `caps(combo)`, `words(label)`, `bold()`, `filled(color, radius)`,
   `scroll(inside)` (slim scrollbar), `ROUND` (the corners of panels).
 
 ### src/docs.rs — our copy of the docs-system plugin: `plugin(data) -> folder`, `PLUGIN`, `INIT`. The files are in `docs-system/`
@@ -114,7 +120,10 @@
 
 ### src/frame.rs — the window's own buttons: `buttons(maximized, message)`, `Act { Move, Menu, Minimize, Maximize, Close }`
 
-### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `Step { time, words, task }`
+### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `Step { time, words, act }`
+- `Act { Task, Tool, Passed, Failed, Docs, Edit }`, `Act::COLORED`. Ignored test `real_record` counts them in a real record (`AIDE_RECORD`).
+
+### src/merge.rs — merges documents line by line, as Git's merge driver: `files(base, ours, theirs) -> bool`, `FLAG`
 
 ### commands.toml — the commands for agents: `name` and `send` (the exact text)
 
@@ -138,9 +147,9 @@
 - `.remember(open)`, `.remembered()` — which agents were open.
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
 - Slow, run git: `.work(i)`, `.changes(i) -> Result<command>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`.
-- `AGENTS`, `branch(i)`. `hash` names folders on disk and must never change.
+- `AGENTS`, `branch(i)`, `accepted(message)` (whose work a merge brought in). `hash` names folders on disk and must never change.
 
-### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, names, colors, keys, commands, model, suggestions, background, ... }`, `MODEL`, `NO_MODEL`
+### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, layout, team, names, colors, actions, keys, master, suggestions, background, ... }`
 - `change(file, &[Change])` — writes settings and keeps the user's comments. `Change::new(path, value)`, `::none(path)`.
 - `Settings::load(path)`, `.at(Area) -> Option<&Backdrop>`, `.clear()`, `.make_solid()`. `Area::{App, Workspace, Bar, Prompt, Timeline, Usage, Panel, Graphs, Agent(i)}`.
 - `Backdrop::colored()` (with the style's colour), `::paint((w, h), round) -> Result<Handle, String>` — finished picture at real size (slow). `EXAMPLE`.
@@ -150,7 +159,7 @@
 
 ### src/timeline/ — started as a copy of `timeline-test/`
 - `mod.rs`: `Timeline { history, version, states, notes, dpi, full }` widget.
-- `history.rs`: `load(repo, agents)`, `arrange(raw, head, tips)`, `History::with_steps(steps)`; `Branch.agent`, `Level::Now` ends the project's and agents' lines.
+- `history.rs`: `load(repo, agents)`, `arrange(raw, head, tips)`, `History::with_steps(steps, loose)`; `Branch { agent, resting, leaves, ... }`, `Commit.act`, `Level::Now` ends the project's and agents' lines.
 - `camera.rs`: as in the test, plus `.extend(end, lanes) -> bool` (glides along with Now), `.go_to_now()`, `row` (room per lane), `fixed` and `.top()` (lanes that all fit do not scroll). `scene.rs`, `paint.rs`: as in the test.
 
 ## terminal/ — the terminal, as a library for `aide` and `terminal-test`

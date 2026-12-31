@@ -23,11 +23,18 @@ starting, claim what you take, and don't duplicate.
 | Master prompt run by Claude | 🚧 to check | kc / main | Sonnet hands out what is not an exact command. Use on real work |
 | Full-screen timeline on Alt+Down, with more room per agent | 🚧 to check | kc / main | Alt+Down twice |
 | Timeline | 🚧 to check | kc / main | Missing: running tests, queued work, opening a past point |
+| Agents' lines rejoin on a merge, and break off when work begins again | 🚧 to check | kc / main |  |
+| Timeline dots in a color per action | 🚧 to check | kc / main | Tests red or green, docs yellow. Changeable in Settings |
+| Docs that four agents can change at the same time | 🚧 to check | kc / main | Accept merges `DOCS/*.md` line by line. Missing: an agent sees what the others claimed in the roadmap only after Accept |
+| Context switches between tokens and % every 7 seconds | 🚧 to check | kc / main |  |
+| Agent styles: a list to pick from, save and load, a few of our own | 🚧 to check | kc / main | Names and colors together |
+| Settings: the style's color as the first dot, and undo | 🚧 to check | kc / main |  |
 | Graphs page and `graphs.toml` | 🚧 to check | kc / main |  |
 | Roadmap panel | 🚧 to check | kc / main |  |
 | Usage line | 🚧 to check | kc / main |  |
 | Settings page | 🚧 to check | kc / main |  |
 | Styles | 🚧 to check | kc / main |  |
+| Choose the layout for two and three agents | 🚧 to check | kc / main | Portrait or landscape, in Settings |
 | Backgrounds and transparency | 🚧 to check | kc / main | `blur` untested |
 | Window frame, top bar, keys overlay | 🚧 to check | kc / main |  |
 | Clean Claude Code terminals | 🚧 to check | kc / main | Other people's add-ons need testers |

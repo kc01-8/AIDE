@@ -8,7 +8,8 @@ use image::{ImageDecoder, ImageReader, imageops::FilterType};
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use crate::keys::Keys;
-use crate::style::{Rgb, Rgb8};
+use crate::places::Layout;
+use crate::style::{Dot, Rgb, Rgb8};
 use std::collections::BTreeMap;
 use toml_edit::{DocumentMut, Item, Table, TableLike, Value};
 
@@ -24,8 +25,12 @@ pub struct Settings {
     pub blur: bool,
     /// Leaves the title bar and edges to the desktop. Read when the window opens.
     pub system_frame: bool,
+    pub layout: Layout,
+    /// The agent style. Names and colours below go before those in it.
+    pub team: String,
     pub names: Names,
     pub colors: Colors,
+    pub actions: Actions,
     /// `schema`, and actions with a key of their own.
     pub keys: BTreeMap<String, String>,
     /// The Claude model that reads the master prompt, or "off".
@@ -45,8 +50,11 @@ impl Default for Settings {
             text: None,
             blur: false,
             system_frame: false,
+            layout: Default::default(),
+            team: "default".into(),
             names: Default::default(),
             colors: Default::default(),
+            actions: Default::default(),
             keys: Default::default(),
             master: "sonnet".into(),
             suggestions: true,
@@ -73,6 +81,22 @@ impl Colors {
     }
 }
 
+/// The colours of the dots on the timeline.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Actions {
+    passed: Option<Dot>,
+    failed: Option<Dot>,
+    docs: Option<Dot>,
+    edits: Option<Dot>,
+}
+
+impl Actions {
+    pub fn all(&self) -> [Option<Dot>; 4] {
+        [self.passed, self.failed, self.docs, self.edits]
+    }
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Names {
@@ -94,8 +118,8 @@ impl Names {
             if let Some(why) = crate::agent::bad_name(name) {
                 return Err(format!("settings: an agent's name {why}, not \"{name}\""));
             }
-            let other = |k: usize| names[k].unwrap_or(crate::project::AGENTS[k]).to_lowercase();
-            if (0..4).any(|k| k != i && other(k) == name.to_lowercase()) {
+            // Whether it is also the name of one without a name here depends on the agent style.
+            if names[..i].iter().flatten().any(|n| n.to_lowercase() == name.to_lowercase()) {
                 return Err(format!("settings: two agents are called \"{name}\""));
             }
         }

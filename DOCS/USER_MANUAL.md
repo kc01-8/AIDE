@@ -156,12 +156,16 @@ The Settings button is at the top right. Everything shows at once and is written
 | Part | What it does |
 |---|---|
 | Style | 28 looks for the whole app, its terminals and its graphs. **Make your own** copies the current one to a file and opens it |
-| Agents | Names and colors. **Style's color** goes back to the one from the style |
+| Agents | Pick an agent style, or change names and colors yourself. The first color, with an outline, is the usual one. The arrow goes back to what was saved. To save your own, give it a name and press Save; the same name again replaces it |
+| Layout | Where two and three open agents go |
+| Timeline dots | The colors for tests, docs and edits |
 | Master prompt | Which Claude model reads it, or none, and suggestions |
 | Keys | Four sets of keys, and a key of your choice for anything. Click one, then press the new one. Escape keeps the old one |
 | Terminals | Text size and font |
 | Window | System title bar and borders, opacity, and blur. The last two need Wayland |
-| Files | Opens the settings, the graphs and the folder with your styles |
+| Files | Opens the settings, the graphs, and the folders with your styles and agents |
+
+**An agent style** is one small file too, in `~/.config/aide/agents/`: four names and four colors.
 
 **A style is one small file** in `~/.config/aide/styles/`: eight colors, how graphs are filled, and whether they have outlines. It changes on
 screen each time you save it, and if there is a mistake in it, AIDE says in which line. To share a style, share the file. One with
@@ -170,7 +174,8 @@ the name of a built-in style, such as `nord.toml`, replaces that.
 ### The timeline
 
 The top line is your project, and each agent has a line of its own that runs up to Now. Larger dots are merges, tags and
-the tasks you gave. The small dots after an agent's last commit are the tools it used since, as it uses them. Drag
+the tasks you gave. The small dots are the tools an agent used, as it uses them: green for tests that passed, red for tests that
+failed, yellow for docs. When you accept an agent's work its line joins yours, and it leaves again when it begins something new. Drag
 or use the arrows to move, the wheel or + and - to zoom, and End to come back to Now. Full screen (Alt+Down again), the
 lines spread out and each one shows its names. Looking never changes any files.
 

@@ -63,10 +63,18 @@ Rules for everything built here:
 - **Enter follows a message only once its text shows on the agent's screen** (`App::deliver`), and never while the agent asks
   something. Otherwise Enter could approve a permission question.
 - **Accept is all or nothing:** `Project::accept` tries the merge with `git merge-tree` before touching a file.
+- **`DOCS/*.md` merges line by line,** through `merge.rs` as Git's merge driver, because agents who work at once all add to the top of
+  the same changelog. Only two different changes of one line are a conflict. It is passed with `-c` for these merges alone, so the
+  project's own Git settings stay as they are, and an agent that merges by itself does not have it.
+- **Two and three agents are placed in order, four by corner** (`Layout::slots`).
 - **Only `places::arrange` decides where things go.** Backgrounds are painted for exactly those places.
 - **The user's own Claude Code settings are never changed.** Everything AIDE needs goes in a `--settings` file per session.
 - **The graphs are counted only while they show,** on another thread, and again when a branch moves or a document is saved.
   Painting them is slow too: `charts::paint` makes one picture on another thread, and `Sheet` shows the last one until then.
+- **Red and green dots have to be true.** `steps::outcome` says nothing unless it knows: a test behind a pipe needs a result in its
+  output, and one in the background stays plain. A command counts as a test by `steps::runs_tests`.
+- **An agent that has nothing new has no line** (`Branch.resting`). Its line leaves yours at its first step, not at the commit its copy
+  is from. Accepted work is known by its merge's message, `Accept AGENT:`, so that wording must stay.
 - **An agent's steps are drawn, never stored:** `History::with_steps` adds them to a copy of the Git history. They come from the
   session's record, whose place Claude Code gives its status line. Its format is not promised, so `steps.rs` skips what it does
   not know, and the timeline then shows commits only.
@@ -79,6 +87,7 @@ Rules for everything built here:
 - **What it knows is one short file,** made from `master.md`. Add to that rather than to the code, and keep it short: it is sent
   with every new conversation. After a change run `real_master` (the numbers are below, under The master prompt).
 - **Only `master.rs` knows which program that is.** Another one needs its own `Talk`: text in, JSON lines out.
+- **An agent's name and colour:** the user's own (`[names]`, `[colors]`), else the agent style's (`team`), else, for a colour, the style's.
 - **Names and colours are looked up when a line is read,** so the prompt always knows what the settings say now.
 - **Names are labels.** `agent::name(i)` is for people; branches, folders and sessions use `project::AGENTS`.
 - **Late news about an ended agent must not reach the next one in its corner:** compare `run` first (`App::terminal`).

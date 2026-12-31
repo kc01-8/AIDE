@@ -341,14 +341,15 @@ mod tests {
 
     #[test]
     fn agents_can_be_renamed() {
-        // Under names that no other test uses, because they are the same for the whole program.
-        agent::rename([None, None, None, Some("Zeta")]);
+        // The names are the same for the whole program.
+        let _turn = agent::NAMING.lock();
+        agent::rename(["Alpha", "Bravo", "Charlie", "Zeta"]);
         for who in ["Zeta", "zeta", "delta"] {
             assert_eq!(does(&format!("{who}: hi")), "[3] hi", "{who}");
         }
         assert_eq!(read("stop zeta", &to()), Some(Order::Stop(vec![3])));
         assert_eq!(does("compact zeta"), "[3] <compact>");
-        agent::rename([None; 4]);
+        agent::rename(crate::project::AGENTS);
         assert!(agent::bad_name("two words").is_some() && agent::bad_name("All").is_some());
         assert!(agent::bad_name("7").is_some() && agent::bad_name("Zoë-2").is_none());
     }

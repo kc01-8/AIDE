@@ -36,6 +36,8 @@ pub struct Session {
     pub model: String,
     /// Not known before the first answer.
     pub context: Option<f64>,
+    /// The same in tokens.
+    pub tokens: Option<u64>,
     /// The file with the session's record.
     pub record: String,
 }
@@ -60,9 +62,23 @@ impl Session {
         Self {
             model: v["model"]["display_name"].as_str().unwrap_or_default().to_owned(),
             context: v["context_window"]["used_percentage"].as_f64(),
+            tokens: v["context_window"]["total_input_tokens"].as_u64().filter(|t| *t > 0),
             record: v["transcript_path"].as_str().unwrap_or_default().to_owned(),
         }
     }
+}
+
+/// 39,625tk
+pub fn tokens(count: u64) -> String {
+    let digits = count.to_string();
+    let mut out = String::new();
+    for (i, d) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(',');
+        }
+        out.push(d);
+    }
+    out + "tk"
 }
 
 /// A time when plans get more than usual. Announced by Anthropic; nothing in Claude Code says so.
@@ -158,13 +174,13 @@ mod tests {
 
     #[test]
     fn reads_what_claude_code_says() {
-        let text = r#"{"transcript_path":"/a.jsonl","model":{"display_name":"Opus 5.6"},"context_window":{"used_percentage":42},
+        let text = r#"{"transcript_path":"/a.jsonl","model":{"display_name":"Opus 5.6"},"context_window":{"used_percentage":42,"total_input_tokens":39625},
             "rate_limits":{"five_hour":{"used_percentage":6.5,"resets_at":1000},"seven_day":{"used_percentage":13}}}"#;
         let a = Account::parse(text);
         assert_eq!(a.five_hours, Some(Meter { percent: 6.5, resets: 1000 }));
         assert_eq!((a.week.unwrap().at(5000), a.spend), (13.0, None));
         assert_eq!((a.five_hours.unwrap().at(999), a.five_hours.unwrap().at(1000)), (6.5, 0.0));
-        assert_eq!(Session::parse(text), Session { model: "Opus 5.6".into(), context: Some(42.0), record: "/a.jsonl".into() });
+        assert_eq!(Session::parse(text), Session { model: "Opus 5.6".into(), context: Some(42.0), tokens: Some(39_625), record: "/a.jsonl".into() });
         assert_eq!(Session::parse(r#"{"context_window":{"used_percentage":null}}"#), Session::default());
         assert_eq!(Account::parse("half a fi"), Account::default());
     }
@@ -177,5 +193,10 @@ mod tests {
         assert!(plan("pro", "2024-05-01T10:00:00Z").promotion(PROMOTIONS[0].end).is_none());
         assert!(plan("pro", "2026-12-25T10:00:00Z").promotion(during).is_none());
         assert!(plan("free", "").promotion(during).is_none());
+    }
+
+    #[test]
+    fn tokens_are_easy_to_read() {
+        assert_eq!([7, 999, 39_625, 1_000_000].map(tokens), ["7tk", "999tk", "39,625tk", "1,000,000tk"]);
     }
 }

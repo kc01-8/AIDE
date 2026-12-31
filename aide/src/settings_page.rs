@@ -4,21 +4,25 @@
 use crate::keys::{self, Act, SCHEMAS};
 use crate::look::{Change, TEXT};
 use crate::press::{Face, Press, Status};
-use crate::project::AGENTS;
-use crate::style::{self, Fill, Look, Rgb8};
+use crate::style::{self, Dot, Fill, Look, Rgb8};
 use crate::master;
+use crate::team::Team;
 use crate::ui::{self, Kind, field, push, swatch, switch, words};
+use crate::places::{self, Layout, Shape, Slot};
 use crate::{App, MIDDLE, Message, agent, wayland};
-use iced::widget::{column, container, row, space, text};
-use iced::{Element, Length, Theme};
+use iced::widget::{canvas, column, container, row, space, text};
+use iced::{Color, Element, Length, Rectangle, Renderer, Size, Theme, mouse};
 
 /// What is on the page but not in the file yet.
 #[derive(Debug, Default)]
 pub struct Draft {
     pub names: [String; 4],
+    /// What to save the agents as.
+    pub team: String,
     /// Why the name of one of them cannot be used.
     pub bad_name: Option<(usize, String)>,
-    pub hex: [String; 4],
+    /// Of the agents, then of the timeline's dots.
+    pub hex: [String; 8],
     /// Waiting for the new key of this.
     pub capture: Option<Act>,
     pub bad_key: Option<(Act, String)>,
@@ -27,8 +31,15 @@ pub struct Draft {
 
 const COLOR_KEYS: [&str; 4] = ["alpha", "bravo", "charlie", "delta"];
 
+const ACTION_KEYS: [&str; 4] = ["passed", "failed", "docs", "edits"];
+
 pub fn about(table: &'static str, i: usize) -> [&'static str; 2] {
     [table, COLOR_KEYS[i]]
+}
+
+/// The setting behind a field of `Draft::hex`.
+pub fn color_of(i: usize) -> [&'static str; 2] {
+    if i < 4 { about("colors", i) } else { ["actions", ACTION_KEYS[i - 4]] }
 }
 
 pub fn fonts() -> Vec<String> {
@@ -45,6 +56,8 @@ pub fn fonts() -> Vec<String> {
 const LABEL: f32 = 190.0;
 const LONG: f32 = 290.0;
 const SAMPLE: (f32, f32) = (136.0, 54.0);
+/// An agent style, as wide as the longest names.
+const CARD: f32 = 224.0;
 
 fn note<'a>(label: impl Into<String>) -> iced::widget::Text<'a> {
     text(label.into()).size(12).color(style::quiet())
@@ -95,11 +108,32 @@ fn sample<'a>(look: &Look, on: bool) -> Element<'a, Message> {
         .into()
 }
 
+/// A small picture of how agents share the space.
+struct Icon(&'static [Slot], Color);
+
+const ICON: Size = Size::new(26.0, 18.0);
+
+impl<M> canvas::Program<M> for Icon {
+    type State = ();
+
+    fn draw(&self, _: &(), r: &Renderer, _: &Theme, area: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(r, area.size());
+        for &at in self.0 {
+            let part = places::slot(ICON, 2.0, at);
+            let shape = canvas::Path::rounded_rectangle(part.position(), part.size(), 2.0.into());
+            frame.fill(&shape, self.1);
+        }
+        vec![frame.into_geometry()]
+    }
+}
+
 impl App {
     pub(super) fn settings_page(&self) -> Element<'_, Message> {
         let page = column![
             section("Style", self.styles()),
             section("Agents", self.agents()),
+            section("Layout", self.layout()),
+            section("Timeline dots", self.dots()),
             section("Master prompt", self.master_prompt()),
             section("Keys", self.key_list()),
             section("Terminals", self.terminals()),
@@ -119,28 +153,105 @@ impl App {
     }
 
     fn agents(&self) -> Element<'_, Message> {
-        let own = self.settings.colors.all();
+        let (own, names) = (self.settings.colors.all(), self.settings.names.all());
         let [_, _, yellow, blue, magenta, cyan] = self.look.hues;
         let mix = style::mix;
         // No red or green: those mean failing and passing.
         let choices = [cyan, blue, magenta, yellow, mix(blue, magenta, 0.5), mix(cyan, blue, 0.5), self.look.text];
         let rows = (0..4).map(|i| {
-            let name = field(&self.draft.names[i], AGENTS[i], 150.0, move |name| Message::Name(i, name));
-            let usual = Message::Change(vec![Change::none(&about("colors", i))]);
-            let mut colors = row![].spacing(2);
+            let name = field(&self.draft.names[i], &self.team.names[i], 150.0, move |name| Message::Name(i, name));
+            let usual = self.team.colors[i].unwrap_or(self.look.agents[i]);
+            let set = |change| Message::Change(vec![change]);
+            let mut colors = row![swatch(usual, own[i].is_none(), true, set(Change::none(&about("colors", i))))].spacing(2);
             for c in choices {
-                let change = Change::new(&about("colors", i), style::hex(c));
-                colors = colors.push(swatch(c, own[i] == Some(c), Message::Change(vec![change])));
+                colors = colors.push(swatch(c, own[i] == Some(c), false, set(Change::new(&about("colors", i), style::hex(c)))));
             }
             let hex = field(&self.draft.hex[i], &style::hex(style::now().agents[i]), 86.0, move |hex| Message::Hex(i, hex));
             let shown = words(agent::name(i)).font(ui::bold()).color(agent::color(i));
-            let mut line = row![name, choice("Style's color", own[i].is_none(), usual), colors, hex, shown].spacing(9).align_y(MIDDLE);
+            let mut line = row![name, colors, hex].spacing(9).align_y(MIDDLE);
+            if own[i].is_some() || names[i].is_some() {
+                line = line.push(ui::undo(Message::UndoAgent(i)));
+            }
+            line = line.push(shown);
             if let Some((_, why)) = self.draft.bad_name.as_ref().filter(|bad| bad.0 == i) {
                 line = line.push(wrong(why.as_str()));
             }
-            line.into()
+            line.height(28).into()
         });
-        column(rows).spacing(9).into()
+        let teams = self.teams.iter().map(|t| self.team_card(t)).collect();
+        let name = field(&self.draft.team, "My agents", 150.0, Message::TeamName);
+        let ready = !self.draft.team.trim().is_empty() && self.draft.bad_name.is_none();
+        let save = ui::button_in(words("Save"), style::accent(), Kind::On).on_press_maybe(ready.then_some(Message::SaveTeam));
+        let save = row![name.on_submit_maybe(ready.then_some(Message::SaveTeam)), save].spacing(9).align_y(MIDDLE);
+        column![wrapped(teams), column(rows).spacing(9), save].spacing(14).into()
+    }
+
+    /// Everyone's name in their color.
+    fn team_card<'a>(&self, team: &'a Team) -> Element<'a, Message> {
+        let on = team.key == self.team.key;
+        let names = (0..4).map(|i| {
+            let color = team.colors[i].unwrap_or(self.look.agents[i]);
+            text(team.names[i].as_str()).size(11).wrapping(text::Wrapping::None).color(style::color(color)).into()
+        });
+        let inside = column![container(words(team.name.as_str())).clip(true), container(row(names).spacing(7)).clip(true)].spacing(3);
+        let face = move |status| {
+            let ink = style::ink();
+            let (line, thick) = match (on, status) {
+                (true, _) => (ink, 2.0),
+                (_, Status::Hovered | Status::Pressed) => (ink.scale_alpha(0.6), 1.0),
+                _ => (ink.scale_alpha(0.16), 1.0),
+            };
+            Face { back: ink.scale_alpha(0.03), ink, line, thick, round: ui::ROUND }
+        };
+        // What was changed by hand gives way to it.
+        let load = vec![Change::none(&["names"]), Change::none(&["colors"]), Change::new(&["team"], team.key.as_str())];
+        Press::new(inside, face).width(CARD).height(SAMPLE.1).padding([8, 12]).on_press(Message::Change(load)).into()
+    }
+
+    fn layout(&self) -> Element<'_, Message> {
+        let now = self.settings.layout;
+        let pick = |label: &'static str, agents: usize, key: &'static str, shape: Shape| {
+            let on = shape == if agents == 2 { now.two } else { now.three };
+            let slots = Layout { two: shape, three: shape }.slots(agents);
+            let color = if on { style::accent() } else { style::ink() };
+            let icon = canvas(Icon(slots, color.scale_alpha(if on { 0.9 } else { 0.45 }))).width(ICON.width).height(ICON.height);
+            let value = if shape == Shape::Portrait { "portrait" } else { "landscape" };
+            ui::button_in(row![icon, words(label)].spacing(9).align_y(MIDDLE), color, if on { Kind::On } else { Kind::Plain })
+                .on_press(Message::Change(vec![Change::new(&["layout", key], value)]))
+        };
+        let two = row![pick("Portrait", 2, "two", Shape::Portrait), pick("Landscape", 2, "two", Shape::Landscape)];
+        let three = row![
+            pick("Portrait first", 3, "three", Shape::Portrait),
+            pick("Landscape on bottom", 3, "three", Shape::Landscape),
+        ];
+        column![line("Two agents", LABEL, two.spacing(6)), line("Three agents", LABEL, three.spacing(6))].spacing(8).into()
+    }
+
+    fn dots(&self) -> Element<'_, Message> {
+        let own = self.settings.actions.all();
+        let [red, green, yellow, blue, magenta, cyan] = self.look.hues;
+        let names = ["Tests passed", "Tests failed", "Docs", "Edits"];
+        let usual = [Some(green), Some(red), Some(yellow), None];
+        let rows = (0..4).map(|i| {
+            let path = color_of(4 + i);
+            let set = |value: String| Message::Change(vec![Change::new(&path, value)]);
+            let none = Message::Change(vec![Change::none(&path)]);
+            // Red and green stay with the tests.
+            let choices = if i < 2 { vec![green, red, cyan, blue, magenta, yellow] } else { vec![yellow, cyan, blue, magenta, self.look.text] };
+            let mut colors = row![].spacing(2);
+            if let Some(usual) = usual[i] {
+                colors = colors.push(swatch(usual, own[i].is_none(), true, none.clone()));
+            }
+            for c in choices.into_iter().filter(|c| Some(*c) != usual[i]) {
+                colors = colors.push(swatch(c, own[i] == Some(Dot::Own(c)), false, set(style::hex(c))));
+            }
+            let hint = style::now().acts[i].map_or("#rrggbb".into(), style::hex);
+            let hex = field(&self.draft.hex[4 + i], &hint, 86.0, move |hex| Message::Hex(4 + i, hex));
+            let agents = own[i] == Some(Dot::Agent) || own[i].is_none() && usual[i].is_none();
+            let agents = choice("Agent's color", agents, if usual[i].is_none() { none } else { set("agent".into()) });
+            line(names[i], LABEL, container(colors).width(170)).push(hex).push(agents).into()
+        });
+        column(rows).spacing(8).into()
     }
 
     fn master_prompt(&self) -> Element<'_, Message> {
@@ -175,7 +286,7 @@ impl App {
             // The caps line up with the other controls, not the edge around them.
             let mut line = line(act.words(), LABEL - 6.0, key);
             if self.settings.keys.contains_key(act.key()) {
-                line = line.push(push("Reset", Kind::Plain, Message::Change(vec![Change::none(&["keys", act.key()])])));
+                line = line.push(ui::undo(Message::Change(vec![Change::none(&["keys", act.key()])])));
             }
             if let Some((_, why)) = self.draft.bad_key.as_ref().filter(|bad| bad.0 == act) {
                 line = line.push(wrong(why.as_str()));
@@ -230,6 +341,7 @@ impl App {
             open("Settings and backgrounds", "settings.toml"),
             open("Graphs", "graphs.toml"),
             open("Your styles", "styles"),
+            open("Your agents", "agents"),
         ])
     }
 }

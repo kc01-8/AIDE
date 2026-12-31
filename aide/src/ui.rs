@@ -3,8 +3,8 @@
 use crate::press::{Face, Press, Status};
 use crate::style::{self, Rgb8};
 use crate::{MIDDLE, Message};
-use iced::widget::{container, row, scrollable, space, text, text_input, toggler};
-use iced::{Background, Border, Color, Element, Font, Length, Theme, font};
+use iced::widget::{canvas, container, row, scrollable, space, text, text_input, toggler};
+use iced::{Background, Border, Color, Element, Font, Length, Point, Rectangle, Renderer, Theme, font, mouse};
 
 /// How much a button asks to be pressed.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -148,12 +148,14 @@ pub fn caps<'a>(combo: &str) -> Element<'a, Message> {
     row(parts.into_iter().map(cap)).spacing(4).into()
 }
 
-/// A colour to pick, with a ring around the one in use.
-pub fn swatch<'a>(color: Rgb8, on: bool, press: Message) -> Element<'a, Message> {
+/// A colour to pick, with a ring around the one in use. `usual` is what it is without a choice, and
+/// has an outline.
+pub fn swatch<'a>(color: Rgb8, on: bool, usual: bool, press: Message) -> Element<'a, Message> {
     let color = style::color(color);
     let look = move |status| {
         let back = if matches!(status, Status::Hovered | Status::Pressed) { color } else { color.scale_alpha(0.88) };
-        Face { back, ink: color, line: Color::TRANSPARENT, thick: 0.0, round: 8.0 }
+        let (line, thick) = if usual { (style::ink(), 2.0) } else { (Color::TRANSPARENT, 0.0) };
+        Face { back, ink: color, line, thick, round: 8.0 }
     };
     let dot = Press::new(space(), look).width(16).height(16).padding(0).on_press(press);
     let ring = move |_: &Theme| container::Style {
@@ -161,6 +163,37 @@ pub fn swatch<'a>(color: Rgb8, on: bool, press: Message) -> Element<'a, Message>
         ..Default::default()
     };
     container(dot).padding(4).style(ring).into()
+}
+
+struct Undo;
+
+impl<M> canvas::Program<M> for Undo {
+    type State = ();
+
+    fn draw(&self, _: &(), r: &Renderer, _: &Theme, area: Rectangle, _: mouse::Cursor) -> Vec<canvas::Geometry> {
+        let mut frame = canvas::Frame::new(r, area.size());
+        let stroke = canvas::Stroke::default().with_color(style::ink()).with_width(1.5);
+        // Back to the left, and around.
+        let turn = canvas::Path::new(|p| {
+            p.move_to(Point::new(2.0, 5.0));
+            p.line_to(Point::new(8.5, 5.0));
+            p.bezier_curve_to(Point::new(13.2, 5.0), Point::new(13.2, 12.0), Point::new(8.5, 12.0));
+            p.line_to(Point::new(4.5, 12.0));
+        });
+        let head = canvas::Path::new(|p| {
+            p.move_to(Point::new(5.0, 1.8));
+            p.line_to(Point::new(1.8, 5.0));
+            p.line_to(Point::new(5.0, 8.2));
+        });
+        frame.stroke(&turn, stroke);
+        frame.stroke(&head, stroke);
+        vec![frame.into_geometry()]
+    }
+}
+
+/// Goes back to what was saved, or to the usual.
+pub fn undo<'a>(press: Message) -> Element<'a, Message> {
+    button_in(canvas(Undo).width(14).height(14), style::ink(), Kind::Plain).padding([6, 8]).on_press(press).into()
 }
 
 pub fn field<'a>(value: &str, hint: &str, width: f32, change: impl Fn(String) -> Message + 'a) -> iced::widget::TextInput<'a, Message> {

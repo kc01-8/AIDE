@@ -1,0 +1,3 @@
+# What each one mostly does.
+name = "Roles"
+names = ["Builder", "Tester", "Reviewer", "Writer"]

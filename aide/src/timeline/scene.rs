@@ -2,6 +2,7 @@
 
 use super::history::{History, Level};
 use crate::agent::State;
+use crate::steps::Act;
 use crate::style;
 
 pub type Rgb = [u8; 3];
@@ -63,7 +64,7 @@ pub fn shapes(h: &History, states: [State; 4], a: Area) -> Vec<Shape> {
     for (i, b) in h.branches.iter().enumerate() {
         let first = unit(b.commits[0]);
         let last = unit(*b.commits.last().unwrap());
-        let start = b.fork.map_or(first, unit);
+        let start = b.fork.map_or(first, |_| b.leaves * a.scale);
         let end = b.merge.map_or(last, unit);
         if end < left || start > right {
             continue;
@@ -129,13 +130,13 @@ pub fn shapes(h: &History, states: [State; 4], a: Area) -> Vec<Shape> {
         };
         let from = if b.fork.is_some() { start + bend } else { start };
         let to = if b.merge.is_some() { end - bend } else { end };
-        if let Some(lane) = ends[0] {
+        if let Some(lane) = ends[0].filter(|_| !b.resting) {
             connect(start, from, lane);
         }
         if let Some(lane) = ends[1] {
             connect(end, to, lane);
         }
-        if seen(b.lane) && to >= left && from <= right {
+        if !b.resting && seen(b.lane) && to >= left && from <= right {
             let (x0, x1) = (px(from), px(to));
             lines.push(Shape::Level { x0, x1, y: py(y), width, color, alpha: alpha_line });
         }
@@ -155,7 +156,11 @@ pub fn shapes(h: &History, states: [State; 4], a: Area) -> Vec<Shape> {
                     Level::Step => 2.0,
                     Level::Now => 6.0,
                 } * d as f32;
-                let solid = level == Level::Now && b.agent.is_some_and(|i| states[i].busy());
+                let act = h.commits[c].act.and_then(|act| Act::COLORED.iter().position(|a| *a == act));
+                let own = act.and_then(|i| colors.acts[i]);
+                let (color, r) = own.map_or((color, r), |own| (own, r * 1.4));
+                let busy = level == Level::Now && b.agent.is_some_and(|i| states[i].busy());
+                let solid = busy || own.is_some();
                 dots.push(Shape::Dot { x: (unit(c) - a.x) as f32, y: py(y), r, color, alpha, solid });
             }
         }

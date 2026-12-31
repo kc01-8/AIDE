@@ -3,87 +3,232 @@
 //! promised to stay, so anything unexpected in it is skipped.
 
 use serde_json::Value;
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Step {
     pub time: i64,
-    /// The words of a task, or the name of a tool.
+    /// The words of a task, the name of a tool, or what came of it.
     pub words: String,
-    pub task: bool,
+    pub act: Act,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Act {
+    Task,
+    /// Anything without a colour of its own.
+    Tool,
+    Passed,
+    Failed,
+    Docs,
+    Edit,
+}
+
+impl Act {
+    /// Those with a colour, in the order of the settings.
+    pub const COLORED: [Self; 4] = [Self::Passed, Self::Failed, Self::Docs, Self::Edit];
 }
 
 /// More than this is not worth a dot each.
-const MOST: usize = 120;
+const MOST: usize = 400;
 /// How much of an old, long record is read at first.
 const TAIL: u64 = 4 << 20;
 
-/// Follows one session's record as it grows.
+/// Follows an agent's records as they grow. After /clear it goes on in another one.
 #[derive(Default)]
 pub struct Follower {
     file: String,
-    read: u64,
+    /// How far each of them was read.
+    read: HashMap<String, u64>,
     pub steps: Vec<Step>,
+    /// Tools without a result yet: their id, and whether they run tests.
+    waiting: Vec<(String, Option<Test>, i64)>,
+}
+
+/// A command that runs tests. `sure` if its exit code is that of the tests.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Test {
+    sure: bool,
 }
 
 impl Follower {
     /// Reads what is new in `file`. Returns whether that changed the steps. Cheap when nothing is new.
     pub fn follow(&mut self, file: &str) -> bool {
-        let mut changed = false;
         if self.file != file {
-            changed = !self.steps.is_empty();
-            *self = Self { file: file.to_owned(), ..Self::default() };
+            self.file = file.to_owned();
+            self.waiting.clear();
         }
+        let done = self.read.get(file).copied().unwrap_or(0);
         let length = std::fs::metadata(file).map_or(0, |m| m.len());
-        if length <= self.read {
-            return changed;
+        if length <= done {
+            return false;
         }
-        let from = if self.read == 0 { length.saturating_sub(TAIL) } else { self.read };
+        let from = if done == 0 { length.saturating_sub(TAIL) } else { done };
         let mut new = Vec::new();
         let read = File::open(file).and_then(|mut f| {
             f.seek(SeekFrom::Start(from))?;
             f.take(length - from).read_to_end(&mut new)
         });
         // The last line may still be being written.
-        let Some(end) = read.ok().and_then(|_| new.iter().rposition(|b| *b == b'\n')) else { return changed };
-        self.read = from + end as u64 + 1;
-        let before = self.steps.len();
+        let Some(end) = read.ok().and_then(|_| new.iter().rposition(|b| *b == b'\n')) else { return false };
+        self.read.insert(file.to_owned(), from + end as u64 + 1);
+        let mut changed = false;
         for line in new[..end].split(|b| *b == b'\n') {
-            parse(line, &mut self.steps);
+            changed |= self.parse(line);
         }
-        changed |= self.steps.len() != before;
         let extra = self.steps.len().saturating_sub(MOST);
         self.steps.drain(..extra);
         changed
     }
+
+    fn parse(&mut self, line: &[u8]) -> bool {
+        let Ok(v) = serde_json::from_slice::<Value>(line) else { return false };
+        let yes = |name: &str| v[name].as_bool() == Some(true);
+        if yes("isSidechain") || yes("isMeta") || yes("isCompactSummary") {
+            return false;
+        }
+        let Some(time) = v["timestamp"].as_str().and_then(seconds) else { return false };
+        let content = &v["message"]["content"];
+        let blocks = content.as_array().map(Vec::as_slice).unwrap_or_default();
+        let of = |kind: &'static str| blocks.iter().filter(move |b| b["type"] == kind);
+        let before = self.steps.len();
+        match v["type"].as_str() {
+            Some("user") if of("tool_result").next().is_some() => {
+                return of("tool_result").fold(false, |changed, b| self.result(b, &v["toolUseResult"]) | changed);
+            }
+            Some("user") => {
+                let words = content.as_str().or_else(|| of("text").next()?["text"].as_str()).unwrap_or_default();
+                let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+                // Claude Code's own notes and commands are in angle brackets.
+                if !words.is_empty() && !words.starts_with('<') && !words.starts_with("[Request interrupted") {
+                    self.steps.push(Step { time, words, act: Act::Task });
+                }
+            }
+            Some("assistant") => {
+                for b in of("tool_use") {
+                    let Some(name) = b["name"].as_str() else { continue };
+                    let test = b["input"]["command"].as_str().filter(|_| name == "Bash").and_then(test);
+                    if let Some(id) = b["id"].as_str() {
+                        self.waiting.push((id.to_owned(), test, time));
+                    }
+                    self.steps.push(Step { time, words: name.to_owned(), act: Act::Tool });
+                }
+            }
+            _ => {}
+        }
+        self.steps.len() != before
+    }
+
+    /// Gives a tool's step its colour, now that it is known what came of it.
+    fn result(&mut self, block: &Value, more: &Value) -> bool {
+        let Some(at) = self.waiting.iter().position(|w| block["tool_use_id"] == w.0.as_str()) else { return false };
+        // The steps of the waiting tools are the last plain ones, in the same order.
+        let behind = self.waiting.len() - at;
+        let (_, test, time) = self.waiting.remove(at);
+        let plain = self.steps.iter().enumerate().rev().filter(|(_, s)| s.act == Act::Tool && s.time >= time);
+        let Some(step) = plain.map(|(i, _)| i).nth(behind - 1).or_else(|| self.steps.iter().rposition(|s| s.time == time)) else {
+            return false;
+        };
+        let mut found = Vec::new();
+        if let Some(passed) = test.and_then(|t| outcome(t, block, more)) {
+            let (act, words) = if passed { (Act::Passed, "Tests passed") } else { (Act::Failed, "Tests failed") };
+            found.push((act, words.to_owned()));
+        }
+        let failed = block["is_error"].as_bool() == Some(true);
+        let one = more["filePath"].as_str().filter(|_| more["structuredPatch"].is_array() || more["oldString"].is_string());
+        let many = more["bashEditDiff"]["changedFiles"].as_array().into_iter().flatten().filter_map(Value::as_str);
+        let files: Vec<&str> = one.into_iter().chain(many).filter(|_| !failed).collect();
+        let name = |f: &&str| f.rsplit('/').next().unwrap_or(f).to_owned();
+        if let Some(doc) = files.iter().find(|f| is_doc(f)) {
+            found.push((Act::Docs, name(doc)));
+        } else if let Some(file) = files.first().filter(|_| found.is_empty()) {
+            found.push((Act::Edit, name(file)));
+        }
+        let changed = !found.is_empty();
+        for (k, (act, words)) in found.into_iter().enumerate() {
+            let new = Step { time, words, act };
+            if k == 0 { self.steps[step] = new } else { self.steps.insert(step + k, new) }
+        }
+        changed
+    }
 }
 
-fn parse(line: &[u8], steps: &mut Vec<Step>) {
-    let Ok(v) = serde_json::from_slice::<Value>(line) else { return };
-    let yes = |name: &str| v[name].as_bool() == Some(true);
-    if yes("isSidechain") || yes("isMeta") || yes("isCompactSummary") {
-        return;
-    }
-    let Some(time) = v["timestamp"].as_str().and_then(seconds) else { return };
-    let content = &v["message"]["content"];
-    let blocks = content.as_array().map(Vec::as_slice).unwrap_or_default();
-    let of = |kind: &'static str| blocks.iter().filter(move |b| b["type"] == kind);
-    match v["type"].as_str() {
-        Some("user") if of("tool_result").next().is_none() => {
-            let words = content.as_str().or_else(|| of("text").next()?["text"].as_str()).unwrap_or_default();
-            let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
-            // Claude Code's own notes and commands are in angle brackets.
-            if !words.is_empty() && !words.starts_with('<') && !words.starts_with("[Request interrupted") {
-                steps.push(Step { time, words, task: true });
-            }
+fn is_doc(file: &str) -> bool {
+    let file = file.to_lowercase();
+    file.contains("/docs/") || [".md", ".rst", ".adoc"].iter().any(|end| file.ends_with(end))
+}
+
+/// Whether a shell command runs tests.
+fn test(command: &str) -> Option<Test> {
+    // Not what it writes into a file or another program.
+    let mut lines = Vec::new();
+    let mut until: Option<String> = None;
+    for line in command.lines() {
+        if let Some(end) = &until {
+            if line.trim() == end { until = None }
+            continue;
         }
-        Some("assistant") => {
-            let tools = of("tool_use").filter_map(|b| b["name"].as_str());
-            steps.extend(tools.map(|name| Step { time, words: name.to_owned(), task: false }));
+        if let Some((_, rest)) = line.split_once("<<") {
+            let end = rest.trim_start_matches('-').trim_start().trim_start_matches(['\'', '"']);
+            let end: String = end.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            until = Some(end).filter(|e| !e.is_empty());
         }
-        _ => {}
+        lines.push(line);
     }
+    let all = lines.join("\n");
+    let parts: Vec<&str> = all.split(['\n', ';', '|', '&', '(', ')']).map(str::trim).filter(|p| !p.is_empty()).collect();
+    let at = parts.iter().rposition(|p| runs_tests(p))?;
+    Some(Test { sure: at + 1 == parts.len() || !all.contains(['|', ';', '\n']) })
+}
+
+fn runs_tests(part: &str) -> bool {
+    const RUNNERS: [&str; 22] = [
+        "cargo", "npm", "pnpm", "yarn", "bun", "npx", "go", "make", "just", "dotnet", "gradle", "gradlew", "mvn", "mvnw",
+        "deno", "swift", "zig", "python", "python3", "uv", "poetry", "bundle",
+    ];
+    const TESTERS: [&str; 10] =
+        ["pytest", "jest", "vitest", "ctest", "rspec", "phpunit", "mocha", "tox", "unittest", "nextest"];
+    let base = |w: &str| w.rsplit('/').next().unwrap_or(w).to_owned();
+    let words = part.split_whitespace().skip_while(|w| {
+        w.contains('=') || ["timeout", "time", "env", "nice", "exec", "sudo"].contains(w) || w.starts_with(|c: char| c.is_ascii_digit())
+    });
+    let words: Vec<String> = words.take(6).map(base).collect();
+    let Some(first) = words.first() else { return false };
+    // A script of the project's own, such as run-tests.sh.
+    let script = part.contains('/') || first.contains('.');
+    let named = |w: &str| w.split(['-', '_', '.']).any(|p| p == "test" || p == "tests" || p == "check");
+    let runner = RUNNERS.contains(&first.as_str());
+    TESTERS.contains(&first.as_str())
+        || script && named(first)
+        || runner && words[1..].iter().any(|w| TESTERS.contains(&w.as_str()) || w == "test" || w == "tests" || w.starts_with("test:"))
+}
+
+/// Whether the tests passed. None if that cannot be told, because red and green have to be true.
+fn outcome(test: Test, block: &Value, more: &Value) -> Option<bool> {
+    let parts = block["content"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let text = block["content"].as_str().or_else(|| parts.iter().find_map(|p| p["text"].as_str())).unwrap_or_default();
+    if more["backgroundTaskId"].is_string() || more["interrupted"].as_bool() == Some(true) || text.contains("Command timed out") {
+        return None;
+    }
+    if block["is_error"].as_bool() == Some(true) {
+        // Otherwise it was refused, and never ran.
+        return text.trim_start().starts_with("Exit code").then_some(false);
+    }
+    if more["hiddenRunFailure"] == "tests" {
+        return Some(false);
+    }
+    let count = |word: &str| {
+        let before = text.match_indices(word).map(|(i, _)| text[..i].trim_end());
+        before.filter_map(|b| b.rsplit(|c: char| !c.is_ascii_digit()).next()?.parse::<u32>().ok()).any(|n| n > 0)
+    };
+    let bad = ["test result: FAILED", "FAILED", "could not compile", "--- FAIL"].iter().any(|w| text.contains(w));
+    if bad || count(" failed") || count(" failures") || count(" failing") {
+        return Some(false);
+    }
+    let good = text.contains("test result: ok") || count(" passed") || count(" passing") || text.lines().any(|l| l.starts_with("ok ") || l.starts_with("PASS"));
+    (test.sure || good).then_some(true)
 }
 
 /// Seconds since 1970 of a time like 2026-12-30T18:13:02.123Z.
@@ -98,28 +243,123 @@ mod tests {
     use super::*;
     use std::io::Write;
 
+    const AT: &str = r#""timestamp":"2026-12-30T00:00:05.1Z""#;
+
+    fn uses(id: &str, name: &str, input: Value) -> String {
+        let tool = serde_json::json!({"content": [{"type": "tool_use", "id": id, "name": name, "input": input}]});
+        format!(r#"{{"type":"assistant",{AT},"message":{tool}}}"#)
+    }
+
+    fn gives(id: &str, text: &str, wrong: bool, more: Value) -> String {
+        let result = serde_json::json!({"content": [{"type": "tool_result", "tool_use_id": id, "content": text, "is_error": wrong}]});
+        format!(r#"{{"type":"user",{AT},"message":{result},"toolUseResult":{more}}}"#)
+    }
+
     #[test]
     fn follows_a_record_as_it_grows() {
         let path = std::env::temp_dir().join(format!("aide-steps-{}", std::process::id()));
         let name = path.to_str().unwrap();
         let mut file = File::create(&path).unwrap();
         let mut follower = Follower::default();
-        let at = r#""timestamp":"2026-12-30T00:00:05.1Z""#;
         write!(file, "{{\"type\":\"mode\"}}\nnot json\n").unwrap();
-        writeln!(file, r#"{{"type":"user",{at},"message":{{"content":"fix  the\nprice"}}}}"#).unwrap();
-        writeln!(file, r#"{{"type":"user",{at},"message":{{"content":"<command-name>/model</command-name>"}}}}"#).unwrap();
+        writeln!(file, r#"{{"type":"user",{AT},"message":{{"content":"fix  the\nprice"}}}}"#).unwrap();
+        writeln!(file, r#"{{"type":"user",{AT},"message":{{"content":"<command-name>/model</command-name>"}}}}"#).unwrap();
         assert!(follower.follow(name));
-        assert_eq!(follower.steps, [Step { time: 1_798_588_805, words: "fix the price".into(), task: true }]);
+        assert_eq!(follower.steps, [Step { time: 1_798_588_805, words: "fix the price".into(), act: Act::Task }]);
         assert!(!follower.follow(name));
 
-        let tool = r#""message":{"content":[{"type":"thinking"},{"type":"tool_use","name":"Edit"}]}"#;
-        write!(file, r#"{{"type":"assistant",{at},{tool}}}"#).unwrap();
+        write!(file, "{}", uses("a", "Edit", Value::Null)).unwrap();
         assert!(!follower.follow(name), "half a line is not a step yet");
-        write!(file, "\n{{\"type\":\"user\",{at},\"message\":{{\"content\":[{{\"type\":\"tool_result\"}}]}}}}\n").unwrap();
+        writeln!(file).unwrap();
         assert!(follower.follow(name));
         assert_eq!((follower.steps.len(), follower.steps[1].words.as_str()), (2, "Edit"));
-        assert!(follower.follow("/nowhere"));
-        assert!(follower.steps.is_empty());
+        // After /clear it goes on in another record, and what was done stays done.
+        assert!(!follower.follow("/nowhere"));
+        assert!(!follower.follow(name));
+        assert_eq!(follower.steps.len(), 2);
         std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn a_step_says_what_came_of_it() {
+        use serde_json::json;
+        let mut f = Follower::default();
+        let bash = |id, command: &str| uses(id, "Bash", json!({"command": command}));
+        let none = || json!({});
+        let lines = [
+            bash("1", "cargo test"),
+            uses("2", "Edit", none()),
+            uses("3", "Read", none()),
+            // Out of order, as with several tools at once.
+            gives("2", "", false, json!({"filePath": "/x/src/main.rs", "structuredPatch": []})),
+            gives("1", "test result: ok. 3 passed; 0 failed", false, none()),
+            gives("3", "", false, json!({"type": "text", "file": {"filePath": "/x/DOCS/A.md"}})),
+            bash("4", "cargo test 2>&1 | tail -3"),
+            gives("4", "tail", false, json!({"hiddenRunFailure": "tests"})),
+            bash("5", "./edit.py && npm test"),
+            gives("5", "", false, json!({"bashEditDiff": {"changedFiles": ["/x/a.rs", "/x/DOCS/CHANGELOG.md"]}})),
+            bash("6", "ls"),
+            gives("6", "", false, none()),
+        ];
+        for line in &lines {
+            f.parse(line.as_bytes());
+        }
+        let all: Vec<_> = f.steps.iter().map(|s| (s.act, s.words.as_str())).collect();
+        let wanted = [
+            (Act::Passed, "Tests passed"),
+            (Act::Edit, "main.rs"),
+            (Act::Tool, "Read"),
+            (Act::Failed, "Tests failed"),
+            (Act::Passed, "Tests passed"),
+            (Act::Docs, "CHANGELOG.md"),
+            (Act::Tool, "Bash"),
+        ];
+        assert_eq!(all, wanted);
+    }
+
+    #[test]
+    fn knows_a_command_that_runs_tests() {
+        for yes in [
+            "cargo test", "cd aide && cargo test --release", "RUST_LOG=1 timeout 90 cargo nextest run", "npm run test", "pytest -q",
+            "python3 -m unittest", "./run-tests.sh", "./check.py use", "go test ./...", "npm run test:unit",
+            "cat > a <<'E'\nx\nE\ncargo test",
+        ] {
+            assert!(test(yes).is_some(), "{yes}");
+        }
+        for no in [
+            "cargo build", "git commit -m 'cargo test'", "ls test", "cat tests/a.rs", "test -f x", "cargo check", "grep test src",
+            "cat > a <<E\ncargo test\nE", "mkdir tests",
+        ] {
+            assert!(test(no).is_none(), "{no}");
+        }
+    }
+
+    #[test]
+    fn red_and_green_only_when_it_is_known() {
+        use serde_json::json;
+        let of = |command: &str, text: &str, wrong: bool, more: Value| {
+            outcome(test(command).unwrap(), &json!({"content": text, "is_error": wrong}), &more)
+        };
+        assert_eq!(of("make test", "", false, json!({})), Some(true));
+        assert_eq!(of("make test", "Exit code 2", true, json!({})), Some(false));
+        assert_eq!(of("make test", "The user doesn't want to proceed", true, json!({})), None);
+        assert_eq!(of("make test", "", false, json!({"backgroundTaskId": "b"})), None);
+        // The exit code is that of tail.
+        assert_eq!(of("make test | tail -1", "bye", false, json!({})), None);
+        assert_eq!(of("pytest | tail -1", "12 passed in 1s", false, json!({})), Some(true));
+        assert_eq!(of("pytest | tail -1", "2 failed, 12 passed", false, json!({})), Some(false));
+        assert_eq!(of("pytest | tail -1", "0 failed, 12 passed", false, json!({})), Some(true));
+    }
+
+    /// What it makes of a real record: AIDE_RECORD=file cargo test real_record -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn real_record() {
+        let text = std::fs::read_to_string(std::env::var("AIDE_RECORD").unwrap()).unwrap();
+        let mut f = Follower::default();
+        text.lines().for_each(|l| drop(f.parse(l.as_bytes())));
+        for act in Act::COLORED.into_iter().chain([Act::Task, Act::Tool]) {
+            println!("{act:?} {}", f.steps.iter().filter(|s| s.act == act).count());
+        }
     }
 }

@@ -1,7 +1,8 @@
-//! Where everything goes in the window. An agent owns its corner and never moves; a neighbour may
-//! stretch over an empty corner.
+//! Where everything goes in the window. Four agents have a corner each. Two or three share the
+//! space the way the user chose, in the order of their names.
 
-use iced::{Point, Rectangle, Size};
+use iced::{Point, Rectangle, Size, Vector};
+use serde::Deserialize;
 
 pub const BAR: f32 = 36.0;
 pub const PROMPT: f32 = 38.0;
@@ -15,6 +16,51 @@ pub struct Extras {
     pub page: Option<Page>,
     /// The timeline has the agents' place too.
     pub timeline: bool,
+    pub layout: Layout,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shape {
+    #[default]
+    Portrait,
+    Landscape,
+}
+
+/// How two and three agents share the space.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Layout {
+    pub two: Shape,
+    pub three: Shape,
+}
+
+/// A place in a grid of two by two: column, row, and how many of each it takes.
+pub type Slot = [u8; 4];
+
+impl Layout {
+    pub fn slots(self, agents: usize) -> &'static [Slot] {
+        use Shape::{Landscape, Portrait};
+        match (agents, self.two, self.three) {
+            (0, ..) => &[],
+            (1, ..) => &[[0, 0, 2, 2]],
+            (2, Portrait, _) => &[[0, 0, 1, 2], [1, 0, 1, 2]],
+            (2, Landscape, _) => &[[0, 0, 2, 1], [0, 1, 2, 1]],
+            (3, _, Portrait) => &[[0, 0, 1, 2], [1, 0, 1, 1], [1, 1, 1, 1]],
+            (3, _, Landscape) => &[[0, 0, 1, 1], [1, 0, 1, 1], [0, 1, 2, 1]],
+            _ => &[[0, 0, 1, 1], [1, 0, 1, 1], [0, 1, 1, 1], [1, 1, 1, 1]],
+        }
+    }
+}
+
+/// Where a slot is in an area of this size, with `gap` between slots.
+pub fn slot(size: Size, gap: f32, [column, row, columns, rows]: Slot) -> Rectangle {
+    let along = |all: f32, from: u8, count: u8| {
+        let half = ((all - gap) / 2.0).max(1.0);
+        (f32::from(from) * (half + gap), if count == 2 { all } else { half })
+    };
+    let ((x, width), (y, height)) = (along(size.width, column, columns), along(size.height, row, rows));
+    Rectangle { x, y, width, height }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -84,22 +130,11 @@ pub fn arrange(size: Size, open: [bool; 4], full: Option<usize>, extras: Extras)
     let width = (size.width - beside - 2.0 * GAP).max(1.0);
     // The usage line has room of its own around it.
     let height = (workspace.height - if small { GAP } else { 0.0 }).max(1.0);
-    let half = |all: f32| ((all - GAP) / 2.0).max(1.0);
 
     let mut corners = [Rectangle::default(); 4];
-    let rows = [open[0] || open[1], open[2] || open[3]];
-    for i in (0..4).filter(|&i| open[i]) {
-        let (row, column) = (i / 2, i % 2);
-        let (mut at, mut size) = (Point::new(left, top), Size::new(width, height));
-        if open[i ^ 1] {
-            size.width = half(width);
-            at.x += column as f32 * (size.width + GAP);
-        }
-        if rows[1 - row] {
-            size.height = half(height);
-            at.y += row as f32 * (size.height + GAP);
-        }
-        corners[i] = Rectangle::new(at, size);
+    let shown = (0..4).filter(|&i| open[i]);
+    for (i, &at) in shown.clone().zip(extras.layout.slots(shown.count())) {
+        corners[i] = slot(Size::new(width, height), GAP, at) + Vector::new(left, top);
     }
     let full = full.filter(|&i| open[i]);
     if let Some(i) = full {
@@ -132,7 +167,9 @@ mod tests {
     use super::*;
 
     const SIZE: Size = Size::new(1000.0, 800.0);
-    const NONE: Extras = Extras { panel: false, page: None, timeline: false };
+    const TALL: Layout = Layout { two: Shape::Portrait, three: Shape::Portrait };
+    const WIDE: Layout = Layout { two: Shape::Landscape, three: Shape::Landscape };
+    const NONE: Extras = Extras { panel: false, page: None, timeline: false, layout: TALL };
 
     fn all_cases() -> impl Iterator<Item = [bool; 4]> {
         (0..16).map(|n| std::array::from_fn(|i| n >> i & 1 == 1))
@@ -140,8 +177,9 @@ mod tests {
 
     #[test]
     fn agents_fill_the_workspace_without_overlapping() {
-        for open in all_cases().filter(|o| o.contains(&true)) {
-            let p = arrange(SIZE, open, None, NONE);
+        let cases = all_cases().filter(|o| o.contains(&true));
+        for (open, layout) in cases.flat_map(|o| [(o, TALL), (o, WIDE)]) {
+            let p = arrange(SIZE, open, None, Extras { layout, ..NONE });
             let shown: Vec<_> = (0..4).filter(|&i| p.shows(i)).map(|i| p.corners[i]).collect();
             assert_eq!(shown.len(), open.iter().filter(|o| **o).count());
             for (i, a) in shown.iter().enumerate() {
@@ -157,14 +195,23 @@ mod tests {
     }
 
     #[test]
-    fn nobody_changes_sides() {
-        for open in all_cases() {
-            let p = arrange(SIZE, open, None, NONE);
-            for i in (0..4).filter(|&i| open[i]) {
-                let (alone, all) = (p.corners[i], arrange(SIZE, [true; 4], None, NONE).corners[i]);
-                assert!(alone.contains(all.center()), "{open:?} {i}");
-            }
-        }
+    fn two_and_three_agents_go_where_the_user_wants_them() {
+        let at = |open, layout| arrange(SIZE, open, None, Extras { layout, ..NONE }).corners;
+        let tall = |r: Rectangle| r.height > 400.0 && r.width < 500.0;
+        let wide = |r: Rectangle| r.height < 250.0 && r.width > 900.0;
+
+        // Any two, not only those with corners beside each other.
+        let [a, _, _, d] = at([true, false, false, true], TALL);
+        assert!(tall(a) && tall(d) && a.x < d.x, "{a:?} {d:?}");
+        let [a, b, ..] = at([true, true, false, false], WIDE);
+        assert!(wide(a) && wide(b) && a.y < b.y, "{a:?} {b:?}");
+
+        let [_, b, c, d] = at([false, true, true, true], TALL);
+        assert!(tall(b) && b.x < c.x && c.x == d.x && c.y < d.y, "{b:?} {c:?} {d:?}");
+        let [_, b, c, d] = at([false, true, true, true], WIDE);
+        assert!(wide(d) && b.x < c.x && b.y == c.y && c.y < d.y, "{b:?} {c:?} {d:?}");
+
+        assert_eq!(at([true; 4], TALL), at([true; 4], WIDE));
     }
 
     #[test]

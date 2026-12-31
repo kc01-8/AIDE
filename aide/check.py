@@ -17,9 +17,9 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
-SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys") else "1200x760"
+SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline") else "1200x760"
 if WHAT == "settings":
     SIZE = "1600x1040"  # What it clicks is at fixed places.
 server, env = display(SCREEN, SIZE)
@@ -112,7 +112,7 @@ try:
             key(f"Alt_L+{n}")
             time.sleep(1.2)
             if n == 4:
-                shot("two")  # Alpha above, Delta below, each the full width.
+                shot("two")  # Alpha and Delta side by side.
         write("echo from charlie > c.txt\n")
         shot("four")
         key("Alt_L+2")
@@ -290,6 +290,102 @@ try:
         write("echo four > d.txt\n")
         time.sleep(0.4)
         expect("keys go back to the agents", os.path.exists(copy("delta") + "/d.txt"))
+    elif WHAT == "timeline":
+        os.makedirs(f"{repo}/DOCS")
+        with open(f"{repo}/DOCS/CHANGELOG.md", "w") as f:
+            f.write("# Changes\n\n---\n\n## The shop\n- opened\n")
+        with open(f"{repo}/DOCS/ROADMAP.md", "w") as f:
+            f.write("| Item | Status |\n|---|---|\n| Tea | todo |\n| Coffee | todo |\n| Cake | todo |\n")
+        git("add", "-A")
+        git("commit", "-q", "-m", "Docs")
+        app = start("--agents", "3")
+        time.sleep(2.5)
+        shot("timeline-rest")  # Nobody has begun, so nobody has a line.
+        folder = os.listdir(f"{home}/data/aide/worktrees")[0]
+        for a in ("alpha", "bravo", "charlie"):
+            with open(f"{home}/run/aide/{folder}-{a}.usage", "w") as f:
+                json.dump({"transcript_path": f"{home}/{a}.jsonl"}, f)
+        count = 0
+
+        def log(agent, kind, content, more=None):
+            now = time.strftime("%Y-%m-%dT%H:%M:%S.500Z", time.gmtime())
+            with open(f"{home}/{agent}.jsonl", "a") as f:
+                f.write(json.dumps({"type": kind, "timestamp": now, "message": {"content": content}, "toolUseResult": more}) + "\n")
+
+        def tool(agent, name, given=None, text="", wrong=False, **more):
+            global count
+            count += 1
+            log(agent, "assistant", [{"type": "tool_use", "id": f"t{count}", "name": name, "input": given or {}}])
+            log(agent, "user", [{"type": "tool_result", "tool_use_id": f"t{count}", "content": text, "is_error": wrong}], more)
+
+        def work(agent, item, broken):
+            log(agent, "user", f"Sell {item.lower()}")
+            tool(agent, "Read")
+            tool(agent, "Edit", filePath=f"/x/{item}.rs", structuredPatch=[])
+            if broken:
+                tool(agent, "Bash", {"command": "cargo test"}, "Exit code 101", True)
+                tool(agent, "Edit", filePath=f"/x/{item}.rs", structuredPatch=[])
+            tool(agent, "Bash", {"command": "cargo test"}, "test result: ok. 3 passed; 0 failed")
+            at = copy(agent) + "/DOCS/"
+            with open(at + "CHANGELOG.md") as f:
+                text = f.read()
+            with open(at + "CHANGELOG.md", "w") as f:
+                f.write(text.replace("## The shop", f"## {item}\n- sold by {agent}\n\n## The shop"))
+            with open(at + "ROADMAP.md") as f:
+                text = f.read()
+            with open(at + "ROADMAP.md", "w") as f:
+                f.write(text.replace(f"| {item} | todo |", f"| {item} | done |"))
+            tool(agent, "Edit", filePath=at + "CHANGELOG.md", structuredPatch=[])
+
+        # Three at once, all from the same commit.
+        for agent, item, broken in (("alpha", "Tea", True), ("bravo", "Coffee", False), ("charlie", "Cake", False)):
+            work(agent, item, broken)
+            with open(f"{home}/run/aide/{folder}-{agent}.status", "w") as f:
+                f.write("finished\n")
+            time.sleep(1.1)
+        time.sleep(1.5)
+        shot("timeline-work")  # Red, green and yellow dots, and three lines up to Now.
+        for agent in ("alpha", "bravo", "charlie"):
+            key("Alt_L+Up")
+            write(f"accept {agent}")
+            time.sleep(0.3)
+            key("Return")
+            time.sleep(1.8)
+        with open(f"{repo}/DOCS/CHANGELOG.md") as f:
+            text = f.read()
+        expect("three entries in the same place are all accepted", all(text.count(f"sold by {a}\n") == 1 for a in ("alpha", "bravo", "charlie")))
+        with open(f"{repo}/DOCS/ROADMAP.md") as f:
+            text = f.read()
+        expect("and so are three rows next to each other", text.count("done") == 3 and text.count("\n") == 5)
+        expect("the project is clean", git("status", "--porcelain") == "")
+        shot("timeline-merged")  # All three are back on your line.
+        git("commit", "-q", "--allow-empty", "-m", "Yours")
+        time.sleep(1.5)
+        with open(f"{home}/run/aide/{folder}-bravo.status", "w") as f:
+            f.write("working\n")
+        log("bravo", "user", "Sell more coffee")
+        tool("bravo", "Edit", filePath="/x/more.rs", structuredPatch=[])
+        time.sleep(2)
+        key("Alt_L+Down")
+        time.sleep(0.3)
+        shot("timeline-again")  # Bravo leaves again, after Yours.
+        key("Alt_L+Down")
+        time.sleep(1)
+        shot("timeline-full")
+        app.terminate()
+        app.wait()
+        # With Claude itself, or its stand-in, the line above the timeline has everyone's context.
+        app = hidden_screen.start(env, PROGRAM, "--size", SIZE, repo)
+        for a, used, tokens in (("alpha", 4, 39625), ("bravo", 61, 612048), ("charlie", 0, 0)):
+            with open(f"{home}/run/aide/{folder}-{a}.usage", "w") as f:
+                json.dump({"context_window": {"used_percentage": used or None, "total_input_tokens": tokens}}, f)
+        time.sleep(4)
+        shot("timeline-percent")
+        time.sleep(7)
+        shot("timeline-tokens")  # The same place says 39,625tk.
+        strips = [subprocess.run(["magick", f"target/check-timeline-{n}.png", "-crop", "700x30+900+735", "+repage", "rgb:-"],
+                                 capture_output=True, check=True).stdout for n in ("percent", "tokens")]
+        expect("the context switches between percent and tokens", strips[0] != strips[1])
     elif WHAT == "commands":
         def say(agent, word):
             session = f"{os.listdir(f'{home}/data/aide/worktrees')[0]}-{agent}"
@@ -596,12 +692,30 @@ try:
         time.sleep(0.8)
         shot("settings-open")
         expect("nothing is written before something is chosen", settings() == {"style": "aide"})
-        click(120, 443)
+        click(120, 514)
         write("builder")
         time.sleep(0.6)
-        click(427, 443)
+        click(296, 514)
         time.sleep(0.6)
         expect("a name and a color for Alpha", settings().get("names") == {"alpha": "builder"} and "alpha" in settings().get("colors", {}))
+        shot("settings-changed")  # An undo button in Alpha's row.
+        click(120, 667)
+        write("my crew")
+        click(231, 667)
+        time.sleep(1)
+        now = settings()
+        expect("saved as an agent style, which is then in use", now.get("team") == "my-crew" and not now.get("names") and not now.get("colors"))
+        with open(f"{home}/config/aide/agents/my-crew.toml") as f:
+            expect("with the name in it", '"builder", "Bravo"' in f.read())
+        # The new card takes one more line.
+        click(120, 613)
+        write("other")
+        time.sleep(0.6)
+        changed = settings().get("names") == {"bravo": "other"}
+        shot("settings-crew")
+        click(531, 613)
+        time.sleep(0.6)
+        expect("undo goes back to what was saved", changed and not settings().get("names"))
 
         def scroll(clicks):
             move(640, 500)
@@ -610,21 +724,32 @@ try:
                 button(5, 0)
             time.sleep(0.5)
 
-        scroll(5)
+        scroll(3)
+        shot("settings-layout")
+        # One more line of agent styles than at the start.
+        click(430, 638)
+        time.sleep(0.6)
+        click(500, 674)
+        time.sleep(0.6)
+        expect("a layout for two and three agents", settings().get("layout") == {"two": "landscape", "three": "landscape"})
+        scroll(7)
         shot("settings-master")
-        click(448, 348)
+        click(276, 416)
+        time.sleep(0.6)
+        expect("a color for docs on the timeline", "docs" in settings().get("actions", {}))
+        click(448, 541)
         time.sleep(0.6)
         expect("another model for the master prompt", settings().get("master") == "haiku")
-        click(370, 382)
+        click(370, 575)
         time.sleep(0.6)
         expect("a switch turns something off", settings().get("suggestions") is False)
         shot("settings-keys-list")
-        click(275, 523)
+        click(275, 716)
         key("Alt_L+2")
         time.sleep(0.4)
         shot("settings-taken")  # Builder everywhere, and Alt+2 is taken.
         expect("a key that does something else is refused", "keys" not in settings())
-        click(275, 523)
+        click(275, 716)
         key("Alt_L+x")
         time.sleep(0.7)
         expect("a key of its own for Alpha", settings().get("keys") == {"alpha": "Alt+X"})
@@ -773,6 +898,13 @@ try:
             key("Alt_L+minus")
             time.sleep(0.5)
             expect(f"Alt+Minus leaves {left}", len(open_now()) == left)
+            shot(f"keys-left-{left}")  # Three: Alpha tall on the left. Two: side by side.
+            if left == 3:
+                key("Control_L+grave")
+                time.sleep(0.5)
+                shot("keys-left-overlay")  # OPEN DELTA is where nobody else's key is.
+                key("Control_L+grave")
+                time.sleep(0.3)
         shot("keys-one")  # Alpha alone.
         write("echo one > one.txt\n")
         time.sleep(0.5)

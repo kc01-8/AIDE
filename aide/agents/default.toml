@@ -1,0 +1,9 @@
+# The names and colors of the four agents. To make your own, save one in the settings, or copy this
+# file to ~/.config/aide/agents/ under another name.
+name = "Default"
+
+# One word each.
+names = ["Alpha", "Bravo", "Charlie", "Delta"]
+
+# "style" is the color that the style has for this agent.
+colors = ["style", "style", "style", "style"]

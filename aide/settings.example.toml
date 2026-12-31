@@ -33,14 +33,30 @@ style = "aide"
 # Suggest a command in the empty prompt now and then.
 #: suggestions = false
 
-# What you call the agents. One word each.
+# The names and colors of the agents: default, greek, planets, stars, roles, or a file of
+# yours in the folder "agents" next to this file.
+#: team = "planets"
+
+# How two and three agents share the space: "portrait" (side by side, or a tall one on the
+# left) or "landscape" (one above the other, or a wide one at the bottom).
+#: [layout]
+#: two = "landscape"
+#: three = "landscape"
+
+# Agents with a name of their own, instead of the one from there. One word each.
 #: [names]
 #: alpha = "Builder"
 #: bravo = "Tester"
 
-# Agents with a color of their own, instead of the style's.
+# And with a color of their own.
 #: [colors]
 #: alpha = "#5cd6e8"
+
+# The dots on the timeline: tests that passed or failed, docs, and edits to other files.
+# "agent" is the color of the agent.
+#: [actions]
+#: docs = "#ffbf4d"
+#: edits = "agent"
 
 # Keys. schema is alt, vim, function or ctrl-shift. The rest changes single
 # ones: alpha, bravo, charlie, delta, prompt, timeline, graphs, roadmap, stop,
