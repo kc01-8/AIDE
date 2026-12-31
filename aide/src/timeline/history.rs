@@ -340,6 +340,20 @@ impl History {
     /// it on. `loose` are those with changes in files that are not in a commit yet.
     pub fn with_steps(&self, steps: &[Vec<Step>; 4], loose: [bool; 4]) -> Self {
         let real = self.commits.iter().take_while(|c| c.level != Level::Now).count();
+        let mut old = self.clone();
+        for b in old.branches.iter_mut().filter(|b| b.merge.is_none() && b.fork.is_some() && self.commits[b.commits[0]].level == Level::Now) {
+            // What it did before the last commit counts too, if that is not on an earlier line of its own.
+            let merges = self.branches.iter().filter(|o| o.agent == b.agent).filter_map(|o| o.merge);
+            let since = merges.map(|m| self.commits[m].time).max().unwrap_or(i64::MIN);
+            let first = b.agent.and_then(|i| steps[i].iter().find(|s| s.time > since)).map(|s| s.time);
+            if let Some(first) = first.filter(|&t| b.fork.is_some_and(|f| t <= self.commits[f].time)) {
+                b.fork = (0..real).rev().find(|&c| self.lane_of[c] == 0 && self.commits[c].time < first);
+            }
+        }
+        old.insert(steps, loose, real)
+    }
+
+    fn insert(&self, steps: &[Vec<Step>; 4], loose: [bool; 4], real: usize) -> Self {
         // Each step with its line, and the commit it comes before.
         let mut new: Vec<(usize, usize, &Step)> = Vec::new();
         for (line, b) in self.branches.iter().enumerate() {
@@ -559,5 +573,24 @@ mod tests {
         // Somebody else's Alpha is not the user's.
         h.name_agents("Sam");
         assert!(h.people.iter().all(|p| p.agent.is_none()));
+    }
+
+    #[test]
+    fn work_before_the_last_commit_shows() {
+        let at = |id: &str, parents: &[&str], time| Raw { time, ..raw(id, parents) };
+        let h = arrange(vec![at("a", &[], 10), at("b", &["a"], 20), at("c", &["b"], 30)], "c", &[(0, "c".into())], false).unwrap();
+        let step = |time| Step { time, words: "Bash".into(), act: Act::Tool };
+        let mut steps: [Vec<Step>; 4] = Default::default();
+        steps[0] = vec![step(15), step(25), step(35)];
+        let h = h.with_steps(&steps, [false; 4]);
+        let own = h.branches.iter().find(|b| b.agent == Some(0)).unwrap();
+        assert_eq!(own.commits.iter().filter(|&&c| h.commits[c].act.is_some()).count(), 3);
+        assert_eq!(h.commits[own.fork.unwrap()].time, 10);
+        let times: Vec<_> = h.commits.iter().filter(|c| c.level != Level::Now).map(|c| c.time).collect();
+        assert_eq!(times, [10, 15, 20, 25, 30, 35]);
+        // Before the first commit there is nothing to leave from.
+        steps[0].insert(0, step(5));
+        let h = arrange(vec![at("a", &[], 10)], "a", &[(0, "a".into())], false).unwrap().with_steps(&steps, [false; 4]);
+        assert_eq!(h.commits[0].time, 5);
     }
 }

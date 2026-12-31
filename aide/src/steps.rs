@@ -102,7 +102,7 @@ pub fn ahead(steps: &[Step], coming: &Coming, tests: bool, docs: bool) -> Vec<Ah
 }
 
 /// More than this is not worth a dot each.
-const MOST: usize = 400;
+const MOST: usize = 1500;
 /// How much of an old, long record is read at first.
 const TAIL: u64 = 4 << 20;
 

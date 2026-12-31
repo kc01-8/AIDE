@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStdin, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
@@ -130,7 +130,7 @@ struct Talk {
 
 impl Talk {
     fn new(about: &About, quickstart: String) -> Result<Self, String> {
-        let mut command = Command::new(PROGRAM);
+        let mut command = terminal::path::command(PROGRAM);
         // Without the user's add-ons, instructions and tools: it needs none of them, and they cost tokens.
         command
             .args(["-p", "--safe-mode", "--tools", "", "--no-session-persistence", "--effort", "low"])

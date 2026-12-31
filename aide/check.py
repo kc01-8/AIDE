@@ -29,6 +29,7 @@ for name, folder in (("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), ("XD
     env[name] = f"{home}/{folder}"
     os.mkdir(env[name], 0o700)
 env["PS1"] = "$ "
+env["SHELL"] = "/bin/false"  # Nothing from the user's own shell.
 # Nothing from the user's own Git settings, and a name for the commits that Accept makes.
 env["GIT_CONFIG_GLOBAL"] = f"{home}/gitconfig"
 with open(env["GIT_CONFIG_GLOBAL"], "w") as f:
@@ -417,6 +418,8 @@ try:
         key("Left")
         time.sleep(1.5)
         shot("timeline-names")  # Sam, Sam:Alpha and Robin at their branches.
+        with open(f"{home}/data/aide/records/{folder}-bravo") as f:
+            expect("each agent's record is kept for the next start", f.read().split() == [f"{home}/bravo.jsonl"])
         app.terminate()
         app.wait()
         # With Claude itself, or its stand-in, the line above the timeline has everyone's context.
@@ -1513,6 +1516,18 @@ exec bash --norc
         time.sleep(3)
         shot("anywhere-trusted")
         expect(f"after a yes they open ({questions()})", questions() == 5)
+        close()
+
+        # A desktop's menu starts it without the places that the user's shell adds.
+        with open(f"{home}/shell", "w") as f:
+            f.write(f'#!/bin/sh\necho Welcome\nPATH={home}/bin:$PATH\nshift 3\neval "$1"\n')
+        os.chmod(f"{home}/shell", 0o700)
+        menu = dict(env, SHELL=f"{home}/shell", PATH=":".join(p for p in env["PATH"].split(":") if p != f"{home}/bin"))
+        os.mkdir(f"{home}/fromthemenu")
+        app = hidden_screen.start(menu, program, *common, "--agents", "1", f"{home}/fromthemenu")
+        time.sleep(3)
+        shot("anywhere-menu")
+        expect("started from the menu, agents find Claude Code", "/fromthemenu" in open(f"{home}/questions").read())
     elif WHAT == "tray":
         from hidden_screen import windows
         w = int(SIZE.split("x")[0])

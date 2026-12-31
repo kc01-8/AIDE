@@ -13,6 +13,14 @@
 
 ---
 
+## 2026-12-31 — Agents open from the menu again
+- **Started from the desktop's menu, AIDE finds Claude Code** and everything else a terminal finds. Agents closed at once there. If Claude Code is
+  missing, AIDE says so.
+- **Quit is immediate.** The window and icon go at once and all agents close together, instead of half a second each.
+- **Full screen names every commit** and shows who made your own line too.
+- **What agents did before the last commit, and in earlier sessions,** is on the timeline.
+- Code: new `terminal/src/path.rs`, `Project::records`, `without_git`.
+
 ## 2026-12-31 — What comes next, and who made what
 - **The timeline shows what is next,** right of Now, faint and dotted: builds and tests that run, those still due, docs, waiting messages, and
   the next rows of the roadmap.

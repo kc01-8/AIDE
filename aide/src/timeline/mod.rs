@@ -41,8 +41,12 @@ pub struct Timeline<'a> {
     pub full: bool,
 }
 
-/// How far below the top the focused lane sits.
+/// How far below the top the focused lane sits, and with room for more names in full screen.
 const FOCUS: f32 = 50.0;
+const FOCUS_FULL: f32 = 92.0;
+/// Names over a line in full screen, one above the other.
+const ROWS: usize = 4;
+const ROW: f32 = 15.0;
 const LABEL: f32 = 12.0;
 /// The dotted line before something that is still to come.
 const DOTS: f32 = 32.0;
@@ -50,13 +54,17 @@ const DOTS: f32 = 32.0;
 const ANCHOR: f32 = 0.74;
 const MOST: f64 = 240.0;
 
+fn focus(full: bool) -> f32 {
+    if full { FOCUS_FULL } else { FOCUS }
+}
+
 /// Room for each lane. A full-screen timeline spreads all of them over its height, if they fit.
 fn row(height: f32, full: bool, lanes: usize) -> f64 {
     if !full {
         return LANE;
     }
     let gaps = lanes.max(2) - 1;
-    ((height - 2.0 * FOCUS) as f64 / gaps as f64).clamp(LANE, MOST)
+    ((height - FOCUS_FULL - FOCUS) as f64 / gaps as f64).clamp(LANE, MOST)
 }
 
 struct State {
@@ -98,19 +106,19 @@ fn marks(h: &History) -> impl Iterator<Item = Mark> {
 /// the screen edge, so names do not flicker while panning.
 #[derive(Default)]
 struct Labels {
-    made_for: Option<(usize, usize, u64, u32)>,
-    /// For each of the lanes, in order.
-    commits: Vec<Vec<usize>>,
+    made_for: Option<(usize, usize, u64, u32, usize)>,
+    /// For each of the lanes, in order, and how far up.
+    commits: Vec<Vec<(usize, usize)>>,
 }
 
 impl Labels {
-    fn update(&mut self, h: &History, version: u32, (from, to): (usize, usize), scale: f64) {
-        let wanted = Some((from, to, scale.to_bits(), version));
+    fn update(&mut self, h: &History, version: u32, (from, to): (usize, usize), scale: f64, rows: usize) {
+        let wanted = Some((from, to, scale.to_bits(), version, rows));
         if self.made_for == wanted {
             return;
         }
         self.made_for = wanted;
-        let mut taken = vec![BTreeMap::<i64, i64>::new(); to - from];
+        let mut taken = vec![vec![BTreeMap::<i64, i64>::new(); rows]; to - from];
         self.commits = vec![Vec::new(); to - from];
         for level in [Level::Milestone, Level::Task, Level::Commit, Level::Step] {
             if visibility(level, scale) < 0.6 {
@@ -123,10 +131,12 @@ impl Labels {
                 let lane = h.lane_of[i] - from;
                 let start = (c.x * scale) as i64;
                 let end = start + (c.label.chars().count() as f32 * LABEL * 0.6) as i64 + 16;
-                let free = taken[lane].range(..end).next_back().is_none_or(|(_, &e)| e <= start);
-                if free {
-                    taken[lane].insert(start, end);
-                    self.commits[lane].push(i);
+                // Steps have one row, so that they leave the rest to what was made.
+                let rows = if level == Level::Step { 1 } else { rows };
+                let free = |t: &BTreeMap<i64, i64>| t.range(..end).next_back().is_none_or(|(_, &e)| e <= start);
+                if let Some(row) = taken[lane][..rows].iter().position(free) {
+                    taken[lane][row].insert(start, end);
+                    self.commits[lane].push((i, row));
                 }
             }
         }
@@ -146,7 +156,7 @@ impl State {
         let scale = self.cam.scale * d;
         Area {
             x: self.cam.x * scale - (bounds.width * ANCHOR) as f64 * d,
-            y: self.cam.top() * self.cam.row * d - FOCUS as f64 * d,
+            y: self.cam.top() * self.cam.row * d - focus(full) as f64 * d,
             w: (bounds.width as f64 * d).ceil(),
             h: (bounds.height as f64 * d).ceil(),
             scale,
@@ -219,7 +229,7 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
         let s = tree.state.downcast_mut::<State>();
         let height = limits.max().height;
         let row = row(height, self.full, self.history.lanes);
-        let last = FOCUS as f64 + self.history.lanes.saturating_sub(1) as f64 * row;
+        let last = focus(self.full) as f64 + self.history.lanes.saturating_sub(1) as f64 * row;
         let fixed = last + LABEL as f64 <= height as f64;
         if (s.cam.row, s.cam.fixed) != (row, fixed) {
             (s.cam.row, s.cam.fixed) = (row, fixed);
@@ -378,7 +388,8 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
         let grow = 0.001 * (1 + s.picture % 64) as f32;
         let layer = Rectangle { height: bounds.height + grow, ..bounds };
         r.with_layer(layer, |r| {
-            let focus = bounds.y + FOCUS;
+            let focus_at = self::focus(self.full);
+            let focus = bounds.y + focus_at;
             let half = LANE as f32 / 2.0;
             let (row, top) = (s.cam.row, s.cam.top());
             let band = focus + ((s.cam.y - top) * row) as f32;
@@ -408,13 +419,14 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
             let mut labels = s.labels.borrow_mut();
             let lanes = match self.full {
                 true => {
-                    let first = (top - FOCUS as f64 / row).ceil().max(0.0) as usize;
-                    let last = top + (bounds.height - FOCUS) as f64 / row;
+                    let first = (top - focus_at as f64 / row).ceil().max(0.0) as usize;
+                    let last = top + (bounds.height - focus_at) as f64 / row;
                     (first, (last.floor() as usize + 1).clamp(first, h.lanes.max(first)))
                 }
                 false => (s.cam.lane, s.cam.lane + 1),
             };
-            labels.update(h, self.version, lanes, s.cam.scale);
+            let rows = if self.full { (((row as f32 - 30.0) / ROW) as usize).clamp(1, ROWS) } else { 1 };
+            labels.update(h, self.version, lanes, s.cam.scale, rows);
             for (lane, commits) in (lanes.0..).zip(&labels.commits) {
                 let lane_y = focus + ((lane as f64 - top) * row) as f32;
                 // Above it are the dates.
@@ -423,34 +435,35 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                 }
                 // Who made each branch, at its start or, while that is out of view, at the edge.
                 let mut names: Vec<(f32, f32)> = Vec::new();
-                for b in h.branches.iter().skip(1).filter(|b| self.full && b.lane == lane && !b.resting) {
+                for b in h.branches.iter().filter(|b| self.full && b.lane == lane && !b.resting) {
                     let Some((name, agent)) = b.who.and_then(|_| h.maker(b)) else { continue };
                     let last = b.merge.unwrap_or(*b.commits.last().expect("lines have commits"));
                     let (start, end) = (x_of(b.fork.map_or(h.commits[b.commits[0]].x, |_| b.leaves)), x_of(h.commits[last].x));
                     if end < bounds.x + 40.0 || start > bounds.x + bounds.width || end - start < 24.0 {
                         continue;
                     }
-                    let x = (start + 27.0).max(bounds.x + 10.0);
+                    let x = (start + if b.fork.is_some() { 27.0 } else { 0.0 }).max(bounds.x + 10.0);
                     let color = scene::tint(h, b.who.unwrap_or(0), agent);
                     if names.iter().all(|&(from, to)| x > to + 8.0 || x + 40.0 < from)
-                        && let Some(at) = fit(r, &name, x, lane_y - 22.0, now - 8.0, false, color, 1.0)
+                        && let Some(at) = fit(r, &name, x, lane_y + 8.0, now - 8.0, false, color, 1.0)
                     {
                         names.push(at);
                     }
                 }
-                let from = commits.partition_point(|&c| x_of(h.commits[c].x) < bounds.x - 260.0);
-                let to = commits.partition_point(|&c| x_of(h.commits[c].x) <= bounds.x + bounds.width);
+                let from = commits.partition_point(|&(c, _)| x_of(h.commits[c].x) < bounds.x - 260.0);
+                let to = commits.partition_point(|&(c, _)| x_of(h.commits[c].x) <= bounds.x + bounds.width);
                 // From the newest back. That one makes room for Now, and the one before it for that.
-                let mut end = now - 8.0;
-                for (i, &c) in commits[from..to].iter().rev().enumerate() {
+                let mut end = [now - 8.0; ROWS];
+                for (i, &(c, up)) in commits[from..to].iter().rev().enumerate() {
                     let c = &h.commits[c];
                     let a = if c.level == Level::Commit { 0.6 } else { 0.95 };
-                    let (left, right) = (x_of(c.x) - 11.0, x_of(c.x) + c.label.chars().count() as f32 * LABEL * 0.6 + 8.0);
-                    if names.iter().any(|&(from, to)| left < to && right > from) {
-                        continue;
-                    }
-                    if let Some((x, _)) = fit(r, &c.label, x_of(c.x) - 3.0, lane_y - 22.0, end, i == 0, main, a) {
-                        end = x - 8.0;
+                    let y = lane_y - 22.0 - up as f32 * ROW;
+                    if let Some((x, _)) = fit(r, &c.label, x_of(c.x) - 3.0, y, end[up], i == 0, main, a) {
+                        end[up] = x - 8.0;
+                        if up > 0 {
+                            // From the name down to its dot.
+                            fill(r, x_of(c.x).round(), y + LABEL + 3.0, 1.0, lane_y - y - LABEL - 7.0, ink(0.16));
+                        }
                     }
                 }
             }
@@ -549,7 +562,7 @@ mod tests {
             for height in [300.0, 600.0, 900.0, 2000.0] {
                 let room = row(height, true, lanes);
                 assert!((LANE..=MOST).contains(&room));
-                let last = FOCUS as f64 + (lanes - 1) as f64 * room;
+                let last = FOCUS_FULL as f64 + (lanes - 1) as f64 * room;
                 assert!(last < height as f64 || room == LANE, "{lanes} {height}");
             }
         }

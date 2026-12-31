@@ -157,7 +157,7 @@
 
 ### src/project.rs — the project and, with Git, each agent's copy. `Project.git` says which; `SHARED` is why there is nothing to accept
 - `Project::find(folder)`, `.running() -> Result<Vec<usize>>`, `.open(i, program) -> Result<command>` (slow).
-- `.remember(open)`, `.remembered()` — which agents were open. `.set()`, `Project::set_of(session)`.
+- `.remember(open)`, `.remembered()` — which agents were open. `.set()`, `Project::set_of(session)`. `.records(i, now)` — its session records so far.
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
 - Slow, run git: `.work(i)`, `.changes(i) -> Result<command>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`.
 - `AGENTS`, `branch(i)`, `accepted(message)` (whose work a merge brought in). `hash` names folders on disk and must never change.
@@ -191,6 +191,7 @@
   mouse, wheel. Only the `active` one takes keys. `plain` hides Claude Code's logo
   (`hide_logo`) and its empty status row (`close_gap`), and puts the last row at the bottom.
 
+### src/path.rs — where programs are found: `path()` (slow the first time), `find(name)`, `command(name)`
 ### src/keep.rs — keeps programs running in shpool while the window is closed
 - `command(name, program, folder, ours, vars) -> Result<Vec<String>, String>` — opens the running session, or starts one. `ours` is a
   plugin that goes along when the user does not have it. `vars` are added to its environment.

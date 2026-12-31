@@ -1,6 +1,7 @@
 //! Keeps a program running while the window is closed, by running it inside shpool.
 
 use serde_json::json;
+use crate::path;
 use std::io::ErrorKind;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
@@ -68,7 +69,7 @@ fn has_mod(folder: &Path) -> bool {
 fn addons(folder: &Path) -> &'static Addons {
     static ADDONS: OnceLock<Addons> = OnceLock::new();
     ADDONS.get_or_init(|| {
-        let list = Command::new("claude")
+        let list = path::command("claude")
             .args(["plugin", "list", "--json"])
             .current_dir(folder)
             .stdin(Stdio::null())
@@ -187,12 +188,10 @@ fn app() -> Result<PathBuf, String> {
     Ok(name.strip_suffix(" (deleted)").map_or(app, PathBuf::from))
 }
 
-/// The one packaged with AIDE goes first. cargo installs into a folder that is often not on the PATH.
+/// The one packaged with AIDE goes first.
 fn find() -> Option<PathBuf> {
     let ours = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("lib/aide")));
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let cargo = std::env::home_dir().map(|h| h.join(".cargo/bin"));
-    ours.into_iter().chain(std::env::split_paths(&path)).chain(cargo).map(|p| p.join("shpool")).find(|p| p.is_file())
+    ours.map(|p| p.join("shpool")).filter(|p| p.is_file()).or_else(|| path::find("shpool"))
 }
 
 /// The names in the output of `shpool list`.
@@ -259,18 +258,53 @@ pub fn end(ours: impl Fn(&str) -> bool) -> Result<(), String> {
     let Ok(there) = std::os::unix::net::UnixStream::connect(&socket) else { return Ok(()) };
     let shpool = shpool()?;
     let (end, stay): (Vec<_>, Vec<_>) = running()?.into_iter().partition(|name| ours(name));
-    if !end.is_empty() {
+    let daemon = other_end(&there);
+    // All at once. shpool ends one after the other, and gives each half a second before it kills it.
+    let mut left = daemon.map(|d| programs(d, &end)).unwrap_or_default();
+    for &program in &left {
+        // Safe: it only sends a signal, to a program that shpool started for one of these sessions.
+        unsafe { libc::kill(program, libc::SIGHUP) };
+    }
+    let began = std::time::Instant::now();
+    while !left.is_empty() && began.elapsed() < PATIENCE {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let now = daemon.map(|d| programs(d, &end)).unwrap_or_default();
+        left.retain(|p| now.contains(p));
+    }
+    if !end.is_empty() && !(stay.is_empty() && left.is_empty()) {
         let out = Command::new(&shpool[0]).args(&shpool[1..]).arg("kill").args(&end).stdin(Stdio::null()).output();
         let out = out.map_err(|e| format!("could not run shpool: {e}"))?;
         if !out.status.success() {
             return Err(format!("shpool: {}", String::from_utf8_lossy(&out.stderr).trim()));
         }
     }
-    if stay.is_empty() && let Some(daemon) = other_end(&there) {
+    if stay.is_empty() && let Some(daemon) = daemon {
         // Safe: it only sends a signal, to the process that answers on our own socket.
         unsafe { libc::kill(daemon, libc::SIGTERM) };
     }
     Ok(())
+}
+
+/// How long programs get to close by themselves.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// The running programs that `daemon` started for these sessions.
+fn programs(daemon: i32, sessions: &[String]) -> Vec<i32> {
+    let all = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+    let all = all.filter_map(|f| f.file_name().to_str()?.parse::<i32>().ok());
+    all.filter(|pid| {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        // After the name, which can have spaces and brackets: the state and the parent.
+        let mut parts = stat.rsplit(')').next().unwrap_or_default().split_whitespace();
+        let runs = parts.next().is_some_and(|state| state != "Z");
+        if !runs || parts.next() != Some(&daemon.to_string()) {
+            return false;
+        }
+        let vars = std::fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+        let name = vars.split(|b| *b == 0).find_map(|v| v.strip_prefix(b"SHPOOL_SESSION_NAME="));
+        name.is_some_and(|name| sessions.iter().any(|s| s.as_bytes() == name))
+    })
+    .collect()
 }
 
 /// The process at the other end of a socket.
@@ -327,6 +361,9 @@ pub fn command(
             };
             write(&settings, &claude_settings(&status_file(name)?, &usage, off, claims.as_ref()))?;
         }
+        if path::find("claude").is_none() {
+            return Err("Claude Code was not found. Install it from code.claude.com, then open the agent again".into());
+        }
         let mut claude = vec!["claude".into(), "--settings".into(), text(&settings)];
         if let Some((plugin, place)) = ours.filter(|_| !running)
             && !addons(folder.unwrap_or(Path::new("."))).on.iter().any(|on| on == plugin)
@@ -339,8 +376,8 @@ pub fn command(
     };
     // shpool takes the PATH of /etc/environment where that has one, as on Ubuntu. Programs in the user's
     // home folder, often Claude Code itself, are not on it.
-    let path = std::env::var("PATH").ok().map(|path| ("PATH", path));
-    let vars = path.into_iter().chain(vars.iter().cloned()).filter(|(_, value)| !value.contains(['{', '}']));
+    let path = ("PATH", path::path().to_owned());
+    let vars = std::iter::once(path).chain(vars.iter().cloned()).filter(|(_, value)| !value.contains(['{', '}']));
     let vars = vars.map(|(name, value)| format!("{name}={value}"));
     let program: Vec<String> = std::iter::once("env".into()).chain(vars).chain(program).collect();
     if program.iter().any(|w| w.contains(['{', '}'])) {

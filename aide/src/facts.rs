@@ -182,7 +182,7 @@ const PATIENCE: Duration = Duration::from_secs(10);
 
 /// Output of a user's command, limited in time and size. Kills whatever it leaves running.
 fn output(root: &Path, run: &str) -> Result<String, String> {
-    let mut command = Command::new("sh");
+    let mut command = terminal::path::command("sh");
     command.args(["-c", run]).current_dir(root).process_group(0);
     let mut child = command
         .stdin(Stdio::null())

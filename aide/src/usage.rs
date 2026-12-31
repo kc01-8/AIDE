@@ -111,7 +111,7 @@ pub struct Plan {
 impl Plan {
     /// Asks Claude Code. Slow.
     pub fn ask() -> Self {
-        let out = std::process::Command::new("claude").args(["auth", "status", "--json"]).output();
+        let out = terminal::path::command("claude").args(["auth", "status", "--json"]).output();
         let auth: Value = out.ok().and_then(|o| serde_json::from_slice(&o.stdout).ok()).unwrap_or_default();
         let word = |v: &Value| v.as_str().unwrap_or_default().to_owned();
         let account = crate::trust::file().and_then(|f| std::fs::read_to_string(f).ok());

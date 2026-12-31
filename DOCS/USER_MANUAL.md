@@ -68,7 +68,7 @@ Hold Ctrl and click a web link in a terminal to open it in your browser.
 
 ### Closing the window
 AIDE stays in the tray, and agents go on. Click the icon to show the window or put it away, or right-click it for the agents, Stop all and Quit.
-Quit ends every agent and closes AIDE; the next start opens the same agents, and `/resume` brings a conversation back. A yellow light on the icon means an agent needs you. To have the window's x end AIDE instead, turn off
+Quit ends every agent and closes AIDE at once; the next start opens the same agents, and `/resume` brings a conversation back. A yellow light on the icon means an agent needs you. To have the window's x end AIDE instead, turn off
 "Stay in the tray when closed" in Settings.
 
 ### Two workspaces
@@ -225,7 +225,7 @@ lines spread out and each one shows its names. Looking never changes any files.
 Right of Now, faint and dotted, is what comes next. For a working agent that is a build or tests it is running (brighter), then a build, tests
 and docs it still owes after its last change, and messages you sent that wait their turn. For your project it is the next rows of the roadmap.
 
-In full screen every branch has the name of who made it. Agents commit as you with their own name behind it, such as `Sam:Alpha`, and with your
+In full screen every commit has its name, and every line the name of who made it. Agents commit as you with their own name behind it, such as `Sam:Alpha`, and with your
 address. Your agents have their own colors, and everyone else gets one from the style.
 
 - **Each agent works in its own copy** of the project, on its own branch: `aide/alpha`, `aide/bravo` and so on. A new copy

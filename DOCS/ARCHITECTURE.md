@@ -277,8 +277,13 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
   address stay the user's. Work accepted before that is known by its merge (`History::maker`).
 - **`Project.git` says whether agents have copies, not whether there is history.** A folder that gets Git while open shows its log at once, with every
   agent at its HEAD.
-- **Quit ends sessions by name** (`Project::set_of`), in every project except those another window has open. Then it stops shpool's
-  background process, found through its socket, if no session is left. `App.quitting` keeps the ended agents remembered as open.
+- **What agents did in earlier sessions stays on the timeline.** `Project::records` keeps the places of their session records in
+  `~/.local/share/aide/records/SESSION`. An agent that has no commits of its own gets a line from before its first step since its last merge, not from the
+  last commit.
+- **Desktop menus give a shorter PATH than terminals,** often without Claude Code. `terminal::path` asks the user's shell once, unless AIDE was started in a
+  terminal. Start programs with `path::command`, never `Command::new`, if they can be in the home folder.
+- **Quit ends sessions by name** (`Project::set_of`), in every project except those another window has open. `keep::end` tells all programs to close at once and
+  waits up to 3 seconds, because `shpool kill` takes half a second for each. Then it stops shpool's background process, found through its socket, if no session is left. `App.quitting` keeps the ended agents remembered as open.
 - **A full-screen timeline hides the agents but keeps their sizes** (`Places.tall`), so their programs do not redraw. Dragging it
   costs 2.1 ms per step against 1.6 ms at the usual size (1600x1000, 3,000 commits, two cores; `check.py scroll`).
 - **Keep the timeline's shapes in its `canvas::Cache`.** Rebuilding them on every frame cost 2 ms with 9,589 commits, even while

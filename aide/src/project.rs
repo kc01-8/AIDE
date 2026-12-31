@@ -93,18 +93,22 @@ impl Project {
         Ok(Self { name, root, shared, id, second: false, git })
     }
 
+    /// The same project as it is, or was, without Git.
+    fn without_git(&self) -> Self {
+        let plain = self.id.rsplit_once('-').map_or("project", |(name, _)| name);
+        let id = format!("{plain}-{:08x}", hash(&format!("{}/", self.root.display())));
+        Self { id, shared: self.root.clone(), git: false, ..self.clone() }
+    }
+
     /// The same project the way it was open before: agents that still run in the folder itself stay
     /// there, although it has Git by now. Slow: runs shpool.
     pub fn continued(self) -> Self {
         if !self.git {
             return self;
         }
-        let id = format!("{}-{:08x}", self.id.rsplit_once('-').map_or("", |(name, _)| name), hash(&format!("{}/", self.root.display())));
-        let before = format!("{id}-");
-        match keep::running().is_ok_and(|all| all.iter().any(|name| name.starts_with(&before))) {
-            true => Self { id, git: false, shared: self.root.clone(), ..self },
-            false => self,
-        }
+        let plain = self.without_git();
+        let before = format!("{}-", plain.id);
+        if keep::running().is_ok_and(|all| all.iter().any(|name| name.starts_with(&before))) { plain } else { self }
     }
 
     /// Agent `i` in the names of branches, folders and sessions.
@@ -160,6 +164,36 @@ impl Project {
         let (_, hash) = id.rsplit_once('-')?;
         let ours = AGENTS.iter().any(|a| a.eq_ignore_ascii_case(agent)) && hash.len() == 8 && hash.bytes().all(|b| b.is_ascii_hexdigit());
         ours.then(|| format!("{id}{second}"))
+    }
+
+    /// The records of agent `i`'s sessions so far, oldest first. `now` is the one it writes now, and is kept
+    /// for later.
+    pub fn records(&self, i: usize, now: &str) -> Vec<String> {
+        let Ok(folder) = data().map(|d| d.join("records")) else { return Vec::new() };
+        let read = |session: &str| std::fs::read_to_string(folder.join(session)).unwrap_or_default();
+        // Also from when it worked in the folder itself.
+        let own = read(&self.session(i));
+        let before = if self.git { read(&self.without_git().session(i)) } else { String::new() };
+        let mut all: Vec<String> = before.lines().chain(own.lines()).map(str::to_owned).collect();
+        if now.is_empty() || all.iter().any(|r| r == now) {
+            return all;
+        }
+        let mut new = vec![now.to_owned()];
+        // Claude Code keeps the records of each folder together, in one named after its path. Nobody else
+        // works in an agent's copy, so all of those are its own.
+        let copy = self.session(i).replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+        let own_folder = Path::new(now).parent().filter(|f| self.git && f.to_string_lossy().ends_with(&copy));
+        if all.is_empty() && let Some(folder) = own_folder {
+            let files = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|f| f.path());
+            let files = files.filter(|f| f.extension().is_some_and(|e| e == "jsonl") && f != Path::new(now));
+            let mut files: Vec<_> = files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f))).collect();
+            files.sort();
+            new.splice(0..0, files.into_iter().map(|(_, f)| f.to_string_lossy().into_owned()));
+        }
+        let text: String = own.lines().map(str::to_owned).chain(new.iter().cloned()).map(|l| l + "\n").collect();
+        let _ = std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(folder.join(self.session(i)), text));
+        all.extend(new);
+        all
     }
 
     /// Keeps which agents are open for the next start.

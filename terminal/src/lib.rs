@@ -7,6 +7,7 @@ mod keys;
 mod links;
 pub mod measure;
 mod paint;
+pub mod path;
 pub mod session;
 mod view;
 

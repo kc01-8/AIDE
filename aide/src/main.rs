@@ -586,6 +586,7 @@ fn watch(project: &Project, on: impl Fn() -> bool, tell: impl Fn(Message)) {
     let (mut states, mut usage, mut branches) = (Default::default(), Usage::default(), 0);
     let mut documents = None;
     let mut followers: [Follower; 4] = Default::default();
+    let mut records: [Option<String>; 4] = Default::default();
     while on() {
         let now = project.states();
         if now != states {
@@ -598,7 +599,14 @@ fn watch(project: &Project, on: impl Fn() -> bool, tell: impl Fn(Message)) {
             tell(Message::Usage(now.into()));
         }
         let mut moved = false;
-        for (follower, session) in followers.iter_mut().zip(&usage.sessions) {
+        for (i, (follower, session)) in followers.iter_mut().zip(&usage.sessions).enumerate() {
+            if records[i].as_ref() != Some(&session.record) {
+                // Those read before have nothing new, which is quickly seen.
+                for old in project.records(i, &session.record) {
+                    moved |= follower.follow(&old);
+                }
+                records[i] = Some(session.record.clone());
+            }
             moved |= follower.follow(&session.record);
         }
         if moved {
@@ -800,6 +808,9 @@ impl App {
     }
 
     fn tray_act(&mut self, act: tray::Act) -> Task<Message> {
+        if self.quitting {
+            return Task::none();
+        }
         match act {
             tray::Act::There => self.in_tray = true,
             tray::Act::Gone => {
@@ -2150,6 +2161,8 @@ impl App {
         let spaces = std::iter::once(&self.here).chain(self.other.as_deref());
         let own: Vec<String> = spaces.filter_map(|s| Some(s.project.as_ref()?.set())).collect();
         self.quitting = true;
+        // Gone at once, while the agents close.
+        self.tray = None;
         let hide = self.hide();
         let end = away(
             move || {
