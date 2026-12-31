@@ -10,6 +10,8 @@
   <img src="assets/demo.gif" alt="Four agents at work in AIDE, agents being removed and added, live graphs, styles and the timeline">
 </p>
 
+<div align="center">
+
 One Claude Code is easy. With four, you spend the day hunting for the terminal that's waiting on you, and working out which
 one broke the build.
 
@@ -24,6 +26,8 @@ each one did, which tests passed and what's coming next.
 
 It runs on Linux and doesn't need a graphics card. And it can look like a quiet gray editor or like Nyan Cat, whichever gets
 you through the day.
+
+</div>
 
 ## Build
 
