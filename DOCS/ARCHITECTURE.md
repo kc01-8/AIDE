@@ -239,6 +239,8 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
 - **Each level of backgrounds is its own Iced layer,** because within a layer images always cover plain areas.
 - **A new worktree of a trusted project opens without Claude Code's trust question.** In an untrusted one every agent would ask, so only the first
   opens, and the others (`Space.held`) once the answer is in Claude Code's own file or the first agent reports something. AIDE never writes there.
+- **shpool gives sessions the `PATH` of `/etc/environment`** where that has one, as on Ubuntu. `keep::command` starts programs through
+  `env PATH=…` for that reason.
 - **Without Git (`Project.git` is false) every agent's place is the user's folder itself.** Nothing of AIDE may be written there, and what resets or
   commits must stop first: `work`, `changes`, `accept`, `discard`, and all of `claim.rs`. Its sessions have another ID than with Git, so that a
   project that gets Git later does not continue sessions in the wrong folder.

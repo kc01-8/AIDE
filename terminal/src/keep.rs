@@ -305,6 +305,12 @@ pub fn command(
     } else {
         program
     };
+    // shpool takes the PATH of /etc/environment where that has one, as on Ubuntu. Programs in the user's
+    // home folder, often Claude Code itself, are not on it.
+    let program = match std::env::var("PATH") {
+        Ok(path) if !path.contains(['{', '}']) => [vec!["env".into(), format!("PATH={path}")], program].concat(),
+        _ => program,
+    };
     if program.iter().any(|w| w.contains(['{', '}'])) {
         return Err("a kept program cannot be given { or }; put them in a file".into());
     }

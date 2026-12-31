@@ -13,6 +13,10 @@
 
 ---
 
+## 2026-12-31 — Ubuntu finds Claude Code
+- Agents get the `PATH` that AIDE was started with. On Ubuntu they got the system's own, which leaves out programs in the home folder, such as
+  Claude Code.
+
 ## 2026-12-31 — Open any folder
 - **Git is not needed any more.** Any folder opens. Without Git, or before the first commit, all agents work in the folder itself, so there is
   nothing to accept or discard, and claims are off.
