@@ -49,12 +49,6 @@ style = "aide"
 #: schema = "vim"
 #: graphs = "Alt+Shift+G"
 
-# Commands for the master prompt: what you type, and exactly what the agent gets.
-# One with the name of a command AIDE has changes what that one sends.
-#: [commands]
-#: "ship it" = "Commit your changes and tag a release."
-#: "review" = "/code-review high"
-
 # The whole app.
 #: [background]
 #: image = "~/Pictures/wallpaper.jpg"

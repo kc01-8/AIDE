@@ -8,7 +8,7 @@ use crate::project::AGENTS;
 use crate::style::{self, Fill, Look, Rgb8};
 use crate::master;
 use crate::ui::{self, Kind, field, push, swatch, switch, words};
-use crate::{App, MIDDLE, Message, agent, commands, wayland};
+use crate::{App, MIDDLE, Message, agent, wayland};
 use iced::widget::{column, container, row, space, text};
 use iced::{Element, Length, Theme};
 
@@ -23,11 +23,6 @@ pub struct Draft {
     pub capture: Option<Act>,
     pub bad_key: Option<(Act, String)>,
     pub fonts: Vec<String>,
-    /// A command being written: what to type, and what the agent gets.
-    pub command: (String, String),
-    /// The one it replaces.
-    pub editing: Option<String>,
-    pub bad_command: Option<&'static str>,
 }
 
 const COLOR_KEYS: [&str; 4] = ["alpha", "bravo", "charlie", "delta"];
@@ -105,7 +100,7 @@ impl App {
         let page = column![
             section("Style", self.styles()),
             section("Agents", self.agents()),
-            section("Commands", self.command_list()),
+            section("Master prompt", self.master_prompt()),
             section("Keys", self.key_list()),
             section("Terminals", self.terminals()),
             section("Window", self.window_part()),
@@ -148,7 +143,7 @@ impl App {
         column(rows).spacing(9).into()
     }
 
-    fn command_list(&self) -> Element<'_, Message> {
+    fn master_prompt(&self) -> Element<'_, Message> {
         let now = self.settings.master.as_str();
         let models = [("Sonnet", "sonnet"), ("Haiku", "haiku"), ("Off", master::OFF)];
         let models = models.map(|(label, model)| choice(label, now == model, Message::Change(vec![Change::new(&["master"], model)])));
@@ -157,41 +152,10 @@ impl App {
             _ if self.master.is_none() => "Needs Claude Code.",
             _ => "Reads lines that are not a command. Counts toward your Claude plan.",
         };
-        let model = line("Master prompt", LONG, row(models).spacing(6)).push(note(about));
+        let model = line("Model", LONG, row(models).spacing(6)).push(note(about));
         let suggest = |on| Message::Change(vec![Change::new(&["suggestions"], on)]);
         let suggest = line("Suggest commands", LONG, switch(self.settings.suggestions, suggest));
-        let switches = column![model.height(30), suggest.height(30)].spacing(4);
-
-        let small = |name, press| ui::button_in(words(name).size(12), style::ink(), Kind::Plain).padding([2, 9]).on_press(press);
-        let known = commands::now();
-        let mut list = column![row![container(note("Command")).width(LABEL), note("Sends exactly")].spacing(9)].spacing(4);
-        for c in known.iter() {
-            let send = container(words(c.send.as_str()).color(style::quiet())).width(420).clip(true);
-            let mut line = line(c.name.as_str(), LABEL, send).push(small("Edit", Message::EditCommand(c.name.clone())));
-            if c.own {
-                let label = if commands::is_ours(&c.name) { "Reset" } else { "Remove" };
-                line = line.push(small(label, Message::RemoveCommand(c.name.clone())));
-            }
-            list = list.push(line.height(26));
-        }
-        let (name, send) = &self.draft.command;
-        let add = if self.draft.editing.is_some() { "Save" } else { "Add" };
-        let mut new = row![
-            field(name, "New command", LABEL, Message::CommandName).on_submit(Message::AddCommand),
-            field(send, "Exact text to send", 420.0, Message::CommandSend).on_submit(Message::AddCommand),
-            push(add, if name.is_empty() { Kind::Plain } else { Kind::Main }, Message::AddCommand),
-        ];
-        if let Some(why) = self.draft.bad_command {
-            new = new.push(wrong(why));
-        }
-        let list = list.push(space().height(2)).push(new.spacing(9).align_y(MIDDLE));
-
-        let mut app: Vec<Element<_>> =
-            commands::APP.iter().map(|(name, does)| line(*name, 110.0, note(*does)).height(22).into()).collect();
-        let rest = app.split_off(app.len().div_ceil(2));
-        let app = row![column(app).width(LABEL + 130.0), column(rest)].spacing(16);
-        let app = column![note("In AIDE itself"), app].spacing(6);
-        column![switches, list, app].spacing(16).into()
+        column![model.height(30), suggest.height(30)].spacing(4).into()
     }
 
     fn key_list(&self) -> Element<'_, Message> {

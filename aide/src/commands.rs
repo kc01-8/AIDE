@@ -1,21 +1,17 @@
 //! The commands the master prompt knows, and the words that mean an agent. A command is a name and the
-//! exact text it sends. Ours are in `commands.toml`, the user's in the settings, and the agents' names
-//! and colours are looked up at the moment someone types.
+//! exact text it sends: see `commands.toml`. The agents' names and colours are looked up at the moment
+//! someone types.
 
 use crate::agent;
 use crate::style::{self, Rgb8};
 use serde::Deserialize;
-use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock, RwLock};
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub name: String,
     pub send: String,
-    /// The text is the user's, for a command of theirs or in place of ours.
-    #[serde(skip)]
-    pub own: bool,
 }
 
 impl Command {
@@ -30,70 +26,8 @@ struct File {
     command: Vec<Command>,
 }
 
-/// What the app does itself, and what the settings say about it.
-pub const APP: [(&str, &str); 10] = [
-    ("stop", "Stop agents that are working"),
-    ("open", "Open a closed agent"),
-    ("full", "Show one agent full screen"),
-    ("changes", "Show an agent's changes"),
-    ("accept", "Accept an agent's work"),
-    ("discard", "Throw away an agent's work"),
-    ("graphs", "Open the graphs"),
-    ("settings", "Open the settings"),
-    ("roadmap", "Show or hide the roadmap"),
-    ("keys", "Show the keyboard shortcuts"),
-];
-
-static NOW: LazyLock<RwLock<Arc<Vec<Command>>>> = LazyLock::new(|| RwLock::new(Arc::new(ours())));
-
-fn ours() -> Vec<Command> {
-    toml::from_str::<File>(include_str!("../commands.toml")).expect("a test reads it").command
-}
-
-pub fn now() -> Arc<Vec<Command>> {
-    NOW.read().unwrap_or_else(|e| e.into_inner()).clone()
-}
-
-/// Adds the user's own. One with the name of ours changes what that one sends.
-pub fn set(own: &BTreeMap<String, String>) {
-    *NOW.write().unwrap_or_else(|e| e.into_inner()) = Arc::new(with(own));
-}
-
-fn with(own: &BTreeMap<String, String>) -> Vec<Command> {
-    let mut all = ours();
-    for (name, send) in own {
-        let send = send.trim().to_owned();
-        match all.iter_mut().find(|c| same(&c.name, name)) {
-            Some(ours) => (ours.send, ours.own) = (send, true),
-            None => all.push(Command { name: name.clone(), send, own: true }),
-        }
-    }
-    all
-}
-
-pub fn is_ours(name: &str) -> bool {
-    ours().iter().any(|c| same(&c.name, name))
-}
-
-pub fn same(a: &str, b: &str) -> bool {
-    plain(a) == plain(b)
-}
-
-/// Why this cannot be a command of the user's.
-pub fn bad(name: &str, send: &str) -> Option<&'static str> {
-    let words = plain(name);
-    if words.is_empty() {
-        Some("Needs a name")
-    } else if name.chars().count() > 40 || name.contains(':') || name.contains('\n') {
-        Some("At most 40 letters, no colon")
-    } else if APP.iter().any(|(app, _)| words == [*app]) || words.iter().all(|w| agent_word(w).is_some()) {
-        Some("AIDE uses that word itself")
-    } else if send.trim().is_empty() {
-        Some("Needs a text to send")
-    } else {
-        None
-    }
-}
+pub static ALL: LazyLock<Vec<Command>> =
+    LazyLock::new(|| toml::from_str::<File>(include_str!("../commands.toml")).expect("a test reads it").command);
 
 /// The words that matter, in small letters.
 fn plain(text: &str) -> Vec<String> {
@@ -106,7 +40,7 @@ pub fn find(text: &str) -> Option<Command> {
     if words.is_empty() {
         return None;
     }
-    now().iter().find(|c| plain(&c.name) == words).cloned()
+    ALL.iter().find(|c| plain(&c.name) == words).cloned()
 }
 
 /// The agent with this name or number, or else the one whose colour this is.
@@ -170,23 +104,11 @@ mod tests {
 
     #[test]
     fn our_commands_are_known_by_name() {
-        for command in ours() {
+        for command in ALL.iter() {
             assert_eq!(find(&command.name), Some(command.clone()));
         }
         assert_eq!(find("Run the tests, please!").unwrap().send, "Run all tests.");
         assert!(find("clear the cache").is_none() && find("all").is_none() && find("add tests").is_none());
-    }
-
-    #[test]
-    fn the_user_can_change_ours_and_add_more() {
-        let own = [("Review", "/code-review high"), ("ship it", " Commit and tag it. ")];
-        let all = with(&own.map(|(a, b)| (a.to_owned(), b.to_owned())).into());
-        assert_eq!(all.len(), ours().len() + 1);
-        let sends = |name: &str| all.iter().find(|c| c.name == name).map(|c| (c.send.as_str(), c.own));
-        assert_eq!(sends("review"), Some(("/code-review high", true)));
-        assert_eq!(sends("ship it"), Some(("Commit and tag it.", true)));
-        assert_eq!(sends("clear"), Some(("/clear", false)));
-        assert!(is_ours("review") && !is_ours("ship it"));
     }
 
     #[test]
@@ -201,11 +123,5 @@ mod tests {
         let two = [[80, 160, 255], [90, 165, 255], [255, 180, 70], [240, 240, 240]];
         assert_eq!(colored("blue", &two), None);
         assert_eq!(colored("white", &two), Some(3));
-    }
-
-    #[test]
-    fn what_cannot_be_a_command() {
-        assert!(bad("stop", "x").is_some() && bad("bravo", "x").is_some() && bad(" ", "x").is_some());
-        assert!(bad("ship it", " ").is_some() && bad("ship it", "Commit and tag it.").is_none());
     }
 }

@@ -118,7 +118,7 @@
 
 ### commands.toml — the commands for agents: `name` and `send` (the exact text)
 
-### src/commands.rs — the commands: `now()`, `set(&own)`, `find(text) -> Option<Command>`, `is_ours(name)`, `same(a, b)`, `bad(name, send)`, `Command { name, send, own }`, `APP` (what AIDE does itself)
+### src/commands.rs — the commands: `ALL`, `find(text) -> Option<Command>`, `Command { name, send }`
 - `Command::is_slash()`. `agent_word(word)`, `colored(word, agents)`, `color_word(i)` — names, numbers and colours.
 
 ### src/master.rs — the master prompt's own Claude: `start(tell) -> Sender<Job>`, `installed()`, `short(text, most)`, `OFF`

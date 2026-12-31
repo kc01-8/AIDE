@@ -300,26 +300,28 @@ try:
             return os.path.exists(f"{copy(agent)}/{name}")
 
         os.makedirs(f"{home}/config/aide")
-        with open(f"{home}/config/aide/settings.toml", "w") as f:
-            f.write('[commands]\n"note it" = "echo noted >> noted.txt"\n')
+        # The command "commit" sends "Commit your changes.", which the shell in place of Claude Code can run too.
+        with open(f"{home}/bin/Commit", "w") as f:
+            f.write("#!/bin/sh\necho noted >> noted.txt\n")
+        os.chmod(f"{home}/bin/Commit", 0o755)
         app = start()
         time.sleep(3)
         key("Alt_L+Up")
-        write("note it\n")
+        write("commit\n")
         time.sleep(1)
         expect("a command sends its text to the agent in use", has("alpha", "noted.txt") and not has("bravo", "noted.txt"))
-        write("note it on the orange one\n")
+        write("commit on the orange one\n")
         time.sleep(1)
         expect("a color means the agent that has it", has("charlie", "noted.txt") and not has("bravo", "noted.txt"))
         with open(f"{home}/config/aide/settings.toml", "a") as f:
-            f.write('[colors]\nbravo = "#ff9020"\ncharlie = "#5cbaf4"\n[names]\ndelta = "Dora"\n')
+            f.write('\n[colors]\nbravo = "#ff9020"\ncharlie = "#5cbaf4"\n[names]\ndelta = "Dora"\n')
         time.sleep(1)
-        write("note it on the orange one\n")
+        write("commit on the orange one\n")
         time.sleep(1)
         expect("and changes when the settings do", has("bravo", "noted.txt"))
-        write("note it dora")
+        write("commit dora")
         time.sleep(0.3)
-        shot("commands-known")  # note it: Dora
+        shot("commands-known")  # Commit your changes.: Dora
         key("Return")
         time.sleep(1)
         expect("so do names", has("delta", "noted.txt"))
@@ -343,13 +345,13 @@ try:
         master = f"{home}/data/aide/master"
         with open(f"{master}/{os.listdir(master)[0]}/CLAUDE.md") as f:
             quickstart = f.read()
-        expect("its file has the project, the agents' names and the user's commands",
-               all(w in quickstart for w in ("Name: shop", "- Dora,", "- note it: sends", "## Now", "- Alpha: free, in use")))
-        means("make a note", {"do": "run", "command": "note it", "to": ["alpha"]}, wait=3)
+        expect("its file has the project, the agents' names and the commands",
+               all(w in quickstart for w in ("Name: shop", "- Dora,", "- commit: sends", "## Now", "- Alpha: free, in use")))
+        means("make a note", {"do": "run", "command": "commit", "to": ["alpha"]}, wait=3)
         write("make a note\n")
         time.sleep(0.5)
         shot("commands-waiting")  # make a note …
-        write("bravo: note it\n")
+        write("bravo: commit\n")
         time.sleep(0.6)
         expect(f"the prompt can be used while Claude reads {noted('bravo'), noted('alpha')}", noted("bravo") == 2 and noted("alpha") == 1)
         time.sleep(2)
@@ -610,26 +612,12 @@ try:
 
         scroll(5)
         shot("settings-master")
-        click(140, 754)
-        write("ship it")
-        click(450, 754)
-        write("commit and tell me")
-        click(699, 754)
-        time.sleep(0.7)
-        expect("a command of one's own", settings().get("commands") == {"ship it": "commit and tell me"})
-        click(694, 507)  # Edit "review"
-        scroll(1)
-        shot("settings-edit")
-        click(450, 724)
-        write(" high\n")
-        time.sleep(0.7)
-        expect("our own command can send something else", settings().get("commands", {}).get("review") == "/code-review high")
-        shot("settings-edited")
-        click(370, 322)
+        click(448, 348)
+        time.sleep(0.6)
+        expect("another model for the master prompt", settings().get("master") == "haiku")
+        click(370, 382)
         time.sleep(0.6)
         expect("a switch turns something off", settings().get("suggestions") is False)
-        shot("settings-commands")
-        scroll(8)
         shot("settings-keys-list")
         click(275, 523)
         key("Alt_L+2")

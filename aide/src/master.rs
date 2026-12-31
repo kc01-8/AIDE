@@ -208,7 +208,7 @@ fn quickstart(project: &Project) -> String {
         let folder = project.place(i).unwrap_or_default();
         format!("- {}{color}: branch {}, folder {}", agent::name(i), branch(i), folder.display())
     });
-    let commands = commands::now().iter().map(|c| format!("- {}: sends `{}`", c.name, c.send)).collect::<Vec<_>>();
+    let commands = commands::ALL.iter().map(|c| format!("- {}: sends `{}`", c.name, c.send)).collect::<Vec<_>>();
     let tests = tests(project.root());
     include_str!("../master.md")
         .replace("{project}", &project.name)
@@ -347,7 +347,7 @@ fn one(part: &Value, line: &str, all: &mut Vec<Said>) -> Result<(), String> {
     match what {
         "say" if !text.is_empty() => all.push(Said::Say(short(text, 200))),
         "send" if !text.is_empty() => {
-            let order = match commands::now().iter().find(|c| c.send == text) {
+            let order = match commands::ALL.iter().find(|c| c.send == text) {
                 Some(command) => Order::Run(who, command.clone()),
                 // To Claude Code these are commands of its own and of the shell, which only the person gives.
                 None if text.starts_with(['/', '!', '#']) && !line.contains(text) => return Err(format!("Not sent: {}", short(text, 60))),

@@ -83,8 +83,7 @@ choose: `compact all`, `run all tests on bravo`.
 | `status` | Give me a short status update. |
 | `continue` | Continue. |
 
-Change what they send, or add your own, in Settings, Commands. Texts that start with `/` are Claude Code's own commands and skip
-agents that are still working. Up brings back the last line you sent.
+Texts that start with `/` are Claude Code's own commands and skip agents that are still working. Up brings back the last line you sent.
 
 **Everything else is read by Claude.** It knows the agents, what each one is doing, your project and your commands, so you can write
 as you would to a person:
@@ -99,7 +98,7 @@ out first, and Enter does them. Up brings your own words back instead. If Claude
 reason, and Tab and Enter send it to an agent directly.
 
 This Claude has no tools: it cannot read your files or run anything, only hand out work. It counts toward your Claude plan. Exact
-commands and lines that begin with a name never go through it. Settings, Commands has the choice between Sonnet and Haiku, which is faster but
+commands and lines that begin with a name never go through it. Settings, Master prompt has the choice between Sonnet and Haiku, which is faster but
 makes more mistakes, and Off, which sends such lines to a free agent as they are. What it is told about your project is in
 `~/.local/share/aide/master/`.
 
@@ -158,7 +157,7 @@ The Settings button is at the top right. Everything shows at once and is written
 |---|---|
 | Style | 28 looks for the whole app, its terminals and its graphs. **Make your own** copies the current one to a file and opens it |
 | Agents | Names and colors. **Style's color** goes back to the one from the style |
-| Commands | Each command and what it sends, commands of your own, the model that reads the master prompt, suggestions |
+| Master prompt | Which Claude model reads it, or none, and suggestions |
 | Keys | Four sets of keys, and a key of your choice for anything. Click one, then press the new one. Escape keeps the old one |
 | Terminals | Text size and font |
 | Window | System title bar and borders, opacity, and blur. The last two need Wayland |

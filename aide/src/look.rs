@@ -28,7 +28,6 @@ pub struct Settings {
     pub colors: Colors,
     /// `schema`, and actions with a key of their own.
     pub keys: BTreeMap<String, String>,
-    pub commands: BTreeMap<String, String>,
     /// The Claude model that reads the master prompt, or "off".
     pub master: String,
     pub suggestions: bool,
@@ -49,7 +48,6 @@ impl Default for Settings {
             names: Default::default(),
             colors: Default::default(),
             keys: Default::default(),
-            commands: Default::default(),
             master: "sonnet".into(),
             suggestions: true,
             background: Default::default(),
@@ -197,11 +195,6 @@ impl Settings {
         })?;
         s.names.check()?;
         Keys::new(&s.keys)?;
-        for (name, send) in &s.commands {
-            if let Some(why) = crate::commands::bad(name, send) {
-                return Err(format!("settings: the command \"{name}\" does not work. {why}"));
-            }
-        }
         if s.master.is_empty() || s.master.starts_with('-') || s.master.contains(char::is_whitespace) {
             return Err("settings: master is a Claude model, such as \"sonnet\", or \"off\"".into());
         }

@@ -13,6 +13,11 @@
 
 ---
 
+## 2026-12-30 — No command list in the settings
+- **The list of commands, its editor and `[commands]` in `settings.toml` are gone.** The commands themselves work as before.
+- The section is called Master prompt now, with the model and suggestions.
+- Code: `commands::ALL` replaces `now`, `set`, `bad`, `same`, `is_ours` and `APP`.
+
 ## 2026-12-30 — Claude runs the master prompt
 - **Lines that are not an exact command are read by Sonnet,** which knows the agents, their tasks, the project, its tests and what is
   running. One line can give several agents different work. Exact commands and `bravo: ...` still go straight through.

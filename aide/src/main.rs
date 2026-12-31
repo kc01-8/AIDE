@@ -88,9 +88,10 @@ Alt+Down            go to the timeline. Again: full screen, and back. Arrows mov
 Escape              from the prompt, timeline or graphs back to the agent
 
 In the prompt, \"Bravo: use CSV instead\" or \"tell bravo to use CSV\" goes to Bravo, and \"all: ...\" to
-everyone, just as you wrote it. Tab picks an agent without a name. These commands also run at once: stop, open, full, changes, accept, discard, clear, compact, run all tests, build, commit, review,
-status, continue, graphs, settings, roadmap, keys. Add a name or \"all\", such as \"compact all\". The
-settings have the whole list, commands of your own, and other keys for everything.
+everyone, just as you wrote it. Tab picks an agent without a name. These commands also run at once:
+stop, open, full, changes, accept, discard, clear, compact, run all tests, fix tests, build, commit,
+review, update docs, status, continue, graphs, settings, roadmap, keys. Add a name or \"all\", such as
+\"compact all\".
 
 Everything else is read by Claude, which decides who gets what. That counts toward your Claude plan. The
 settings can change its model or turn it off. Then such lines go to a free agent.";
@@ -259,11 +260,6 @@ enum Message {
     Change(Vec<Change>),
     Name(usize, String),
     Hex(usize, String),
-    CommandName(String),
-    CommandSend(String),
-    AddCommand,
-    EditCommand(String),
-    RemoveCommand(String),
     Capture(Act),
     Captured(Physical, Modifiers),
     OwnStyle,
@@ -961,37 +957,6 @@ impl App {
                     self.change(vec![Change::new(&settings_page::about("colors", i), style::hex(color.0))]);
                 }
             }
-            Message::CommandName(name) => (self.draft.command.0, self.draft.bad_command) = (name, None),
-            Message::CommandSend(send) => (self.draft.command.1, self.draft.bad_command) = (send, None),
-            Message::AddCommand => {
-                self.end_capture();
-                let (name, send) = (self.draft.command.0.trim(), self.draft.command.1.trim());
-                self.draft.bad_command = commands::bad(name, send);
-                if self.draft.bad_command.is_none() {
-                    let mut changes = Vec::new();
-                    if let Some(old) = self.draft.editing.take().filter(|old| old != name) {
-                        changes.push(Change::none(&["commands", &old]));
-                    }
-                    changes.push(Change::new(&["commands", name], send));
-                    self.change(changes);
-                    self.draft.command = Default::default();
-                }
-            }
-            Message::EditCommand(name) => {
-                self.end_capture();
-                let send = commands::now().iter().find(|c| c.name == name).map(|c| c.send.clone()).unwrap_or_default();
-                (self.draft.command, self.draft.editing) = ((name.clone(), send), Some(name));
-                self.draft.bad_command = None;
-            }
-            Message::RemoveCommand(name) => {
-                self.end_capture();
-                if self.draft.editing.as_ref() == Some(&name) {
-                    (self.draft.command, self.draft.editing) = Default::default();
-                }
-                let written = self.settings.commands.keys().filter(|key| commands::same(key, &name));
-                let changes = written.map(|key| Change::none(&["commands", key])).collect();
-                self.change(changes);
-            }
             Message::Capture(act) => {
                 self.draft.bad_key = None;
                 self.draft.capture = Some(act);
@@ -1166,7 +1131,6 @@ impl App {
         style::wear(&self.look, self.settings.colors.all());
         self.theme = theme();
         agent::rename(self.settings.names.all());
-        commands::set(&self.settings.commands);
         match keys::Keys::new(&self.settings.keys) {
             Ok(keys) => keys::set(keys),
             Err(why) => wrong.push(why),
