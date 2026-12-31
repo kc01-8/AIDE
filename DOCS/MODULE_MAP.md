@@ -248,19 +248,28 @@
 ### install-test.sh — `PACKAGE [CHECK...]`: installs a package as root and runs `test.sh`
 ### test.sh — `[CHECK...]`: runs `aide/check.py` against the program in `$AIDE` (`/usr/bin/aide`)
 ### notes.sh — `VERSION`: prints its release notes, and fails if the version or the change log's mark does not fit
-### apt.sh — `FOLDER`: signed apt source of `dist/*.deb`
+### apt.sh — `FOLDER`: signed apt source of `dist/*.deb`, with the website
+### site.sh — `FOLDER`: puts the website together: `site/`, the logo and the picture for links
+### apt-copy.sh — `FOLDER VERSION`: copies the apt source that is online, and fails if anything about it is not ours
 ### aur/build.sh — `aide-bin|aide-git FOLDER`: builds the AUR package from this checkout
 ### aur/publish.sh — `PACKAGE...`: sets version and checksum, and pushes to the AUR
 ### aur/*/PKGBUILD, aide.desktop — what gets packaged
 
-## .github/workflows/ — `test.yml` (every push), `release.yml` (tags `v*`)
+## .github/workflows/ — `test.yml` (every push), `release.yml` (tags `v*`), `site.yml` (the website changed)
+
+## site/ — the website
+
+### index.html, style.css — text and look. The colors are variables with the names of the app's styles
+### app.js — `setStyle`, `drawPast` (both timelines), the small AIDE (`JOBS`, `order(line)`, `give`, `accept`, `advance`), the day (`DAY`, `SAYS`), install commands (`WAYS`)
+### styles.js — made by `tools/site_styles.py`. demo.mp4, demo.jpg — made by `tools/demo.py`. fonts/ — Zilla Slab, Inter, JetBrains Mono (OFL)
 
 ## tools/ — shared by the check scripts
 
 ### hidden_screen.py — `display(name, size)`, `start(env, *command)`, `key("Alt_L+2")`, `resize(w, h)`, `write`, `move`, `button`, `shot(env, name)`, `listen()`, `asked()` (requests to the desktop)
 
 ### readme_features.py — `[--check]`: makes the README's Features section from Part II of the manual, and fails if the manual leaves out a style, graph, command or shortcut
-### demo.py — `[CLIP.gif]`: records the README's clip on a hidden display. Run it again after a visible change
+### site_styles.py — `[--check]`: makes `site/styles.js` from `aide/styles/`
+### demo.py — `[CLIP.gif|CLIP.mp4]`: records the README's clip, or the website's on a hidden display. Run it again after a visible change
 ### demo_agent.py — the scripted agent in it. Writes the status, usage and session record that AIDE reads from a real one
 ### portal.py — `COMMAND...`: stands in for the desktop's file dialog, for the test `asks_the_portal`
 ### capture.py — `PICTURE WxH COMMAND... [+ COMMAND...]`: a picture of programs on a virtual KDE Wayland desktop

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Records the clip in the README: AIDE on a hidden display, with scripted agents in a made-up project.
+"""Records the clip in the README, or the one on the website (site/demo.mp4): AIDE on a hidden display, with scripted agents in a made-up project.
 
-Usage: tools/demo.py [CLIP.gif]     Needs Xvfb, ffmpeg, libXtst, shpool, and a release build of aide.
+Usage: tools/demo.py [CLIP.gif|CLIP.mp4]     Needs Xvfb, ffmpeg, libXtst, shpool, and a release build of aide.
 """
 import json, os, random, shutil, subprocess, sys, tempfile, threading, time
 
@@ -186,8 +186,16 @@ for (start, speed), end in zip(marks, [m[0] for m in marks[1:]] + [ended]):
     a, b = start - began + offset, end - began + offset
     parts.append(f"[0:v]trim={a:.3f}:{b:.3f},setpts=(PTS-STARTPTS)/{speed}[v{len(parts)}]")
 joined = "".join(f"[v{n}]" for n in range(len(parts)))
-graph = ";".join(parts) + f";{joined}concat=n={len(parts)},fps={FPS},scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
 os.makedirs(os.path.dirname(CLIP), exist_ok=True)
-subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", raw, "-filter_complex", graph, "-loop", "0", CLIP], check=True)
+if CLIP.endswith(".mp4"):
+    # For the website, with its first picture beside it.
+    graph = ";".join(parts) + f";{joined}concat=n={len(parts)},fps=30,format=yuv420p"
+    out = ["-an", "-c:v", "libx264", "-preset", "veryslow", "-crf", "23", "-movflags", "+faststart"]
+else:
+    graph = ";".join(parts) + f";{joined}concat=n={len(parts)},fps={FPS},scale=960:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=200:stats_mode=full[p];[b][p]paletteuse=dither=none:diff_mode=rectangle"
+    out = ["-loop", "0"]
+subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", raw, "-filter_complex", graph, *out, CLIP], check=True)
+if CLIP.endswith(".mp4"):
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", CLIP, "-frames:v", "1", "-q:v", "3", CLIP[:-4] + ".jpg"], check=True)
 print(f"{CLIP}: {os.path.getsize(CLIP) / 1e6:.1f} MB, {sum((b - a[0]) / a[1] for a, b in zip(marks, [m[0] for m in marks[1:]] + [ended])):.1f} s")
 shutil.rmtree(home, ignore_errors=True)

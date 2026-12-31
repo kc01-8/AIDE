@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; media-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+<title>AIDE: a new IDE for the Age of AI</title>
+<meta name="description" content="Run four Claude Code agents on the same project and see what all of them are doing on one screen. Free and open source, for Linux.">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#08090f">
+<meta property="og:title" content="AIDE">
+<meta property="og:description" content="A new IDE for the Age of AI, rebuilt from first principles.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://kc01-8.github.io/AIDE/">
+<meta property="og:image" content="https://kc01-8.github.io/AIDE/social.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="canonical" href="https://kc01-8.github.io/AIDE/">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/zilla-slab-600.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="bar wrap">
+  <a class="brand" href="#top"><img src="icon.svg" width="34" height="34" alt="">AIDE</a>
+  <nav>
+    <a href="#styles">Styles</a>
+    <a href="#install">Install</a>
+    <a href="https://github.com/kc01-8/AIDE">GitHub</a>
+  </nav>
+</header>
+
+<main id="main">
+<section class="hero wrap" id="top">
+  <h1>A new IDE for the Age of AI, rebuilt from first principles.</h1>
+  <div class="intro">
+    <p>Run four Claude Code agents on the same project and see what all of them are doing on one screen.</p>
+    <p class="actions"><a class="button main" href="#install">Install</a><a class="button" href="https://github.com/kc01-8/AIDE">See the code</a></p>
+  </div>
+</section>
+
+<section class="wrap try" aria-label="Try AIDE">
+  <div class="app" id="app">
+    <div class="titlebar">
+      <div class="lights" id="lights"></div>
+      <button class="close" id="close" aria-label="Close the window"><svg viewBox="0 0 12 12" width="12" height="12" aria-hidden="true"><path d="M1 1 11 11M11 1 1 11"/></svg></button>
+    </div>
+    <form class="prompt" id="form" autocomplete="off">
+      <label for="line" aria-label="Prompt for all agents">&gt;</label>
+      <input id="line" name="line" spellcheck="false" autocapitalize="off" enterkeyhint="send" placeholder="Say what to do">
+      <output id="sent" for="line"></output>
+    </form>
+    <div class="panes" id="panes"></div>
+    <canvas id="timeline" role="img" aria-label="Timeline of what each agent did"></canvas>
+  </div>
+  <div class="tray" id="tray" hidden>
+    <img src="icon.svg" width="56" height="56" alt="">
+    <p><b>The window is closed. The agents are still working.</b><br><span id="meanwhile"></span></p>
+    <button class="button main" id="reopen">Open it again</button>
+  </div>
+  <div class="lines" id="lines"></div>
+  <p class="small">This one runs in your browser with made-up agents. Type something, accept some work, or close the window and see what happens.</p>
+</section>
+
+<section class="wrap why">
+  <h2>There’s no text editor in&nbsp;it.</h2>
+  <div class="prose">
+    <p>Most IDEs are a text editor with a chat on the side. That fits when you write the code yourself.</p>
+    <p>With agents, your day looks different. You say what you want, keep an eye on a few things at once, and decide what’s good enough to merge. AIDE is built around that, so the agents get the whole screen.</p>
+    <p>When you want to see a file, just say so. It opens in the editor you already use.</p>
+  </div>
+</section>
+
+<section class="wrap real">
+  <h2>The real thing</h2>
+  <video id="video" src="demo.mp4" poster="demo.jpg" width="1280" height="800" muted loop playsinline controls preload="none" aria-label="AIDE with four agents working, agents being added and removed, styles, graphs and the timeline"></video>
+</section>
+
+<section class="wrap split">
+  <div>
+    <h2>Talk to all of them in one place.</h2>
+    <p>Say a name and that agent gets it. Say everyone and they all do. If it’s a big job, the first agent splits it up and hands out the parts.</p>
+  </div>
+  <div class="route" id="route">
+    <div class="asks" id="asks" role="group" aria-label="Pick a line"></div>
+    <div class="gets" id="gets" aria-live="polite"></div>
+  </div>
+</section>
+
+<section class="wrap split flip">
+  <div>
+    <h2>Nothing gets merged until you say so.</h2>
+    <p>Every agent works in its own copy of your repo, so they don’t get in each other’s way. You see what changed line by line, and whether the tests passed.</p>
+    <p>Then you accept it, send it back with a note, or throw it away.</p>
+  </div>
+  <div class="review" id="review">
+    <div class="head"><i class="lamp" style="--c:var(--a2)"></i><b style="color:var(--a2)">Bravo</b><span class="ok">Tests passed</span><span class="dim">src/auth/session.rs</span></div>
+    <pre id="diff" tabindex="0"></pre>
+    <div class="foot" id="verdict"></div>
+  </div>
+</section>
+
+<section class="wrap lunch">
+  <div class="top">
+    <h2>Close the window and go to lunch.</h2>
+    <p>The agents keep working. When you come back, the timeline shows you what you missed.</p>
+  </div>
+  <div class="day">
+    <canvas id="day" role="img" aria-label="A day of work on the timeline"></canvas>
+    <input type="range" id="clock" min="0" max="1000" value="560" aria-label="Time of day">
+    <p id="then" aria-live="polite"></p>
+  </div>
+</section>
+
+<section class="wrap styles" id="styles">
+  <div class="top">
+    <h2>Pick a style you like.</h2>
+    <p>28 come with it, and this page changes along with what you pick. A style is a short text file, so you can copy one and write your own.</p>
+  </div>
+  <div class="swatches" id="swatches" role="group" aria-label="Styles"></div>
+</section>
+
+<section class="wrap install" id="install">
+  <div>
+    <img src="icon.svg" width="150" height="150" alt="AIDE logo">
+    <h2>Get AIDE</h2>
+    <p>Free and open source, for Linux on x86-64. You need <a href="https://code.claude.com">Claude Code</a>. You don’t need a graphics card.</p>
+  </div>
+  <div class="ways">
+    <div class="tabs" id="tabs" role="tablist" aria-label="Your system"></div>
+    <div id="way" role="tabpanel" tabindex="0" aria-live="polite"></div>
+    <noscript><p>Install commands for every system are in the <a href="https://github.com/kc01-8/AIDE#readme">README</a>.</p></noscript>
+  </div>
+</section>
+</main>
+
+<footer class="wrap">
+  <p>AIDE is free software under the GPL 3. It isn’t made by Anthropic.</p>
+  <nav>
+    <a href="https://github.com/kc01-8/AIDE/blob/main/DOCS/USER_MANUAL.md">Manual</a>
+    <a href="https://github.com/kc01-8/AIDE/releases">Releases</a>
+    <a href="https://github.com/kc01-8/AIDE/issues">Report a problem</a>
+  </nav>
+</footer>
+<script src="styles.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -22,6 +22,8 @@ Close the window and they keep working. The timeline shows you what you missed.
 
 For Linux. No graphics card needed.
 
+[Website](https://kc01-8.github.io/AIDE/) · [Install](#install)
+
 </div>
 
 ## Features
@@ -752,6 +754,33 @@ AIDE does not need a graphics card, and draws nothing while nothing changes.
 </details>
 
 <!-- /features -->
+
+## Install
+
+You need [Claude Code](https://code.claude.com) and Linux on x86-64.
+
+**Ubuntu 24.04 or newer, Debian 12 or newer**
+
+```bash
+sudo apt install curl
+sudo curl -fsSLo /usr/share/keyrings/aide.gpg https://kc01-8.github.io/AIDE/aide.gpg
+echo "deb [signed-by=/usr/share/keyrings/aide.gpg arch=amd64] https://kc01-8.github.io/AIDE stable main" | sudo tee /etc/apt/sources.list.d/aide.list
+sudo apt update && sudo apt install aide-bin
+```
+
+**Arch**
+
+```bash
+yay -S aide-bin    # or aide-git, the newest version built from source
+```
+
+**Omarchy**
+
+```bash
+omarchy pkg aur add aide-bin
+```
+
+Then run `aide FOLDER`, or start AIDE from the menu.
 
 ## Build
 

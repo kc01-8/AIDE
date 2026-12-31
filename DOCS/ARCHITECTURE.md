@@ -381,8 +381,13 @@ AIDE=/usr/bin/aide aide/check.py use       # one check on an installed AIDE
 - **To release:** set `version` in `aide/Cargo.toml`, put `<!-- released X.Y.Z -->` above the newest entry in `CHANGELOG.md`, commit, and
   push the tag `vX.Y.Z`. `release.yml` then runs every test, and publishes only if all pass: GitHub release, AUR, apt source on GitHub Pages.
 - **Secrets on GitHub:** `AUR_SSH_KEY` (a key used for nothing else) and `APT_GPG_KEY`, in the environment `release`, never as repository secrets.
-  Only tags `v*` can use that environment, and `github-pages`. Without the keys a release stops before the tests. The key that signs
+  Only tags `v*` can use that environment; `github-pages` also takes `main`, for the website. Without the keys a release stops before the tests. The key that signs
   the apt source cannot be replaced without every user noticing, so keep a copy of it outside GitHub.
+- **The website and the apt source share one address,** and GitHub Pages always replaces all of it. A release makes both. When only the
+  website changes, `site.yml` copies the apt source that is online, after `packaging/apt-copy.sh` has checked its key, signature, sums and version.
+- **The website is plain HTML, CSS and JS in `site/`,** without a build step or anything from other servers. Its styles come from the app:
+  run `tools/site_styles.py` after changing one, or GitHub's tests fail. Its video is made by `tools/demo.py site/demo.mp4`.
+- **The AIDE you can try there is a stand-in** written in `site/app.js`. It draws only while something moves, like the app.
 - **Actions are pinned to a commit,** jobs only read by default, and checkouts leave no token behind. Keep it that way when adding a step.
 - **Packages are called `aide-bin` and `aide-git`,** and conflict with `aide`, the intrusion detection tool, because both install `/usr/bin/aide`.
 - **The packaged shpool is in `lib/aide/`** next to `bin/`, and `keep::find` prefers it. `aide-git` uses the AUR's `shpool` instead.

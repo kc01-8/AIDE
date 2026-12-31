@@ -13,6 +13,10 @@
 
 ---
 
+## 2026-12-31 — A website
+- **https://kc01-8.github.io/AIDE/** has a small AIDE you can try in the browser, a video of the real one, every style, and how to install it.
+- The README has install commands for Ubuntu, Debian, Arch and Omarchy.
+
 <!-- released 0.1.0 -->
 ## 2026-12-31 — AIDE 0.1.0, the first release
 - **Up to four Claude Code agents side by side,** each with its own copy of your project, and one prompt for all of them.
