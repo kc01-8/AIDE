@@ -38,10 +38,12 @@ starting, claim what you take, and don't duplicate.
 | Backgrounds and transparency | 🚧 to check | kc / main | `blur` untested |
 | Window frame, top bar, keys overlay | 🚧 to check | kc / main |  |
 | Clean Claude Code terminals | 🚧 to check | kc / main | Other people's add-ons need testers |
-| Tray | 🔲 | — | Closing the window sends it to the tray |
-| Violet and Amber workspaces | 🔲 | — | The keys overlay shows them as SOON |
+| Agents commit a roadmap claim before anything else | 🚧 | kc / main | Enforced, seen by the other agents at once, shared over the Git remote, blue dot |
+| Test results beside Accept | 🚧 | kc / main |  |
+| Two workspaces | 🚧 | kc / main | Load when used, unload if opened and left untouched |
+| Tray | 🚧 | kc / main | Closing the window sends it to the tray |
 | Agents menu, startup choices | 🔲 | — |  |
-| Clickable links in terminals | 🔲 | — |  |
+| Clickable links in terminals | 🚧 | kc / main | After the tray |
 | Glow and motion | 🔲 | — | The rest of the Septabee look |
 | More of Claude Customizer's widgets | 🔲 | — | Scenes, companion, notifications, hover help, disk graphs |
 | Laptop to PC over SSH | 🧊 | — | Not tested with `shpool` |
