@@ -1,0 +1,14 @@
+name = "Doge"
+
+background = "#1f1608"
+text = "#fff3d6"
+red = "#ff7a59"
+green = "#9dff57"
+yellow = "#ffd23f"
+blue = "#6fb6ff"
+magenta = "#ff6bd5"
+cyan = "#4dd2ff"
+
+fill = "spots"
+raised = true
+outlines = false

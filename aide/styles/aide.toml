@@ -1,0 +1,27 @@
+# AIDE's own style, and the example for yours. Put a copy with another name in
+# ~/.config/aide/styles/ and it shows in the settings, under Style. Changes
+# show as soon as you save. A file with the name of a built-in style replaces it.
+
+name = "AIDE"
+
+# Keep the background dark: Claude Code draws its own text for a dark window.
+background = "#08090f"
+text = "#d6daea"
+
+# The terminals use all six. In AIDE itself red and green only mean failing and
+# passing, and blue is the main colour.
+red = "#ff6473"
+green = "#5fdc94"
+yellow = "#ffbf4d"
+blue = "#5b9dff"
+magenta = "#ae7dff"
+cyan = "#5cd6e8"
+
+# Leave this out for cyan, magenta, yellow and blue. In the order of the corners.
+agents = ["#5cd6e8", "#f082d2", "#ffb44d", "#a882ff"]
+
+# How graphs are filled: shaded, flat, fade, rainbow, spots, swirl or mushrooms.
+fill = "shaded"
+# Whether graphs stand on a lighter ground, and have an outline.
+raised = false
+outlines = true

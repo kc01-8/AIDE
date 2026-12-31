@@ -1,0 +1,23 @@
+[package]
+name = "aide"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Direct up to four Claude Code agents, side by side"
+
+[dependencies]
+# System76's Iced, pinned. Change the revision here and in vendor/iced_tiny_skia together.
+iced = { git = "https://github.com/pop-os/iced", rev = "b9cb124c830a7c4a62a0c78f2ef2e85a23491904", default-features = false, features = ["tiny-skia", "winit", "canvas", "image-without-codecs", "advanced", "wayland", "x11", "thread-pool", "crisp"] }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+libc = "0.2"
+serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+terminal = { path = "../terminal" }
+tiny-skia = "0.11"
+toml = "1"
+# Changes the settings file without touching the user's own comments. Same project as `toml`.
+toml_edit = "0.25"
+
+# The same renderer with faster image placing. See vendor/README.md.
+[patch."https://github.com/pop-os/iced"]
+iced_tiny_skia = { path = "../vendor/iced_tiny_skia" }

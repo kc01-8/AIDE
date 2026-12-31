@@ -1,0 +1,2271 @@
+//! AIDE: directs up to four Claude Code agents, each in its own copy of a Git project.
+
+mod agent;
+mod board;
+mod charts;
+mod commands;
+mod docs;
+mod facts;
+mod frame;
+mod graphs;
+mod hotkeys;
+mod icon;
+mod keys;
+mod look;
+mod order;
+mod places;
+mod press;
+mod project;
+mod reader;
+mod screen;
+mod settings_page;
+mod steps;
+mod style;
+mod timeline;
+mod ui;
+mod usage;
+
+use iced::advanced::image::Handle;
+use iced::keyboard::{
+    Modifiers,
+    key::{Code, Physical},
+};
+use iced::widget::{Id, column, container, mouse_area, operation, row, scrollable, space, stack, text, text_input};
+use iced::{Background, Border, Color, Element, Length, Rectangle, Size, Subscription, Task, Theme};
+use iced::{clipboard, event, window};
+use agent::{State, Work};
+use board::Board;
+use facts::{Graph, Specs};
+use graphs::Picker;
+use keys::{Act, Combo};
+use look::{Area, Backdrop, Change, Settings};
+use order::{Order, To};
+use reader::{Health, Job, News};
+use places::{Extras, Page, Places};
+use project::Project;
+use screen::Spot;
+use settings_page::Draft;
+use steps::{Follower, Step};
+use style::Look;
+use ui::Kind;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+use terminal::measure::{self, Stats};
+use terminal::session::Event;
+use terminal::{Reply, Session, Terminal};
+use timeline::history::{self, History};
+use usage::{Meter, Plan, Usage};
+
+const USAGE: &str = "\
+aide [OPTIONS] [FOLDER] [-- PROGRAM [ARGUMENTS...]]
+
+Opens the Git project in FOLDER (default: here) with four agents, or the ones that were open last time.
+Agents run claude, or PROGRAM, and keep running when the window closes. Each works in its own copy
+of the project, on its own branch: aide/alpha, aide/bravo, aide/charlie, aide/delta.
+
+  --agents N        open the first N agents, and any still running
+  --settings FILE   default: ~/.config/aide/settings.toml. Next to it, graphs.toml describes the
+                    graphs, and the folder styles has styles of your own
+  --font NAME       a fixed-width font (default: as in the settings, or the system's)
+  --text POINTS     text size (default: as in the settings, or 13)
+  --size WxH        window size (1600x1000)
+  --version         print the version and exit
+  --install-icon    give the app its icon in the taskbar, for this user, and exit
+  --bench NAME      measure four terminals and exit: agent, tui, flood or typing
+
+Alt+1 to Alt+4      go to an agent, or open it. Again: full screen, and back
+Alt+Plus, Alt+Minus add or remove an agent, from 1 to 4. A removed one keeps its conversation
+Alt+G               the graphs, and back. 1 to 9 choose one, 0 brings the first ones back
+Alt+Up              go to the master prompt
+Alt+Backspace       stop all agents. Their work is kept
+Ctrl+~              every key, written over the part it belongs to
+Alt+R               show or hide the roadmap and change log
+Alt+Down            go to the timeline. Arrows move, + and - zoom, End goes back to Now
+Escape              from the prompt, timeline or graphs back to the agent
+
+In the prompt, \"Bravo: use CSV instead\" or \"tell bravo to use CSV\" goes to Bravo, and \"all: ...\" to
+everyone. Without a name it goes to a free agent, and Tab picks another one. Also known:
+stop, open, full, changes, accept, discard, clear, compact, run all tests, build, commit, review,
+status, continue, graphs, settings, roadmap, keys. Add a name or \"all\", such as \"compact all\". The
+settings have the whole list, commands of your own, and other keys for everything.";
+
+const STRIP: f32 = 30.0;
+const PROMPT: &str = "prompt";
+
+enum Corner {
+    Empty,
+    Opening,
+    Open {
+        session: Box<Session>,
+        title: String,
+        run: u32,
+        /// Its changes, shown over it by a program of their own.
+        changes: Option<(Box<Session>, u32)>,
+    },
+}
+
+/// How a message to an agent gets there. Enter follows only once the text shows up on its screen:
+/// if it is asking something instead, Enter would answer that.
+#[derive(Debug, Clone)]
+struct Delivery {
+    to: usize,
+    run: u32,
+    /// The start of the message, and how often that was on the screen before.
+    look_for: String,
+    before: usize,
+    tries: u32,
+}
+
+/// A background at one size, in real pixels.
+type Wanted = (Backdrop, (u32, u32));
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+enum Hint {
+    Compact,
+    Test,
+    Changes,
+}
+
+struct App {
+    /// None while measuring.
+    project: Option<Project>,
+    program: Vec<String>,
+    corners: [Corner; 4],
+    /// Counts openings, so that late news about an ended agent is not taken for the next one's.
+    runs: u32,
+    focus: usize,
+    spot: Spot,
+    full: bool,
+    prompt: String,
+    states: [State; 4],
+    work: [Work; 4],
+    /// A look at an agent's work is coming up, so later news need not ask for one.
+    looking: [bool; 4],
+    moving: [bool; 4],
+    confirm: Option<usize>,
+    usage: Usage,
+    plan: Plan,
+    board: Board,
+    extras: Extras,
+    graphs: HashMap<String, Graph>,
+    specs: Arc<Specs>,
+    sheet: Option<Arc<charts::Page>>,
+    sheets: u32,
+    painting_sheet: bool,
+    picker: Option<Picker>,
+    keys: bool,
+    overlay: RefCell<Option<(Size, f32, Vec<hotkeys::Label>, Handle)>>,
+    /// The names of those chosen for places 1 to 9, where that is not the default.
+    picks: [Option<String>; 9],
+    counting: bool,
+    stale: bool,
+    history: Option<Arc<History>>,
+    /// The same without what the agents did since their last commits.
+    commits: Option<Arc<History>>,
+    steps: [Vec<Step>; 4],
+    /// Who gets a line without a name, once there is one: an agent, or 4 for all.
+    aim: Option<usize>,
+    /// The user picked them, so commands go there too.
+    chosen: bool,
+    /// Counts changes to the prompt, to ask the model only once someone stops typing.
+    typed: u32,
+    reader: Option<std::sync::mpsc::Sender<Job>>,
+    health: Health,
+    asked: Option<String>,
+    /// The last line it read, and the command that means.
+    heard: Option<(String, Option<String>)>,
+    /// Enter was pressed, and only its answer is missing.
+    hurry: bool,
+    sent: String,
+    /// The exact command that was written out, and what was typed before that.
+    replaced: Option<(String, String)>,
+    /// Suggestions the user did something else than, with how often the agent had finished then.
+    passed: HashSet<(Hint, usize, u32)>,
+    finished: [u32; 4],
+    /// Was sent something from the prompt, so it is not a fresh agent any more.
+    told: [bool; 4],
+    version: u32,
+    notice: Option<String>,
+    size: Size,
+    /// Known shortly after the window opens. Nothing is shown or started before.
+    dpi: Option<f32>,
+    /// From the command line, which goes before the settings.
+    font: Option<String>,
+    text: Option<f32>,
+    settings_file: PathBuf,
+    settings: Settings,
+    /// Takes what is changed on the settings page, once there is a project.
+    changes: Option<std::sync::mpsc::Sender<Vec<Change>>>,
+    draft: Draft,
+    looks: Vec<Look>,
+    look: Look,
+    theme: Theme,
+    painted: HashMap<Area, (Wanted, Option<Handle>)>,
+    painting: HashSet<Area>,
+    window: Option<window::Id>,
+    maximized: bool,
+    /// The window has no title bar of the desktop's.
+    own_frame: bool,
+    stats: RefCell<Stats>,
+    bench: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+enum Message {
+    Window(window::Id, window::Event),
+    Scale(f32),
+    Frame(frame::Act),
+    Maximized(bool),
+    Found(Result<Vec<usize>, String>),
+    Ready(usize, Result<Vec<String>, String>),
+    Terminal(usize, u32, Event),
+    Focus(usize),
+    Key(Physical),
+    Act(Act),
+    Spot(Spot),
+    Prompt(String),
+    Submit,
+    /// The user stopped typing, if this is still the last change.
+    Paused(u32),
+    /// The model took too long for this line.
+    GiveUp(String),
+    Reader(News),
+    Download,
+    Downloaded(Result<(), String>),
+    GetOllama,
+    Give(Order),
+    Full(usize),
+    SendBack(usize),
+    ReallyDiscard(usize),
+    Keep,
+    Accepted(usize, Result<(), String>),
+    Discarded(usize, Result<String, String>),
+    Changes(usize, Result<Vec<String>, String>),
+    Deliver(Delivery),
+    States([State; 4]),
+    Usage(Box<Usage>),
+    Plan(Plan),
+    Board(Board),
+    Steps([Vec<Step>; 4]),
+    Counted(HashMap<String, Graph>),
+    /// The list for this place, or the first nine again for 0.
+    Pick(usize),
+    ClosePicker,
+    Choose(usize),
+    Sheet(Arc<charts::Page>),
+    CloseKeys,
+    Remembered(Extras, [Option<String>; 9]),
+    Moved,
+    History(Result<Arc<History>, String>),
+    Look(usize),
+    Work(usize, Result<Work, String>),
+    Loaded(Box<Loaded>),
+    Change(Vec<Change>),
+    Name(usize, String),
+    Hex(usize, String),
+    CommandName(String),
+    CommandSend(String),
+    AddCommand,
+    EditCommand(String),
+    RemoveCommand(String),
+    Capture(Act),
+    Captured(Physical, Modifiers),
+    OwnStyle,
+    OwnStyleMade(Result<String, String>),
+    OpenFile(&'static str),
+    Said(String),
+    Painted(Area, Wanted, Result<Handle, String>),
+    Type,
+    Idle,
+}
+
+struct Options {
+    folder: PathBuf,
+    program: Vec<String>,
+    agents: Option<usize>,
+    settings: Option<PathBuf>,
+    font: Option<String>,
+    text: Option<f32>,
+    size: Size,
+    bench: Option<String>,
+}
+
+fn options() -> Result<Options, String> {
+    let mut o = Options {
+        folder: ".".into(),
+        program: Vec::new(),
+        agents: None,
+        settings: None,
+        font: None,
+        text: None,
+        size: Size::new(1600.0, 1000.0),
+        bench: None,
+    };
+    let mut args = std::env::args().skip(1);
+    while let Some(arg) = args.next() {
+        let mut value = || args.next().ok_or(format!("{arg} needs a value"));
+        match arg.as_str() {
+            "--agents" => {
+                let n = value()?.parse().ok().filter(|n| (1..=4).contains(n));
+                o.agents = Some(n.ok_or("--agents needs a number from 1 to 4")?);
+            }
+            "--settings" => o.settings = Some(value()?.into()),
+            "--font" => o.font = Some(value()?),
+            "--text" => {
+                let points = value()?.parse().ok().filter(|v| (4.0..=100.0).contains(v));
+                o.text = Some(points.ok_or("--text needs a size from 4 to 100")?);
+            }
+            "--size" => {
+                let v = value()?;
+                let parsed = v
+                    .split_once('x')
+                    .and_then(|(w, h)| Some(Size::new(w.parse().ok()?, h.parse().ok()?)));
+                o.size = parsed.ok_or("--size needs a value like 1600x1000")?;
+            }
+            "--bench" => o.bench = Some(value()?),
+            "--version" => {
+                println!("aide {}", env!("CARGO_PKG_VERSION"));
+                std::process::exit(0);
+            }
+            "--install-icon" => {
+                icon::install()?.iter().for_each(|file| println!("{}", file.display()));
+                std::process::exit(0);
+            }
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                std::process::exit(0);
+            }
+            "--" => o.program = args.by_ref().collect(),
+            _ if arg.starts_with('-') => return Err(format!("unknown option {arg}\n\n{USAGE}")),
+            _ => o.folder = arg.into(),
+        }
+    }
+    Ok(o)
+}
+
+fn fail(why: &str) -> ! {
+    eprintln!("{why}");
+    std::process::exit(2)
+}
+
+/// The usual settings file, made with everything in it switched off if there is none.
+fn settings_file() -> Result<PathBuf, String> {
+    let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    let config = config.or_else(|| Some(std::env::home_dir()?.join(".config")));
+    let folder = config.ok_or("could not find your home folder")?.join("aide");
+    let file = folder.join("settings.toml");
+    if !file.exists() {
+        std::fs::create_dir_all(&folder)
+            .and_then(|()| std::fs::write(&file, look::EXAMPLE))
+            .map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    }
+    write_graphs(&folder)?;
+    Ok(file)
+}
+
+/// Puts the file that describes the graphs in the folder with the settings, if it has none.
+fn write_graphs(folder: &Path) -> Result<(), String> {
+    let file = folder.join("graphs.toml");
+    if file.exists() {
+        return Ok(());
+    }
+    std::fs::write(&file, facts::FILE).map_err(|e| format!("could not write {}: {e}", file.display()))
+}
+
+fn main() -> iced::Result {
+    if let [_, flag, what] = &std::env::args().collect::<Vec<_>>()[..]
+        && flag == "--play"
+    {
+        measure::play(what).unwrap_or_else(|e| fail(&e.to_string()));
+        return Ok(());
+    }
+    terminal::prepare();
+    let o = options().unwrap_or_else(|e| fail(&e));
+    let project = match &o.bench {
+        Some(_) => None,
+        None => Some(Project::find(&o.folder).unwrap_or_else(|e| fail(&e))),
+    };
+    // Measuring shows a history too, if there is one.
+    let history = o.bench.as_ref().and_then(|_| {
+        let project = Project::find(&o.folder).ok()?;
+        history::load(project.root(), [true; 4]).ok().map(Arc::new)
+    });
+    let file = o.settings.map_or_else(settings_file, Ok).unwrap_or_else(|e| fail(&e));
+    let loaded = Loaded::from(&file);
+    let settings = loaded.settings.clone().unwrap_or_default();
+
+    let own_frame = !settings.system_frame;
+    let window = window::Settings {
+        size: o.size,
+        decorations: !own_frame,
+        // Always, so that opacity can be changed while it is open.
+        transparent: wayland(),
+        blur: settings.blur,
+        icon: icon::icon(),
+        platform_specific: window::settings::PlatformSpecific {
+            application_id: icon::APP.into(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut app = App {
+        project,
+        program: o.program,
+        corners: [const { Corner::Empty }; 4],
+        runs: 0,
+        focus: 0,
+        spot: Spot::Agent,
+        full: false,
+        prompt: String::new(),
+        states: Default::default(),
+        work: Default::default(),
+        looking: [false; 4],
+        moving: [false; 4],
+        confirm: None,
+        usage: Usage::default(),
+        plan: Plan::default(),
+        // Until it has been read, nothing is said about it missing.
+        board: Board { docs: true, ..Board::default() },
+        extras: Extras::default(),
+        graphs: HashMap::new(),
+        specs: Arc::default(),
+        sheet: None,
+        sheets: 0,
+        painting_sheet: false,
+        picker: None,
+        keys: false,
+        overlay: RefCell::new(None),
+        picks: Default::default(),
+        counting: false,
+        stale: true,
+        commits: history.clone(),
+        history,
+        steps: Default::default(),
+        aim: None,
+        chosen: false,
+        typed: 0,
+        reader: None,
+        health: Health::default(),
+        asked: None,
+        heard: None,
+        hurry: false,
+        sent: String::new(),
+        replaced: None,
+        passed: HashSet::new(),
+        finished: [0; 4],
+        told: [false; 4],
+        version: 0,
+        notice: None,
+        size: o.size,
+        dpi: None,
+        font: o.font,
+        text: o.text,
+        settings_file: file,
+        settings,
+        changes: None,
+        draft: Draft::default(),
+        look: loaded.looks[0].clone(),
+        looks: Vec::new(),
+        theme: Theme::Dark,
+        painted: HashMap::new(),
+        painting: HashSet::new(),
+        window: None,
+        maximized: false,
+        own_frame,
+        stats: RefCell::new(Stats::new(o.bench.is_some())),
+        bench: o.bench,
+    };
+    // The window is not there yet, so it has nothing to do for it.
+    let _ = app.wear(loaded);
+    let start = RefCell::new(Some(app));
+    let agents = o.agents;
+    iced::application(
+        move || {
+            let mut app = start.borrow_mut().take().expect("started once");
+            let begin = app.begin(agents);
+            (app, begin)
+        },
+        App::update,
+        App::view,
+    )
+    .title(|app: &App| match &app.project {
+        Some(p) => format!("{} – AIDE", p.name),
+        None => "AIDE".into(),
+    })
+    .theme(|app: &App| app.theme.clone())
+    .style(|app: &App, _| {
+        iced::theme::Style {
+            background_color: app.settings.clear(),
+            text_color: style::ink(),
+            icon_color: style::ink(),
+        }
+    })
+    .subscription(|_| App::events())
+    .window(window)
+    .run()
+}
+
+/// Whether the window can be see-through. On X11 the renderer refuses such a window and stops.
+/// This is how the window library picks between the two.
+fn wayland() -> bool {
+    ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
+        .iter()
+        .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+}
+
+#[derive(Debug, Clone)]
+struct Loaded {
+    settings: Result<Settings, String>,
+    looks: Vec<Look>,
+    specs: Result<Specs, String>,
+    wrong: Vec<String>,
+}
+
+impl Loaded {
+    fn from(file: &Path) -> Self {
+        let folder = file.parent().unwrap_or(Path::new(""));
+        let mut settings = Settings::load(file);
+        let (looks, mut wrong) = style::load(&folder.join("styles"));
+        if !wayland() && settings.as_mut().is_ok_and(Settings::make_solid) {
+            wrong.push("A see-through window needs Wayland, so this one is solid.".into());
+        }
+        let specs = match std::fs::read_to_string(folder.join("graphs.toml")) {
+            Ok(text) => Specs::parse(&text),
+            Err(_) => Ok(Specs::default()),
+        };
+        Self { settings, looks, specs, wrong }
+    }
+
+    fn stamp(file: &Path) -> Vec<(PathBuf, Option<std::time::SystemTime>)> {
+        let folder = file.parent().unwrap_or(Path::new(""));
+        let styles = std::fs::read_dir(folder.join("styles")).into_iter().flatten().flatten().map(|e| e.path());
+        let mut files: Vec<_> = styles.chain([file.to_owned(), folder.join("graphs.toml")]).collect();
+        files.sort();
+        let time = |f: &PathBuf| std::fs::metadata(f).and_then(|m| m.modified()).ok();
+        files.into_iter().map(|f| (f.clone(), time(&f))).collect()
+    }
+}
+
+/// Runs slow work off the drawing thread.
+fn away<T: Send + 'static>(
+    work: impl FnOnce() -> T + Send + 'static,
+    done: impl Fn(T) -> Message + Send + Sync + 'static,
+) -> Task<Message> {
+    Task::perform(async move { work() }, done)
+}
+
+/// Waits without holding up one of the few threads that slow work shares.
+fn later(wait: Duration, message: Message) -> Task<Message> {
+    let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+    std::thread::spawn(move || {
+        std::thread::sleep(wait);
+        let _ = tx.unbounded_send(message);
+    });
+    Task::run(rx, |m| m)
+}
+
+const ESCAPE: Physical = Physical::Code(Code::Escape);
+const UP: Physical = Physical::Code(Code::ArrowUp);
+const DOWN: Physical = Physical::Code(Code::ArrowDown);
+const ENTER: Physical = Physical::Code(Code::Enter);
+const TAB: Physical = Physical::Code(Code::Tab);
+const LEFT: Physical = Physical::Code(Code::ArrowLeft);
+
+fn digit(key: &Physical) -> Option<usize> {
+    use Code::*;
+    let digits = [Digit0, Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7, Digit8, Digit9];
+    digits.iter().position(|d| *key == Physical::Code(*d))
+}
+
+fn view_file() -> Result<PathBuf, String> {
+    Ok(terminal::keep::account_file()?.with_file_name("view"))
+}
+
+/// The keys that work everywhere, also while typing in an agent.
+fn reserved(key: &Physical, mods: Modifiers) -> bool {
+    keys::now().act(key, mods).is_some()
+}
+
+/// The keys the app takes, given what has the focus.
+fn app_key(spot: Spot, key: &Physical, mods: Modifiers) -> Option<Message> {
+    if spot == Spot::Capture {
+        return (!screen::is_modifier(key)).then_some(Message::Captured(*key, mods));
+    }
+    if let Some(act) = keys::now().act(key, mods) {
+        return Some(Message::Act(act));
+    }
+    if !mods.is_empty() {
+        return None;
+    }
+    if let Some(n) = digit(key).filter(|_| matches!(spot, Spot::Graphs | Spot::Picker)) {
+        return Some(Message::Pick(n));
+    }
+    let takes = match spot {
+        Spot::Agent | Spot::Capture => false,
+        Spot::Graphs => matches!(*key, ESCAPE | LEFT),
+        Spot::Picker => matches!(*key, ESCAPE | UP | DOWN | ENTER),
+        Spot::Prompt => matches!(*key, ESCAPE | TAB | UP),
+        Spot::Timeline | Spot::Settings => *key == ESCAPE,
+    };
+    takes.then_some(Message::Key(*key))
+}
+
+impl App {
+    fn begin(&mut self, agents: Option<usize>) -> Task<Message> {
+        if let Some(name) = self.bench.clone() {
+            return self.begin_bench(&name);
+        }
+        let mut tasks = Vec::new();
+        if let Some(project) = self.project.clone() {
+            let find = move || {
+                // Also starts shpool, so it comes first.
+                let mut found = project.running()?;
+                if let Some(open) = project.remembered().filter(|_| agents.is_none()) {
+                    return Ok(open);
+                }
+                found.extend((0..agents.unwrap_or(4)).filter(|i| !found.contains(i)).collect::<Vec<_>>());
+                Ok(found)
+            };
+            tasks.push(away(find, Message::Found));
+            if self.program.is_empty() {
+                tasks.push(away(Plan::ask, Message::Plan));
+            }
+            let remembered = || {
+                let text = view_file().and_then(|f| std::fs::read_to_string(f).map_err(|e| e.to_string()));
+                let text = text.unwrap_or_default();
+                let mut words = text.split_whitespace();
+                let extras = Extras { panel: words.next() != Some("-"), page: None };
+                let mut names = words.map(|w| Some(w.to_owned()).filter(|w| w != "-"));
+                let picks: [Option<String>; 9] = std::array::from_fn(|_| names.next().flatten());
+                (extras, picks)
+            };
+            let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+            self.reader = Some(reader::start(move |news| {
+                let _ = tx.unbounded_send(Message::Reader(news));
+            }));
+            self.job(Job::Look);
+            tasks.push(Task::run(rx, |m| m));
+            tasks.push(away(remembered, |(extras, picks)| Message::Remembered(extras, picks)));
+        }
+        // Watches the settings, the agents' status and the project's branches. Nothing is said, and
+        // so nothing drawn, until one of them changes.
+        let file = self.settings_file.clone();
+        let project = self.project.clone();
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        let (changes, wanted) = std::sync::mpsc::channel::<Vec<Change>>();
+        self.changes = Some(changes);
+        std::thread::spawn(move || {
+            let mut last = Loaded::stamp(&file);
+            let (mut states, mut usage, mut branches) = (Default::default(), Usage::default(), 0);
+            let mut documents = None;
+            let mut followers: [Follower; 4] = Default::default();
+            loop {
+                if let Some(project) = &project {
+                    let now = project.states();
+                    if now != states {
+                        states = now;
+                        let _ = tx.unbounded_send(Message::States(now));
+                    }
+                    let now = project.usage();
+                    if now != usage {
+                        usage = now.clone();
+                        let _ = tx.unbounded_send(Message::Usage(now.into()));
+                    }
+                    let mut moved = false;
+                    for (follower, session) in followers.iter_mut().zip(&usage.sessions) {
+                        moved |= follower.follow(&session.record);
+                    }
+                    if moved {
+                        let steps = std::array::from_fn(|i| followers[i].steps.clone());
+                        let _ = tx.unbounded_send(Message::Steps(steps));
+                    }
+                    let now = project.documents();
+                    if documents != Some(now) {
+                        documents = Some(now);
+                        let _ = tx.unbounded_send(Message::Board(Board::load(project.root())));
+                    }
+                    let now = project.stamp();
+                    if now != branches {
+                        branches = now;
+                        let _ = tx.unbounded_send(Message::Moved);
+                    }
+                }
+                // Changes from the settings page are written one after another, and show at once.
+                match wanted.recv_timeout(Duration::from_millis(500)) {
+                    Ok(mut changes) => {
+                        changes.extend(wanted.try_iter().flatten());
+                        if let Err(why) = look::change(&file, &changes) {
+                            let _ = tx.unbounded_send(Message::Said(why));
+                        }
+                    }
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(_) => return,
+                }
+                let now = Loaded::stamp(&file);
+                if now != last {
+                    last = now;
+                    if tx.unbounded_send(Message::Loaded(Loaded::from(&file).into())).is_err() {
+                        return;
+                    }
+                }
+            }
+        });
+        tasks.push(Task::run(rx, |m| m));
+        Task::batch(tasks)
+    }
+
+    fn begin_bench(&mut self, name: &str) -> Task<Message> {
+        let me = std::env::current_exe().unwrap_or_else(|e| fail(&e.to_string()));
+        let program = match name {
+            "typing" => vec!["cat".into()],
+            _ => vec![me.to_string_lossy().into_owned(), "--play".into(), name.into()],
+        };
+        let mut tasks: Vec<_> = (0..4).map(|i| self.start(i, program.clone())).collect();
+        if name == "typing" {
+            let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(1));
+                for _ in 0..100 {
+                    std::thread::sleep(Duration::from_millis(53));
+                    let _ = tx.unbounded_send(Message::Type);
+                }
+                std::thread::sleep(Duration::from_millis(500));
+                let _ = tx.unbounded_send(Message::Idle);
+            });
+            tasks.push(Task::run(rx, |m| m));
+        }
+        Task::batch(tasks)
+    }
+
+    fn events() -> Subscription<Message> {
+        event::listen_with(|event, _, id| match event {
+            iced::Event::Window(
+                e @ (window::Event::Opened { .. }
+                | window::Event::Resized(_)
+                | window::Event::Rescaled(_)),
+            ) => Some(Message::Window(id, e)),
+            _ => None,
+        })
+    }
+
+    fn places(&self) -> Places {
+        let open = std::array::from_fn(|i| matches!(self.corners[i], Corner::Open { .. }));
+        places::arrange(self.size, open, self.full.then_some(self.focus), self.extras)
+    }
+
+    fn is_open(&self, i: usize) -> bool {
+        matches!(self.corners[i], Corner::Open { .. })
+    }
+
+    fn open(&mut self, i: usize) -> Task<Message> {
+        let Some(project) = self.project.clone() else { return Task::none() };
+        if !matches!(self.corners[i], Corner::Empty) {
+            return Task::none();
+        }
+        self.corners[i] = Corner::Opening;
+        let program = self.program.clone();
+        away(move || project.open(i, program), move |command| Message::Ready(i, command))
+    }
+
+    fn start(&mut self, i: usize, mut command: Vec<String>) -> Task<Message> {
+        let name = command.remove(0);
+        let (session, events) = Session::new(name, command, None);
+        self.runs += 1;
+        let run = self.runs;
+        self.corners[i] = Corner::Open { session: session.into(), title: String::new(), run, changes: None };
+        Task::run(events, move |e| Message::Terminal(i, run, e))
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        match message {
+            Message::Window(id, event) => {
+                self.window = Some(id);
+                match event {
+                    window::Event::Opened { size, .. } => {
+                        self.size = size;
+                        return window::scale_factor(id).map(Message::Scale);
+                    }
+                    window::Event::Resized(size) => {
+                        self.size = size;
+                        let ask = window::is_maximized(id).map(Message::Maximized);
+                        return Task::batch([ask, self.paint()]);
+                    }
+                    window::Event::Rescaled(dpi) => self.dpi = Some(dpi),
+                    _ => {}
+                }
+            }
+            Message::Scale(dpi) => self.dpi = Some(dpi),
+            Message::Maximized(yes) => self.maximized = yes,
+            Message::Frame(act) => {
+                let Some(id) = self.window else { return Task::none() };
+                return match act {
+                    frame::Act::Move => window::drag(id),
+                    frame::Act::Menu => window::show_system_menu(id),
+                    frame::Act::Minimize => window::minimize(id, true),
+                    frame::Act::Maximize => window::toggle_maximize(id),
+                    // Agents keep running, as with the desktop's own button.
+                    frame::Act::Close => window::close(id),
+                };
+            }
+            Message::Found(Ok(agents)) => {
+                self.focus = agents.iter().copied().min().unwrap_or(0);
+                if agents.is_empty() {
+                    self.notice = Some("No agents open".into());
+                }
+                return Task::batch(agents.into_iter().map(|i| self.open(i)).collect::<Vec<_>>());
+            }
+            Message::Found(Err(why)) => self.notice = Some(why),
+            Message::Ready(i, Ok(command)) => {
+                let started = self.start(i, command);
+                return Task::batch([started, self.paint(), self.reload(), self.look(i)]);
+            }
+            Message::Ready(i, Err(why)) => {
+                self.corners[i] = Corner::Empty;
+                self.notice = Some(format!("{}: {why}", agent::name(i)));
+                self.settle();
+            }
+            Message::Terminal(i, run, event) => return self.terminal(i, run, event),
+            Message::Focus(i) => {
+                self.focus = i;
+                return self.go(Spot::Agent);
+            }
+            Message::Key(key) => return self.key(&key),
+            Message::Act(act) => return self.act(act),
+            Message::Spot(spot) => return self.go(spot),
+            Message::Prompt(line) => {
+                return self.type_in(line);
+            }
+            Message::Submit => return self.submit(),
+            Message::Paused(typed) if typed == self.typed => self.ask(),
+            Message::Paused(_) => {}
+            Message::GiveUp(line) => {
+                if self.hurry && self.prompt.trim() == line {
+                    self.heard = Some((line, None));
+                    return self.submit();
+                }
+            }
+            Message::Reader(News::Health(health)) => {
+                if health == Health::Slow && self.hurry {
+                    self.health = health;
+                    return self.submit();
+                }
+                let new = health == Health::Ready && self.health != health;
+                self.health = health;
+                if new && self.spot == Spot::Prompt {
+                    self.job(Job::Warm);
+                }
+            }
+            Message::Reader(News::Heard(line, answer)) => {
+                self.asked.take_if(|asked| *asked == line);
+                if answer.is_err() && self.health == Health::Ready {
+                    // It may have been closed or updated.
+                    self.job(Job::Look);
+                }
+                if self.prompt.trim() == line {
+                    self.heard = Some((line, answer.unwrap_or_default()));
+                    if self.hurry {
+                        return self.submit();
+                    }
+                }
+            }
+            Message::Download => {
+                self.health = Health::Downloading(0);
+                let model = self.settings.model.clone();
+                let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+                std::thread::spawn(move || {
+                    let far = |percent| {
+                        let _ = tx.unbounded_send(Message::Reader(News::Health(Health::Downloading(percent))));
+                    };
+                    let done = reader::download(&model, far);
+                    let _ = tx.unbounded_send(Message::Downloaded(done));
+                });
+                return Task::run(rx, |m| m);
+            }
+            Message::Downloaded(result) => {
+                self.notice = result.err();
+                self.job(Job::Look);
+            }
+            Message::GetOllama => {
+                return away(|| open_file(Path::new("https://ollama.com/download")), |r| Message::Said(r.err().unwrap_or_default()));
+            }
+            Message::Give(order) => return self.give(order),
+            Message::Full(i) => {
+                self.full = !(self.full && self.focus == i);
+                self.focus = i;
+                return Task::batch([self.go(Spot::Agent), self.paint()]);
+            }
+            Message::SendBack(i) => {
+                self.prompt = format!("{}: ", agent::name(i));
+                self.spot = Spot::Prompt;
+                return Task::batch([operation::focus(PROMPT), operation::move_cursor_to_end(PROMPT)]);
+            }
+            Message::Keep => self.confirm = None,
+            Message::ReallyDiscard(i) => {
+                self.confirm = None;
+                if let Some(project) = self.project.clone().filter(|_| self.may_move(i)) {
+                    self.moving[i] = true;
+                    return away(move || project.discard(i), move |r| Message::Discarded(i, r));
+                }
+            }
+            Message::Accepted(i, result) => {
+                self.moving[i] = false;
+                self.notice = Some(match result {
+                    Ok(()) => format!("{} accepted", agent::name(i)),
+                    Err(why) => format!("{} not accepted: {why}", agent::name(i)),
+                });
+                return self.look(i);
+            }
+            Message::Discarded(i, result) => {
+                self.moving[i] = false;
+                self.notice = Some(match result {
+                    Ok(kept) => format!("{} discarded, kept as {kept}", agent::name(i)),
+                    Err(why) => format!("{} not discarded: {why}", agent::name(i)),
+                });
+                return self.look(i);
+            }
+            Message::Changes(i, Ok(mut command)) => {
+                let name = command.remove(0);
+                let (session, events) = Session::new(name, command, None);
+                self.runs += 1;
+                let id = self.runs;
+                if let Corner::Open { changes, .. } = &mut self.corners[i] {
+                    *changes = Some((session.into(), id));
+                    self.focus = i;
+                    let events = Task::run(events, move |e| Message::Terminal(i, id, e));
+                    return Task::batch([events, self.go(Spot::Agent)]);
+                }
+            }
+            Message::Changes(i, Err(why)) => self.notice = Some(format!("{}: {why}", agent::name(i))),
+            Message::Deliver(d) => return self.deliver(d),
+            Message::States(new) => {
+                let changed: Vec<_> = (0..4).filter(|&i| new[i] != self.states[i]).collect();
+                for &i in changed.iter().filter(|&&i| new[i] == State::Finished) {
+                    self.finished[i] += 1;
+                }
+                self.states = new;
+                return Task::batch(changed.into_iter().map(|i| self.look(i)).collect::<Vec<_>>());
+            }
+            Message::Usage(new) => self.usage = *new,
+            Message::Plan(plan) => self.plan = plan,
+            Message::Steps(steps) => {
+                self.steps = steps;
+                self.show_steps();
+            }
+            Message::Board(board) => {
+                self.board = board;
+                return self.count();
+            }
+            Message::Remembered(extras, picks) => (self.extras, self.picks) = (extras, picks),
+            Message::CloseKeys => self.keys = false,
+            Message::Pick(0) => {
+                self.picks = Default::default();
+                self.remember();
+                return Task::batch([self.go(Spot::Graphs), self.paint()]);
+            }
+            Message::Pick(n) => {
+                self.picker = Some(Picker::new(n - 1, self.nine()[n - 1].unwrap_or(0)));
+                return Task::batch([self.go(Spot::Picker), self.scroll()]);
+            }
+            Message::ClosePicker => return self.go(Spot::Graphs),
+            Message::Choose(i) => {
+                self.choose(i);
+                return Task::batch([self.go(Spot::Graphs), self.paint()]);
+            }
+            Message::Sheet(page) => {
+                self.painting_sheet = false;
+                self.sheet = Some(page);
+                self.sheets += 1;
+            }
+            Message::Counted(graphs) => {
+                self.counting = false;
+                self.graphs = graphs;
+                if self.stale {
+                    return Task::batch([self.count(), self.paint()]);
+                }
+            }
+            Message::Moved => {
+                let mut tasks = vec![self.reload(), self.count()];
+                tasks.extend((0..4).map(|i| self.look(i)));
+                return Task::batch(tasks);
+            }
+            Message::History(Ok(history)) => {
+                self.commits = Some(history);
+                self.show_steps();
+            }
+            Message::History(Err(why)) => self.notice = Some(format!("timeline: {why}")),
+            Message::Look(i) => {
+                self.looking[i] = false;
+                if let Some(project) = self.project.clone().filter(|_| self.is_open(i)) {
+                    return away(move || project.work(i), move |r| Message::Work(i, r));
+                }
+            }
+            Message::Work(i, Ok(work)) => self.work[i] = work,
+            Message::Work(i, Err(why)) => self.notice = Some(format!("{}: {why}", agent::name(i))),
+            Message::Loaded(loaded) => return Task::batch([self.wear(*loaded), self.paint()]),
+            Message::Said(why) => self.notice = Some(why).filter(|w| !w.is_empty()),
+            Message::Change(changes) => {
+                self.end_capture();
+                if changes.iter().any(|c| c.path[0] == "colors") {
+                    self.draft.hex = Default::default();
+                }
+                self.change(changes);
+            }
+            Message::Name(i, name) => {
+                self.end_capture();
+                self.draft.names[i] = name.trim().to_owned();
+                self.name(i);
+            }
+            Message::Hex(i, hex) => {
+                self.end_capture();
+                self.draft.hex[i] = hex.trim().to_owned();
+                if let Ok(color) = style::Rgb::try_from(self.draft.hex[i].clone()) {
+                    self.change(vec![Change::new(&settings_page::about("colors", i), style::hex(color.0))]);
+                }
+            }
+            Message::CommandName(name) => (self.draft.command.0, self.draft.bad_command) = (name, None),
+            Message::CommandSend(send) => (self.draft.command.1, self.draft.bad_command) = (send, None),
+            Message::AddCommand => {
+                self.end_capture();
+                let (name, send) = (self.draft.command.0.trim(), self.draft.command.1.trim());
+                self.draft.bad_command = commands::bad(name, send);
+                if self.draft.bad_command.is_none() {
+                    let mut changes = Vec::new();
+                    if let Some(old) = self.draft.editing.take().filter(|old| old != name) {
+                        changes.push(Change::none(&["commands", &old]));
+                    }
+                    changes.push(Change::new(&["commands", name], send));
+                    self.change(changes);
+                    self.draft.command = Default::default();
+                }
+            }
+            Message::EditCommand(name) => {
+                self.end_capture();
+                let send = commands::now().iter().find(|c| c.name == name).map(|c| c.send.clone()).unwrap_or_default();
+                (self.draft.command, self.draft.editing) = ((name.clone(), send), Some(name));
+                self.draft.bad_command = None;
+            }
+            Message::RemoveCommand(name) => {
+                self.end_capture();
+                if self.draft.editing.as_ref() == Some(&name) {
+                    (self.draft.command, self.draft.editing) = Default::default();
+                }
+                let written = self.settings.commands.keys().filter(|key| commands::same(key, &name));
+                let changes = written.map(|key| Change::none(&["commands", key])).collect();
+                self.change(changes);
+            }
+            Message::Capture(act) => {
+                self.draft.bad_key = None;
+                self.draft.capture = Some(act);
+                return self.go(Spot::Capture);
+            }
+            Message::Captured(key, mods) => {
+                let act = self.draft.capture;
+                self.end_capture();
+                if let Some(act) = act.filter(|_| key != ESCAPE || !mods.is_empty()) {
+                    match new_key(act, &key, mods) {
+                        Ok(combo) => self.change(vec![Change::new(&["keys", act.key()], combo.words())]),
+                        Err(why) => self.draft.bad_key = Some((act, why)),
+                    }
+                }
+            }
+            Message::OwnStyle => {
+                self.end_capture();
+                let (folder, look) = (self.folder().join("styles"), self.look.clone());
+                let make = move || {
+                    let free = |n: &usize| !folder.join(format!("my-style-{n}.toml")).exists();
+                    let n = (1..).find(free).expect("there are enough numbers");
+                    let file = folder.join(format!("my-style-{n}.toml"));
+                    std::fs::create_dir_all(&folder)
+                        .and_then(|()| std::fs::write(&file, settings_page::own_style(&look, &format!("My style {n}"))))
+                        .map_err(|e| format!("could not write {}: {e}", file.display()))?;
+                    open_file(&file)?;
+                    Ok(format!("my-style-{n}"))
+                };
+                return away(make, Message::OwnStyleMade);
+            }
+            Message::OwnStyleMade(Ok(key)) => self.change(vec![Change::new(&["style"], key)]),
+            Message::OwnStyleMade(Err(why)) => self.notice = Some(why),
+            Message::OpenFile(name) => {
+                self.end_capture();
+                let (folder, settings) = (self.folder(), self.settings_file.clone());
+                let open = move || match name {
+                    "settings.toml" => open_file(&settings),
+                    "graphs.toml" => write_graphs(&folder).and_then(|()| open_file(&folder.join(name))),
+                    _ => {
+                        let folder = folder.join(name);
+                        std::fs::create_dir_all(&folder).map_err(|e| format!("could not make {}: {e}", folder.display()))?;
+                        open_file(&folder)
+                    }
+                };
+                return away(open, |r| Message::Said(r.err().unwrap_or_default()));
+            }
+            Message::Painted(area, wanted, result) => {
+                self.painting.remove(&area);
+                let picture = result.map_err(|why| self.notice = Some(why)).ok();
+                self.painted.insert(area, (wanted, picture));
+            }
+            Message::Type => {
+                self.stats.get_mut().typed();
+                if let Corner::Open { session, .. } = &self.corners[0] {
+                    session.send(&b"x"[..]);
+                }
+                return Task::none();
+            }
+            Message::Idle => {
+                self.stats.get_mut().report("typing");
+                std::thread::spawn(|| {
+                    std::thread::sleep(Duration::from_millis(300));
+                    let before = measure::cpu_time(libc::CLOCK_PROCESS_CPUTIME_ID);
+                    std::thread::sleep(Duration::from_secs(3));
+                    let used = measure::cpu_time(libc::CLOCK_PROCESS_CPUTIME_ID) - before;
+                    println!("idle    {:.3}% of one core", used.as_secs_f64() / 3.0 * 100.0);
+                    std::process::exit(0);
+                });
+            }
+        }
+        self.paint()
+    }
+
+    fn key(&mut self, key: &Physical) -> Task<Message> {
+        self.notice = None;
+        match (self.spot, *key) {
+            (Spot::Prompt, TAB) => match self.suggestion() {
+                Some((_, words)) if self.prompt.is_empty() => self.put(words),
+                _ => {
+                    (self.aim, self.chosen) = (Some(self.next_aim()), true);
+                    Task::none()
+                }
+            },
+            (Spot::Prompt, UP) if self.replaced.as_ref().is_some_and(|(exact, _)| *exact == self.prompt) => {
+                let (_, typed) = self.replaced.take().unwrap_or_default();
+                let back = self.put(typed);
+                // It is not that command, so it is a message.
+                self.heard = Some((self.prompt.trim().to_owned(), None));
+                back
+            }
+            (Spot::Prompt, UP) if self.prompt.is_empty() => self.put(self.sent.clone()),
+            (Spot::Prompt, UP) => Task::none(),
+            (Spot::Picker, ENTER) => {
+                let at = self.picker.as_ref().map_or(0, |p| p.at);
+                self.update(Message::Choose(at))
+            }
+            (Spot::Picker, UP | DOWN) => {
+                let last = self.specs.all.len().saturating_sub(1);
+                if let Some(picker) = &mut self.picker {
+                    picker.at = if *key == UP { picker.at.saturating_sub(1) } else { (picker.at + 1).min(last) };
+                }
+                self.scroll()
+            }
+            (Spot::Picker, _) => self.go(Spot::Graphs),
+            _ => Task::batch([self.go(Spot::Agent), self.paint()]),
+        }
+    }
+
+    fn act(&mut self, act: Act) -> Task<Message> {
+        self.notice = None;
+        let there = match act {
+            Act::Graphs => return self.give(Order::Graphs),
+            Act::Roadmap => return self.give(Order::Roadmap),
+            Act::Keys => return self.give(Order::Keys),
+            Act::StopAll => return self.give(Order::Stop((0..4).collect())),
+            Act::More => {
+                let Some(i) = (0..4).find(|&i| matches!(self.corners[i], Corner::Empty)) else { return Task::none() };
+                self.full = false;
+                let opening = self.open(i);
+                self.remember_open();
+                return Task::batch([opening, self.paint()]);
+            }
+            Act::Fewer => return self.remove(),
+            Act::Agent(i) if i == self.focus && self.spot == Spot::Agent && self.is_open(i) => {
+                self.full = !self.full;
+                Spot::Agent
+            }
+            Act::Agent(i) => {
+                self.focus = i;
+                if !self.is_open(i) {
+                    self.full = false;
+                    let opening = self.open(i);
+                    self.remember_open();
+                    return Task::batch([opening, self.go(Spot::Agent)]);
+                }
+                Spot::Agent
+            }
+            Act::Prompt => Spot::Prompt,
+            Act::Timeline if self.places().timeline.width > 0.0 => Spot::Timeline,
+            Act::Timeline => Spot::Agent,
+        };
+        Task::batch([self.go(there), self.paint()])
+    }
+
+    /// Takes over what the settings, styles and graphs say now. What cannot be read stays as it was.
+    fn wear(&mut self, loaded: Loaded) -> Task<Message> {
+        let mut wrong = loaded.wrong;
+        let blur = self.settings.blur;
+        let model = self.settings.model.clone();
+        match loaded.settings {
+            Ok(new) => self.settings = new,
+            Err(why) => wrong.insert(0, why),
+        }
+        self.looks = loaded.looks;
+        let key = &self.settings.style;
+        match self.looks.iter().find(|l| l.key == *key) {
+            Some(look) => self.look = look.clone(),
+            // Its file has a mistake in it, which is among what is wrong.
+            None if self.look.key == *key => {}
+            None => {
+                wrong.push(format!("settings: there is no style \"{key}\""));
+                self.look = self.looks[0].clone();
+            }
+        }
+        style::wear(&self.look, self.settings.colors.all());
+        self.theme = theme();
+        agent::rename(self.settings.names.all());
+        commands::set(&self.settings.commands);
+        // The same line may mean something else now.
+        self.heard = None;
+        if self.settings.model != model {
+            self.health = Health::Unknown;
+            self.job(Job::Look);
+        }
+        match keys::Keys::new(&self.settings.keys) {
+            Ok(keys) => keys::set(keys),
+            Err(why) => wrong.push(why),
+        }
+        // The timeline keeps what it drew for as long as this stays the same.
+        self.version += 1;
+        self.painted.retain(|_, (_, picture)| picture.is_some());
+        let count = match loaded.specs {
+            Ok(specs) if specs != *self.specs => {
+                self.specs = specs.into();
+                self.picker = None;
+                if self.spot == Spot::Picker {
+                    self.spot = Spot::Graphs;
+                }
+                self.count()
+            }
+            Ok(_) => Task::none(),
+            Err(why) => {
+                wrong.push(why);
+                Task::none()
+            }
+        };
+        self.notice = wrong.into_iter().next();
+        let blur = match self.window.filter(|_| blur != self.settings.blur) {
+            Some(id) if self.settings.blur => window::enable_blur(id),
+            Some(id) => window::disable_blur(id),
+            None => Task::none(),
+        };
+        Task::batch([blur, count])
+    }
+
+    fn folder(&self) -> PathBuf {
+        self.settings_file.parent().unwrap_or(Path::new("")).to_owned()
+    }
+
+    fn font_name(&self) -> Option<String> {
+        self.font.clone().or_else(|| self.settings.font.clone())
+    }
+
+    fn text_size(&self) -> f32 {
+        self.text.or(self.settings.text).unwrap_or(13.0)
+    }
+
+    /// Has settings written to the file, from where they come back as `Message::Loaded`.
+    fn change(&self, changes: Vec<Change>) {
+        if let Some(to) = &self.changes {
+            let _ = to.send(changes);
+        }
+    }
+
+    fn end_capture(&mut self) {
+        (self.draft.capture, self.draft.bad_key) = (None, None);
+        if self.spot == Spot::Capture {
+            self.spot = Spot::Settings;
+        }
+    }
+
+    /// Takes the name typed for agent `i`, if it is one.
+    fn name(&mut self, i: usize) {
+        let name = &self.draft.names[i];
+        let called = |k: usize| match self.draft.names[k].as_str() {
+            "" => project::AGENTS[k].to_lowercase(),
+            name => name.to_lowercase(),
+        };
+        self.draft.bad_name = match agent::bad_name(name).filter(|_| !name.is_empty()) {
+            Some(why) => Some((i, format!("A name {why}."))),
+            None if (0..4).any(|k| k != i && called(k) == called(i)) => {
+                Some((i, "Two agents would have this name.".into()))
+            }
+            None => None,
+        };
+        if self.draft.bad_name.is_none() {
+            let path = settings_page::about("names", i);
+            let change = if name.is_empty() { Change::none(&path) } else { Change::new(&path, name.as_str()) };
+            self.change(vec![change]);
+        }
+    }
+
+    fn scroll(&self) -> Task<Message> {
+        let Some(picker) = &self.picker else { return Task::none() };
+        let y = picker.scroll(self.places().page.size(), self.specs.all.len());
+        operation::scroll_to(graphs::LIST, scrollable::AbsoluteOffset { x: 0.0, y })
+    }
+
+    /// The agent a new task fits best: one that is free, and rather one that has not begun anything.
+    fn guess(&self) -> usize {
+        let rank = |i: usize| {
+            let fresh = !self.told[i] && self.usage.sessions[i].context.unwrap_or(0.0) == 0.0;
+            match self.states[i] {
+                _ if self.work[i].any() => 3,
+                State::Working => 4,
+                State::Waiting => 5,
+                _ if fresh => 0,
+                State::Finished => 1,
+                _ => 2,
+            }
+        };
+        let open = (0..4).filter(|&i| self.is_open(i));
+        open.min_by_key(|&i| (rank(i), i != self.focus)).unwrap_or(self.focus)
+    }
+
+    fn aimed(&self) -> To {
+        let free = match self.aim.unwrap_or_else(|| self.guess()) {
+            4 => (0..4).collect(),
+            i => vec![i],
+        };
+        match self.chosen {
+            true => To { here: free.clone(), free },
+            false => To { here: vec![self.focus], free },
+        }
+    }
+
+    fn put(&mut self, line: String) -> Task<Message> {
+        Task::batch([self.type_in(line), operation::move_cursor_to_end(PROMPT)])
+    }
+
+    fn type_in(&mut self, line: String) -> Task<Message> {
+        self.prompt = line;
+        self.hurry = false;
+        self.typed = self.typed.wrapping_add(1);
+        if self.prompt.trim().is_empty() {
+            (self.aim, self.chosen) = (None, false);
+            return Task::none();
+        }
+        // Chosen once, so that it cannot change just before Enter.
+        self.aim = self.aim.or_else(|| Some(self.guess()));
+        match self.unread() {
+            true => later(Duration::from_millis(250), Message::Paused(self.typed)),
+            false => Task::none(),
+        }
+    }
+
+    /// Whether only the local model can tell if the line means a command, and it has not said so yet.
+    fn unread(&self) -> bool {
+        let line = self.prompt.trim();
+        self.health == Health::Ready
+            && reader::worth(line)
+            && self.heard.as_ref().is_none_or(|(heard, _)| heard != line)
+            && order::exact(line, &self.aimed()).is_none()
+            && order::misspelled(line, &self.aimed()).is_none()
+    }
+
+    fn job(&self, job: impl FnOnce(String) -> Job) {
+        if let Some(reader) = self.reader.as_ref().filter(|_| self.settings.model != look::NO_MODEL) {
+            let _ = reader.send(job(self.settings.model.clone()));
+        }
+    }
+
+    fn ask(&mut self) {
+        let line = self.prompt.trim().to_owned();
+        if self.unread() && self.asked.as_ref() != Some(&line) {
+            self.asked = Some(line.clone());
+            self.job(|model| Job::Ask(model, line));
+        }
+    }
+
+    /// What Enter does now, and the exact command to write out before that, if it needs a look first.
+    fn order(&self) -> Option<(Order, Option<String>)> {
+        let to = self.aimed();
+        let line = self.prompt.trim();
+        if let Some(order) = order::exact(line, &to) {
+            return Some((order, None));
+        }
+        let heard = self.heard.as_ref().filter(|(heard, _)| heard == line);
+        // Heard as nothing, also when the user took their own words back.
+        if !heard.is_some_and(|(_, name)| name.is_none())
+            && let Some(order) = order::misspelled(line, &to)
+        {
+            let check = order.check(false);
+            return Some((order, check));
+        }
+        let meant = heard.and_then(|(_, name)| order::meant(line, name.as_deref()?, &to));
+        match meant {
+            Some(order) => {
+                let check = order.check(true);
+                Some((order, check))
+            }
+            None => Some((order::read(line, &to)?, None)),
+        }
+    }
+
+    fn submit(&mut self) -> Task<Message> {
+        if self.unread() {
+            self.hurry = true;
+            self.ask();
+            return later(Duration::from_millis(1500), Message::GiveUp(self.prompt.trim().to_owned()));
+        }
+        let Some((order, check)) = self.order() else { return Task::none() };
+        // The next Enter does it, and Up brings back what was typed.
+        if let Some(exact) = check {
+            self.replaced = Some((exact.clone(), std::mem::take(&mut self.prompt)));
+            return self.put(exact);
+        }
+        if let Some((hint, _)) = self.suggestion() {
+            self.passed.insert(hint);
+        }
+        self.sent = std::mem::take(&mut self.prompt);
+        (self.aim, self.chosen, self.hurry) = (None, false, false);
+        self.give(order)
+    }
+
+    /// A command that fits what is going on. The same one does not come back once the user did
+    /// something else.
+    fn suggestion(&self) -> Option<((Hint, usize, u32), String)> {
+        // What it goes by comes from Claude Code, so other programs get none.
+        if !self.settings.suggestions {
+            return None;
+        }
+        let rests = |i: &usize| self.is_open(*i) && !self.states[*i].busy() && !self.moving[*i];
+        let full: Vec<usize> = (0..4).filter(rests).filter(|&i| self.usage.sessions[i].context.unwrap_or(0.0) >= 75.0).collect();
+        let done = |i: &usize| self.states[*i] == State::Finished && self.work[*i].any();
+        let shown = |hint, i: usize| hint == Hint::Changes && matches!(self.corners[i], Corner::Open { changes: Some(_), .. });
+        let all = full.len() > 1 && full.len() == (0..4).filter(|&i| self.is_open(i)).count();
+        let hints = (full.into_iter().map(|i| (Hint::Compact, i)))
+            .chain((0..4).filter(rests).filter(done).flat_map(|i| [(Hint::Test, i), (Hint::Changes, i)]));
+        let (hint, i) = hints.into_iter().find(|&(hint, i)| !shown(hint, i) && !self.passed.contains(&(hint, i, self.finished[i])))?;
+        let name = agent::name(i);
+        let words = match hint {
+            Hint::Compact if all => "compact all".into(),
+            Hint::Compact => format!("compact {name}"),
+            Hint::Test => format!("run all tests on {name}"),
+            Hint::Changes => format!("changes {name}"),
+        };
+        Some(((hint, i, self.finished[i]), words))
+    }
+
+    /// The next open agent, and after the last one, all of them.
+    fn next_aim(&self) -> usize {
+        let now = self.aim.unwrap_or_else(|| self.guess());
+        let open = |from: usize| (from..4).find(|&i| self.is_open(i));
+        if now >= 4 { open(0).unwrap_or(self.focus) } else { open(now + 1).unwrap_or(4) }
+    }
+
+    fn show_steps(&mut self) {
+        if let Some(commits) = &self.commits {
+            self.history = Some(commits.with_steps(&self.steps).into());
+            self.version += 1;
+        }
+    }
+
+    fn go(&mut self, spot: Spot) -> Task<Message> {
+        self.keys = false;
+        if spot == Spot::Agent {
+            self.extras.page = None;
+        }
+        if spot != Spot::Picker {
+            self.picker = None;
+        }
+        if spot != Spot::Capture {
+            self.draft.capture = None;
+        }
+        if spot == Spot::Prompt && self.spot != spot && self.health == Health::Ready {
+            self.job(Job::Warm);
+        }
+        // A click on the page means whichever is open.
+        let spot = match self.extras.page {
+            Some(Page::Settings) if spot == Spot::Graphs => Spot::Settings,
+            _ => spot,
+        };
+        let before = std::mem::replace(&mut self.spot, spot);
+        match (before, spot) {
+            (Spot::Prompt, Spot::Prompt) => Task::none(),
+            (_, Spot::Prompt) => operation::focus(PROMPT),
+            // A click on one of its fields has put the cursor there already.
+            (_, Spot::Settings | Spot::Capture) => Task::none(),
+            // Takes the cursor out of the prompt or the settings.
+            (Spot::Prompt | Spot::Settings, _) => operation::focus(Id::new("nothing")),
+            _ => Task::none(),
+        }
+    }
+
+    /// Whether agent `i`'s work can be accepted or discarded: not while it is still changing.
+    fn may_move(&self, i: usize) -> bool {
+        self.is_open(i) && self.work[i].any() && !self.states[i].busy() && !self.moving[i]
+    }
+
+    fn reload(&self) -> Task<Message> {
+        let Some(project) = self.project.clone() else { return Task::none() };
+        let open = std::array::from_fn(|i| self.is_open(i));
+        away(move || history::load(project.root(), open).map(Arc::new), Message::History)
+    }
+
+    fn count(&mut self) -> Task<Message> {
+        self.stale = true;
+        let Some(project) = self.project.clone().filter(|_| self.extras.page == Some(Page::Graphs) && !self.counting) else {
+            return Task::none();
+        };
+        (self.stale, self.counting) = (false, true);
+        let specs = self.specs.clone();
+        let count = move || {
+            let names = specs.all.iter().map(|g| g.name.clone());
+            names.zip(facts::load(project.root(), &specs)).collect()
+        };
+        away(count, Message::Counted)
+    }
+
+    fn usual(&self, n: usize) -> Option<usize> {
+        self.specs.at(self.specs.default.get(n)?)
+    }
+
+    fn nine(&self) -> [Option<usize>; 9] {
+        std::array::from_fn(|n| self.picks[n].as_ref().and_then(|p| self.specs.at(p)).or_else(|| self.usual(n)))
+    }
+
+    /// Puts graph `i` in the place of the open list. Where it was before gets the one it replaces.
+    fn choose(&mut self, i: usize) {
+        let Some(place) = self.picker.as_ref().map(|p| p.place) else { return };
+        let mut now = self.nine();
+        if let Some(other) = now.iter().position(|g| *g == Some(i)) {
+            now[other] = now[place];
+        }
+        now[place] = Some(i);
+        self.picks = std::array::from_fn(|n| {
+            let own = now[n].filter(|_| now[n] != self.usual(n))?;
+            Some(self.specs.all[own].name.clone())
+        });
+        self.remember();
+    }
+
+    fn remember(&self) {
+        let mut words = vec![if self.extras.panel { "panel" } else { "-" }];
+        if self.picks.iter().any(Option::is_some) {
+            words.extend(self.picks.iter().map(|p| p.as_deref().unwrap_or("-")));
+        }
+        let words = words.join(" ");
+        std::thread::spawn(move || {
+            let file = view_file()?;
+            std::fs::create_dir_all(file.parent().unwrap_or(Path::new("/"))).map_err(|e| e.to_string())?;
+            std::fs::write(file, words).map_err(|e| e.to_string())
+        });
+    }
+
+    fn look(&mut self, i: usize) -> Task<Message> {
+        if self.project.is_none() || !self.is_open(i) || std::mem::replace(&mut self.looking[i], true) {
+            return Task::none();
+        }
+        later(Duration::from_millis(1500), Message::Look(i))
+    }
+
+    /// What agent `i`'s session is about, for commit messages.
+    fn about(&self, i: usize) -> String {
+        let Corner::Open { title, .. } = &self.corners[i] else { return String::new() };
+        let plain = title.trim_start_matches(|c: char| !c.is_alphanumeric()).trim();
+        match plain {
+            "" | "Claude Code" => format!("work of {}", agent::name(i)),
+            plain => plain.to_owned(),
+        }
+    }
+
+    fn give(&mut self, order: Order) -> Task<Message> {
+        self.notice = None;
+        self.keys = order == Order::Keys && !self.keys;
+        let closed = |app: &Self, who: &[usize]| {
+            let names: Vec<_> = who.iter().filter(|&&i| !app.is_open(i)).map(|&i| agent::name(i)).collect();
+            (!names.is_empty()).then(|| format!("Not open: {}", names.join(", ")))
+        };
+        match order {
+            Order::Tell(who, message) => {
+                // "all" means everyone who is there.
+                if who.len() < 4 {
+                    self.notice = closed(self, &who);
+                }
+                let who = who.into_iter().filter(|&i| self.is_open(i)).collect::<Vec<_>>();
+                return Task::batch(who.into_iter().map(|i| self.tell(i, &message)).collect::<Vec<_>>());
+            }
+            Order::Run(who, command) => {
+                if who.len() < 4 {
+                    self.notice = closed(self, &who);
+                }
+                let who: Vec<_> = who.into_iter().filter(|&i| self.is_open(i)).collect();
+                // Claude Code's own commands need it to be at rest.
+                let (busy, free): (Vec<_>, Vec<_>) = who.into_iter().partition(|&i| command.is_slash() && self.states[i].busy());
+                let tasks: Vec<_> = free.into_iter().map(|i| self.tell(i, &command.send)).collect();
+                if !busy.is_empty() {
+                    let names: Vec<_> = busy.into_iter().map(agent::name).collect();
+                    self.notice = Some(format!("Still working: {}", names.join(", ")));
+                }
+                return Task::batch(tasks);
+            }
+            Order::Which(what) => {
+                self.notice = Some(format!("{what}: which agent?"));
+            }
+            Order::Stop(who) => {
+                let mut stopped = Vec::new();
+                for i in who {
+                    let Corner::Open { session, .. } = &self.corners[i] else { continue };
+                    if self.states[i].busy() || self.states[i] == State::Unknown {
+                        session.send(&b"\x1b"[..]);
+                        stopped.push(agent::name(i));
+                    }
+                }
+                self.notice = Some(match stopped.is_empty() {
+                    true => "Nothing to stop".into(),
+                    false => format!("Stopping {}", stopped.join(", ")),
+                });
+            }
+            Order::Keys => {}
+            Order::Graphs if self.extras.page == Some(Page::Graphs) => return self.go(Spot::Agent),
+            Order::Graphs => {
+                self.extras.page = Some(Page::Graphs);
+                let count = if self.stale { self.count() } else { Task::none() };
+                return Task::batch([self.go(Spot::Graphs), count, self.paint()]);
+            }
+            Order::Settings if self.extras.page == Some(Page::Settings) => return self.go(Spot::Agent),
+            Order::Settings => {
+                self.extras.page = Some(Page::Settings);
+                let names = self.settings.names.all().map(|n| n.unwrap_or_default().to_owned());
+                self.draft = Draft { names, fonts: settings_page::fonts(), ..Draft::default() };
+                // Takes the cursor out of the prompt.
+                return Task::batch([operation::focus(Id::new("nothing")), self.go(Spot::Settings), self.paint()]);
+            }
+            Order::Roadmap => {
+                self.extras.panel = !self.extras.panel;
+                self.remember();
+                return self.paint();
+            }
+            Order::Open(who) => {
+                self.full = false;
+                let back = if self.extras.page.is_some() { self.go(Spot::Agent) } else { Task::none() };
+                let open = who.into_iter().map(|i| self.open(i)).collect::<Vec<_>>();
+                self.remember_open();
+                return Task::batch([back, Task::batch(open)]);
+            }
+            Order::Full(i) => match closed(self, &[i]) {
+                None => return self.update(Message::Full(i)),
+                why => self.notice = why,
+            },
+            Order::Changes(i) => {
+                if let Corner::Open { changes: changes @ Some(_), .. } = &mut self.corners[i] {
+                    *changes = None;
+                } else if let Some(project) = self.project.clone().filter(|_| self.is_open(i)) {
+                    return away(move || project.changes(i), move |r| Message::Changes(i, r));
+                }
+            }
+            Order::Accept(_) | Order::Discard(_) => {
+                let (Order::Accept(i) | Order::Discard(i)) = order else { return Task::none() };
+                if !self.may_move(i) {
+                    self.notice = closed(self, &[i]).or_else(|| {
+                        let why = if self.states[i].busy() { "is still working" } else { "has nothing new" };
+                        Some(format!("{} {why}", agent::name(i)))
+                    });
+                } else if matches!(order, Order::Discard(_)) {
+                    self.confirm = Some(i);
+                } else if let Some(project) = self.project.clone() {
+                    self.moving[i] = true;
+                    let about = self.about(i);
+                    return away(move || project.accept(i, &about), move |r| Message::Accepted(i, r));
+                }
+            }
+        }
+        Task::none()
+    }
+
+    /// Types a message into agent `i`, unless it is asking something.
+    fn tell(&mut self, i: usize, message: &str) -> Task<Message> {
+        let Corner::Open { session, run, .. } = &self.corners[i] else { return Task::none() };
+        if self.states[i] == State::Waiting {
+            self.notice = Some(format!("{} is waiting for your answer", agent::name(i)));
+            return Task::none();
+        }
+        let look_for: String = message.chars().filter(|c| !c.is_whitespace()).take(16).collect();
+        let before = session.letters().matches(&look_for).count();
+        session.paste(message);
+        self.told[i] = message != "/clear";
+        let delivery = Delivery { to: i, run: *run, look_for, before, tries: 0 };
+        later(Duration::from_millis(120), Message::Deliver(delivery))
+    }
+
+    /// Presses Enter once the message is really in the agent's own prompt.
+    fn deliver(&mut self, d: Delivery) -> Task<Message> {
+        let Corner::Open { session, run, .. } = &self.corners[d.to] else { return Task::none() };
+        if *run != d.run {
+            return Task::none();
+        }
+        let screen = session.letters();
+        // Claude Code shortens long pastes to a note like this one.
+        let there = screen.matches(&d.look_for).count() > d.before || screen.contains("[Pastedtext");
+        if there && self.states[d.to] != State::Waiting {
+            session.send(&b"\r"[..]);
+        } else if d.tries < 15 {
+            let again = Delivery { tries: d.tries + 1, ..d };
+            return later(Duration::from_millis(120), Message::Deliver(again));
+        } else {
+            self.notice = Some(format!("{} didn't get the message", agent::name(d.to)));
+        }
+        Task::none()
+    }
+
+    fn terminal(&mut self, i: usize, run: u32, event: Event) -> Task<Message> {
+        let Corner::Open { session, title, run: now, changes } = &mut self.corners[i] else {
+            return Task::none();
+        };
+        if let Some((shown, id)) = changes
+            && *id == run
+        {
+            match shown.handle(event) {
+                Reply::Ended(_) => *changes = None,
+                Reply::Copy(text) => return clipboard::write(text),
+                Reply::CopySelected(text) => return clipboard::write_primary(text),
+                _ => {}
+            }
+            return Task::none();
+        }
+        if *now != run {
+            return Task::none();
+        }
+        match session.handle(event) {
+            Reply::Nothing => {}
+            Reply::Title(new) => *title = new,
+            Reply::Copy(text) => return clipboard::write(text),
+            Reply::CopySelected(text) => return clipboard::write_primary(text),
+            Reply::Ended(why) => {
+                if let Some(name) = self.bench.take() {
+                    self.stats.get_mut().report(&name);
+                    return iced::exit();
+                }
+                self.corners[i] = Corner::Empty;
+                self.told[i] = false;
+                let why = why.map(|w| format!(": {w}")).unwrap_or_default();
+                let name = agent::name(i);
+                self.notice =
+                    Some(format!("{name} closed{why}"));
+                self.settle();
+                return Task::batch([self.paint(), self.reload()]);
+            }
+        }
+        // It did something, so its files may have changed.
+        self.look(i)
+    }
+
+    /// Takes the last agent out of the window. Its session stays, so it comes back as it was.
+    fn remove(&mut self) -> Task<Message> {
+        let there: Vec<_> = (0..4).filter(|&i| !matches!(self.corners[i], Corner::Empty)).collect();
+        let &[_, .., i] = &there[..] else { return Task::none() };
+        if !self.is_open(i) {
+            return Task::none();
+        }
+        // Out of sight it could not be stopped, or answered.
+        if self.states[i].busy() || self.moving[i] {
+            self.notice = Some(format!("{} is still working", agent::name(i)));
+            return Task::none();
+        }
+        self.corners[i] = Corner::Empty;
+        self.told[i] = false;
+        self.settle();
+        self.remember_open();
+        let there = if self.spot == Spot::Agent { self.go(Spot::Agent) } else { Task::none() };
+        Task::batch([there, self.paint(), self.reload()])
+    }
+
+    fn remember_open(&self) {
+        let Some(project) = self.project.clone() else { return };
+        let open = std::array::from_fn(|i| !matches!(self.corners[i], Corner::Empty));
+        std::thread::spawn(move || project.remember(open));
+    }
+
+    fn settle(&mut self) {
+        if !self.is_open(self.focus) {
+            self.full = false;
+            self.focus = (0..4).find(|&i| self.is_open(i)).unwrap_or(self.focus);
+        }
+    }
+
+    fn place(&self, places: &Places, area: Area) -> Rectangle {
+        match area {
+            Area::App => Rectangle::with_size(self.size),
+            Area::Workspace => places.workspace,
+            Area::Bar => places.bar,
+            Area::Prompt => places.prompt,
+            Area::Timeline => places.timeline,
+            Area::Usage => places.usage,
+            Area::Panel => places.panel,
+            Area::Graphs => places.page,
+            Area::Agent(i) => places.corners[i],
+        }
+    }
+
+    /// Has every background that is missing or out of date painted, one at a time per area.
+    fn paint(&mut self) -> Task<Message> {
+        let Some(dpi) = self.dpi else { return Task::none() };
+        let places = self.places();
+        let mut tasks = Vec::new();
+        for area in Area::ALL {
+            let (_, _, w, h) = screen::pixels(self.place(&places, area), dpi);
+            let shown = w > 0 && h > 0 && (area != Area::Graphs || self.extras.page == Some(Page::Graphs));
+            let Some(backdrop) = self.settings.at(area).filter(|_| shown).map(Backdrop::colored) else {
+                self.painted.remove(&area);
+                continue;
+            };
+            let done = |(wanted, _): &(Wanted, _)| wanted.0 == backdrop && wanted.1 == (w, h);
+            if self.painting.contains(&area) || self.painted.get(&area).is_some_and(done) {
+                continue;
+            }
+            self.painting.insert(area);
+            let wanted = (backdrop, (w, h));
+            let round = match area {
+                Area::Agent(_) | Area::Prompt | Area::Timeline | Area::Panel => ui::ROUND * dpi,
+                _ => 0.0,
+            };
+            let paint = move || (wanted.0.paint(wanted.1, round), wanted);
+            tasks.push(away(paint, move |(r, wanted)| Message::Painted(area, wanted, r)));
+        }
+        if self.extras.page == Some(Page::Graphs) && !self.painting_sheet {
+            let card = |i: usize| {
+                let g = &self.specs.all[i];
+                let graph = self.graphs.get(&g.name).cloned();
+                charts::Card { title: g.title.clone(), form: g.form, hue: g.color, graph }
+            };
+            let cards = self.nine().iter().map(|g| g.map(card)).collect();
+            let wanted = charts::Wanted { size: places.page.size(), dpi, look: self.look.clone(), cards };
+            if self.sheet.as_ref().is_none_or(|sheet| sheet.wanted != wanted) {
+                self.painting_sheet = true;
+                tasks.push(away(move || Arc::new(charts::paint(wanted)), Message::Sheet));
+            }
+        }
+        Task::batch(tasks)
+    }
+
+    fn view(&self) -> Element<'_, Message> {
+        let Some(dpi) = self.dpi else { return space().into() };
+        let places = self.places();
+        let picture = |area: Area| {
+            let picture = self.painted.get(&area)?.1.clone()?;
+            let shown = !matches!(area, Area::Agent(i) if !places.shows(i));
+            shown.then(|| (self.place(&places, area), picture))
+        };
+        let level = |areas: &[Area]| areas.iter().filter_map(|&a| picture(a)).collect();
+        let backdrops =
+            [level(&[Area::App]), level(&[Area::Workspace]), level(&Area::ALL[2..])];
+
+        let line = |place, line, thick, round| screen::Frame { place, line, thick, round, fill: Color::TRANSPARENT };
+        let mut frames = Vec::new();
+        // Without the desktop's frame nothing else marks the edge.
+        if self.own_frame && !self.maximized {
+            frames.push(line(Rectangle::with_size(self.size), style::accent().scale_alpha(0.3), 1.0, 0.0));
+        }
+        for i in (0..4).filter(|&i| places.shows(i)) {
+            let (place, color) = (places.corners[i], agent::color(i));
+            let (shade, thick) = match (i == self.focus, self.spot) {
+                _ if self.states[i] == State::Waiting => (style::attention(), 2.0),
+                (true, Spot::Agent) => (color, 1.0),
+                _ => (color.scale_alpha(0.3), 1.0),
+            };
+            if self.states[i] == State::Waiting {
+                frames.push(line(place.expand(2.0), style::attention().scale_alpha(0.35), 2.0, ui::ROUND + 2.0));
+            }
+            frames.push(line(place, shade, thick, ui::ROUND));
+        }
+        for (spot, place) in [(Spot::Prompt, places.prompt), (Spot::Timeline, places.timeline)] {
+            if place.width > 0.0 {
+                let shade = if self.spot == spot { style::accent() } else { style::accent().scale_alpha(0.3) };
+                let fill = if spot == Spot::Prompt { style::ink().scale_alpha(0.035) } else { Color::TRANSPARENT };
+                frames.push(screen::Frame { fill, ..line(place, shade, 1.0, ui::ROUND) });
+            }
+        }
+        if places.panel.width > 0.0 {
+            frames.push(line(places.panel, style::accent().scale_alpha(0.3), 1.0, ui::ROUND));
+        }
+        let page = match self.extras.page {
+            Some(Page::Graphs) => self.graphs_page(dpi),
+            Some(Page::Settings) => self.settings_page(),
+            None => space().into(),
+        };
+        let overlay = self.keys.then(|| self.overlay(&places, dpi));
+        if overlay.is_none() {
+            self.overlay.take();
+        }
+        let mut children = vec![
+            self.bar(),
+            self.prompt_line(),
+            self.timeline(dpi),
+            self.usage_line(),
+            self.panel(),
+            page,
+        ];
+        children.extend((0..4).map(|i| self.corner(i, dpi)));
+        screen::Screen {
+            places,
+            dpi,
+            spot: self.spot,
+            focus: self.focus,
+            backdrops,
+            frames,
+            children,
+            overlay,
+            on_close: || Message::CloseKeys,
+            on_key: app_key,
+            on_press: Message::Spot,
+        }
+        .into()
+    }
+
+    /// The keys over the window, painted again only when something in them changed.
+    fn overlay(&self, places: &Places, dpi: f32) -> Handle {
+        let now = hotkeys::Now {
+            open: std::array::from_fn(|i| self.is_open(i)),
+            extras: self.extras,
+        };
+        let labels = hotkeys::labels(self.size, places, &now);
+        let mut kept = self.overlay.borrow_mut();
+        match &*kept {
+            Some((size, d, l, picture)) if (*size, *d) == (self.size, dpi) && *l == labels => picture.clone(),
+            _ => {
+                let picture = hotkeys::paint(self.size, places.workspace, &labels, dpi);
+                *kept = Some((self.size, dpi, labels, picture.clone()));
+                picture
+            }
+        }
+    }
+
+    fn graphs_page(&self, dpi: f32) -> Element<'_, Message> {
+        let Some(page) = &self.sheet else { return space().into() };
+        let sheet = graphs::Sheet { page: page.clone(), dpi, version: self.sheets };
+        let Some(picker) = &self.picker else { return sheet.into() };
+        let titles = self.specs.all.iter().map(|g| g.title.as_str());
+        let size = self.places().page.size();
+        let list = picker.view(size, titles, self.nine()[picker.place], self.usual(picker.place), Message::Choose);
+        let around = mouse_area(space().width(Length::Fill).height(Length::Fill)).on_press(Message::ClosePicker);
+        stack![sheet, around, list].into()
+    }
+
+    fn bar(&self) -> Element<'_, Message> {
+        let mut line = row![].spacing(8).align_y(MIDDLE);
+        for i in 0..4 {
+            let color = agent::color(i);
+            let open = self.is_open(i);
+            let words = match (&self.corners[i], self.states[i]) {
+                (Corner::Empty, _) => "open it",
+                (Corner::Opening, _) => "opening",
+                (_, state) => state.words(),
+            };
+            let words = text(words).size(12).color(if open && self.states[i] == State::Waiting { style::attention() } else { style::quiet() });
+            let name = text(agent::name(i)).size(13).color(color);
+            let mut inside = row![self.light(i), name].spacing(7).align_y(MIDDLE);
+            // In a narrow window the light says it alone.
+            if self.size.width >= 820.0 {
+                inside = inside.push(words);
+            }
+            let press = if open { Message::Focus(i) } else { Message::Give(Order::Open(vec![i])) };
+            line = line.push(ui::button_in(inside, color, if i == self.focus && open { Kind::On } else { Kind::Bare }).padding([4, 11]).on_press(press));
+        }
+        let settings = ui::words("Settings");
+        let open = self.extras.page == Some(Page::Settings);
+        let settings = ui::button_in(settings, style::ink(), if open { Kind::On } else { Kind::Bare }).padding([4, 11]).on_press(Message::Give(Order::Settings));
+        let line = line.push(space::horizontal()).push(settings);
+        if !self.own_frame {
+            return container(line).padding([0, 8]).center_y(Length::Fill).into();
+        }
+        let line = line.push(frame::buttons(self.maximized, Message::Frame));
+        // What is free of buttons is the title bar.
+        mouse_area(container(line).padding([0, 8]).center_y(Length::Fill))
+            .on_drag(Message::Frame(frame::Act::Move))
+            .on_double_press(Message::Frame(frame::Act::Maximize))
+            .on_right_press(Message::Frame(frame::Act::Menu))
+            .into()
+    }
+
+    /// Filled: working. Yellow: needs the user. Hollow: idle.
+    fn light(&self, i: usize) -> Element<'_, Message> {
+        match (self.is_open(i), self.states[i]) {
+            (false, _) => lamp(style::quiet().scale_alpha(0.5), false),
+            (_, State::Waiting) => lamp(style::attention(), true),
+            (_, State::Working) => lamp(agent::color(i), true),
+            _ => lamp(agent::color(i), false),
+        }
+    }
+
+    fn prompt_line(&self) -> Element<'_, Message> {
+        let suggestion = self.suggestion().map(|(_, words)| words).unwrap_or_default();
+        let input = text_input(&suggestion, &self.prompt)
+            .id(PROMPT)
+            .on_input(Message::Prompt)
+            .on_submit(Message::Submit)
+            .size(14)
+            .padding(0)
+            .style(|_, _| text_input::Style {
+                background: Background::Color(Color::TRANSPARENT),
+                border: Border::default(),
+                icon: style::quiet(),
+                placeholder: style::quiet().scale_alpha(0.7),
+                value: style::ink(),
+                selection: style::accent().scale_alpha(0.4),
+            });
+        let mut line = row![text(">").size(16).color(style::accent()), input].spacing(10).align_y(MIDDLE);
+        let waiting = (0..4).find(|&i| self.is_open(i) && self.states[i] == State::Waiting);
+        if let Some((order, _)) = self.order() {
+            let mut what: String = order.verb().chars().take(60).collect();
+            if what.len() < order.verb().len() {
+                what.push('…');
+            }
+            line = line.push(ui::words(what).size(12).color(style::quiet()));
+            match order.who() {
+                who if who.len() == 4 => line = line.push(ui::words("all").size(12).color(style::ink())),
+                who => {
+                    for &i in who {
+                        line = line.push(ui::words(agent::name(i)).size(12).color(agent::color(i)));
+                    }
+                }
+            }
+        } else if let Some(notice) = &self.notice {
+            line = line.push(text(notice.as_str()).size(12).color(style::ink()).wrapping(text::Wrapping::None));
+        } else if let Some(i) = waiting {
+            let words = text(format!("{} needs you", agent::name(i))).size(12);
+            line = line.push(ui::button_in(words, style::attention(), Kind::Main).padding([4, 11]).on_press(Message::Focus(i)));
+        }
+        container(line).padding([0, 12]).center_y(Length::Fill).into()
+    }
+
+    fn usage_line(&self) -> Element<'_, Message> {
+        let now = usage::now();
+        let quiet = |words: String| text(words).size(12).color(style::quiet());
+        let mut line = row![].spacing(18).align_y(MIDDLE);
+        let account = &self.usage.account;
+        let limits = [("5 hours", account.five_hours), ("Week", account.week), ("Spend", account.spend)];
+        for (name, meter) in limits {
+            let Some(meter) = meter else { continue };
+            let mut one = gauge(name, meter.at(now), style::accent(), 70.0);
+            if meter.resets > now {
+                one = one.push(quiet(format!("until {}", usage::moment(meter.resets, now))));
+            }
+            line = line.push(one);
+        }
+        if limits.iter().all(|(_, m): &(&str, Option<Meter>)| m.is_none()) && self.program.is_empty() {
+            line = line.push(quiet("Your usage shows after the first answer".into()));
+        }
+        if let Some((label, end)) = self.plan.promotion(now) {
+            let until = usage::moment(end - 1, now);
+            line = line.push(row![text(label).size(12).color(style::attention()), quiet(format!("until {until}"))].spacing(7));
+        }
+        line = line.push(space::horizontal());
+        let bar = if self.size.width < 1300.0 { 0.0 } else { 44.0 };
+        let open: Vec<_> = (0..4).filter(|&i| self.is_open(i)).collect();
+        if !open.is_empty() && self.program.is_empty() {
+            line = line.push(quiet("Context".into()));
+        }
+        for i in open.into_iter().filter(|_| self.program.is_empty()) {
+            let used = self.usage.sessions[i].context.unwrap_or(0.0);
+            line = line.push(gauge(agent::name(i), used, agent::color(i), bar));
+        }
+        container(line).padding([0, 8]).center_y(Length::Fill).width(Length::Fill).clip(true).into()
+    }
+
+    fn panel(&self) -> Element<'_, Message> {
+        if self.places().panel.width == 0.0 {
+            return space().into();
+        }
+        let board = &self.board;
+        if !board.docs {
+            let key = keys::now().of(Act::Roadmap).words();
+            let words = [
+                ("No docs yet", 13, style::accent()),
+                ("Initialize this project by telling an agent", 12, style::ink()),
+                (docs::INIT, 13, style::attention()),
+                ("or add your own as DOCS/ROADMAP.md and DOCS/CHANGELOG.md.", 12, style::ink()),
+            ];
+            let lines = words.into_iter().map(|(words, size, color)| text(words).size(size).color(color).into());
+            let hide = text(format!("{key} hides this panel.")).size(12).color(style::quiet());
+            return container(column(lines).push(hide).spacing(9)).padding([11, 14]).into();
+        }
+        let parts = [
+            ("Recent changes", &board.changes, agent::color(0)),
+            ("In progress", &board.doing, agent::color(2)),
+            ("Ready for you to check", &board.check, style::attention()),
+            ("To do", &board.todo, style::accent()),
+        ];
+        let small = |words: &str, color: Color| text(words.to_owned()).size(12).color(color);
+        let mut list = column![].spacing(5).width(Length::Fill);
+        for (at, (name, items, color)) in parts.into_iter().enumerate() {
+            if items.is_empty() {
+                continue;
+            }
+            let mut head = row![text(name).size(13).font(ui::bold()).color(color)].spacing(8).align_y(MIDDLE);
+            if at > 0 {
+                head = head.push(small(&items.len().to_string(), style::quiet()));
+            }
+            list = list.push(head);
+            let mut date = String::new();
+            for item in items {
+                let (mark, words) = board::split(item);
+                if at == 0 && !mark.is_empty() && mark != date {
+                    list = list.push(small(&mark, style::quiet()));
+                    date.clone_from(&mark);
+                }
+                let words = small(words, style::ink()).width(Length::Fill);
+                list = list.push(match at == 0 || mark.is_empty() {
+                    true => row![words],
+                    false => row![small(&mark, style::quiet()).width(24), words],
+                });
+            }
+            list = list.push(space().height(12));
+        }
+        if board.done > 0 {
+            list = list.push(small(&format!("{} done", board.done), style::quiet()));
+        }
+        let list = container(list).padding(iced::Padding { top: 6.0, right: 16.0, bottom: 6.0, left: 14.0 });
+        // The scrollbar stays clear of the round corners.
+        container(ui::scroll(list)).padding([5, 1]).into()
+    }
+
+    fn timeline(&self, dpi: f32) -> Element<'_, Message> {
+        let Some(history) = &self.history else { return space().into() };
+        let notes = std::array::from_fn(|i| {
+            let mut note = format!("{}  {}", agent::name(i), self.states[i].words());
+            if self.work[i].any() {
+                note += &format!("  {}", self.work[i].words());
+            }
+            note
+        });
+        timeline::Timeline { history, version: self.version, states: self.states, notes, dpi }.into()
+    }
+
+    fn corner(&self, i: usize, dpi: f32) -> Element<'_, Message> {
+        let Corner::Open { session, title, changes, .. } = &self.corners[i] else {
+            return space().into();
+        };
+        let color = agent::color(i);
+        let press = |label: &str, color, kind| ui::button_in(ui::words(label).size(12), color, kind).padding([2, 9]);
+        let name = text(agent::name(i)).size(13).color(color);
+        let mut strip = row![self.light(i), name].spacing(8).align_y(MIDDLE);
+        if self.confirm == Some(i) {
+            let question = format!("Throw away {}?", self.work[i].words());
+            strip = strip
+                .push(container(text(question).size(12).color(style::attention())).clip(true).width(Length::Fill))
+                .push(press("Discard", style::attention(), Kind::Main).on_press(Message::ReallyDiscard(i)))
+                .push(press("Keep", style::ink(), Kind::Plain).on_press(Message::Keep));
+        } else {
+            // Until the session has a subject, its name says less than the model does.
+            let plain = title.trim_start_matches(|c: char| !c.is_alphanumeric()).trim();
+            let title = if matches!(plain, "" | "Claude Code") { &self.usage.sessions[i].model } else { plain };
+            let title = text(title).size(12).color(style::quiet()).wrapping(text::Wrapping::None);
+            strip = strip.push(container(title).clip(true).width(Length::Fill));
+            if self.work[i].any() || changes.is_some() {
+                let label = if changes.is_some() { "Back to agent".into() } else { self.work[i].words() };
+                let look = Message::Give(Order::Changes(i));
+                let label = text(label).size(12).wrapping(text::Wrapping::None);
+                let may = |m| self.may_move(i).then_some(m);
+                strip = strip
+                    .push(ui::button_in(label, color, if changes.is_some() { Kind::On } else { Kind::Bare }).padding([2, 9]).on_press(look))
+                    .push(press("Accept", color, Kind::Main).on_press_maybe(may(Message::Give(Order::Accept(i)))))
+                    .push(press("Send back", style::ink(), Kind::Plain).on_press(Message::SendBack(i)))
+                    .push(press("Discard", style::ink(), Kind::Plain).on_press_maybe(may(Message::Give(Order::Discard(i)))));
+            }
+        }
+
+        let shown = changes.as_ref().map_or(session, |(changes, _)| changes);
+        let terminal = Terminal {
+            session: shown,
+            // Alpha stands for the whole window here: every frame draws it once.
+            stats: (i == 0 && changes.is_none()).then_some(&self.stats),
+            font: self.font_name(),
+            size: self.text_size(),
+            dpi,
+            plain: true,
+            active: i == self.focus && self.spot == Spot::Agent,
+            on_press: Some(Message::Focus(i)),
+            reserved,
+        };
+        let strip = container(strip).padding([0, 8]).center_y(STRIP).width(Length::Fill).style(move |_| {
+            let border = Border { radius: iced::border::top(ui::ROUND), ..Border::default() };
+            container::Style { background: Some(color.scale_alpha(0.07).into()), border, ..Default::default() }
+        });
+        let terminal = container(terminal).padding(iced::Padding { top: 4.0, right: 6.0, bottom: 6.0, left: 8.0 });
+        // The changes are another child, so that the two terminals do not share their widget state.
+        match changes {
+            None => column![strip, terminal],
+            Some(_) => column![strip, space(), terminal],
+        }
+        .into()
+    }
+}
+
+/// The key someone pressed for `act`, if it can have it.
+fn new_key(act: Act, key: &Physical, mods: Modifiers) -> Result<Combo, String> {
+    let Physical::Code(code) = key else { return Err("That key cannot be used.".into()) };
+    let combo = Combo::new(*code, mods)?;
+    match keys::now().act(key, mods).filter(|other| *other != act) {
+        Some(other) => Err(format!("{} is taken by {}", combo.words(), other.words())),
+        None => Ok(combo),
+    }
+}
+
+fn open_file(path: &Path) -> Result<(), String> {
+    let quiet = std::process::Stdio::null;
+    let mut child = std::process::Command::new("xdg-open")
+        .arg(path)
+        .stdin(quiet())
+        .stdout(quiet())
+        .stderr(quiet())
+        .spawn()
+        .map_err(|e| format!("could not open {}: {e}", path.display()))?;
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
+/// For the parts Iced draws by itself, such as scroll bars.
+fn theme() -> Theme {
+    let now = style::now();
+    let palette = iced::theme::Palette {
+        background: style::color(now.ground),
+        text: style::ink(),
+        primary: style::accent(),
+        // Nothing uses these: red and green mean failing and passing.
+        success: style::accent(),
+        warning: style::attention(),
+        danger: style::attention(),
+    };
+    Theme::custom("AIDE", palette)
+}
+
+const MIDDLE: iced::alignment::Vertical = iced::alignment::Vertical::Center;
+
+fn lamp<'a>(color: Color, on: bool) -> Element<'a, Message> {
+    let fill = if on { color } else { color.scale_alpha(0.12) };
+    let style = move |_: &Theme| container::Style {
+        background: Some(fill.into()),
+        border: Border { color, width: 1.0, radius: 4.5.into() },
+        ..Default::default()
+    };
+    container(space()).width(9).height(9).style(style).into()
+}
+
+/// A name, a bar and a percentage. Brighter when little is left; red and green are for tests.
+fn gauge<'a>(name: &'a str, percent: f64, color: Color, width: f32) -> iced::widget::Row<'a, Message> {
+    let color = if percent >= 80.0 { style::attention() } else { color };
+    let full = (percent / 100.0).clamp(0.0, 1.0) as f32;
+    // Something used always shows.
+    let full = if percent > 0.0 { (full * width).max(2.0) } else { 0.0 };
+    let filled = |color: Color| move |_: &Theme| container::Style {
+        background: Some(color.into()),
+        border: Border { radius: 2.0.into(), ..Default::default() },
+        ..Default::default()
+    };
+    let mut line = row![text(name).size(12).color(style::ink())].spacing(7).align_y(MIDDLE);
+    if width > 0.0 {
+        let inside = container(space()).width(full).height(6).style(filled(color));
+        line = line.push(container(inside).width(width).height(6).style(filled(color.scale_alpha(0.18))));
+    }
+    line.push(text(format!("{percent:.0}%")).size(12).color(color))
+}

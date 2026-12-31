@@ -86,6 +86,27 @@ pub fn play(what: &str) -> std::io::Result<()> {
                 )?;
             }
         }
+        // An agent at work: text streaming in, a spinner, and a line that counts.
+        "agent" => {
+            let words = "the timeline keeps its own camera so dragging never waits for git ".split(' ');
+            let mut words = words.cycle();
+            let mut column = 2;
+            for frame in 0..400u32 {
+                let word = words.next().unwrap_or_default();
+                if column + word.len() > 60 {
+                    write!(out, "\x1b[K\r\n\n\x1b[K\x1b[A  ")?;
+                    column = 2;
+                }
+                column += word.len() + 1;
+                write!(out, "{word} ")?;
+                if frame % 6 == 0 {
+                    let spin = ['·', '✢', '✳', '✶', '✻', '✽'][frame as usize / 6 % 6];
+                    write!(out, "\x1b7\r\n\x1b[38;5;174m{spin} Working\x1b[0m ({frame} tokens)\x1b[K\x1b8")?;
+                }
+                out.flush()?;
+                std::thread::sleep(Duration::from_millis(16));
+            }
+        }
         // Every cell different on every frame, with backgrounds: worse than any real program.
         "tui" => {
             let mut size: libc::winsize = unsafe { std::mem::zeroed() };

@@ -6,10 +6,10 @@ license = "GPL-3.0-or-later"
 description = "Step 2: one real terminal running Claude Code, drawn on the CPU"
 
 [dependencies]
-alacritty_terminal = "0.26"
 # System76's Iced, pinned. Change the revision here and in vendor/iced_tiny_skia together.
 iced = { git = "https://github.com/pop-os/iced", rev = "b9cb124c830a7c4a62a0c78f2ef2e85a23491904", default-features = false, features = ["tiny-skia", "winit", "canvas", "image-without-codecs", "advanced", "wayland", "x11", "thread-pool", "crisp"] }
 libc = "0.2"
+terminal = { path = "../terminal" }
 
 # The same renderer with faster image placing. See vendor/README.md.
 [patch."https://github.com/pop-os/iced"]

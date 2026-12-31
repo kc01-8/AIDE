@@ -16,25 +16,41 @@ use iced::advanced::image::{FilterMethod, Handle, Image, Renderer as _};
 use iced::advanced::input_method::{self, InputMethod};
 use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, layout, mouse, renderer};
-use iced::keyboard::{self, Key, Modifiers, key::Named};
+use iced::keyboard::{
+    self, Key, Modifiers,
+    key::{Named, Physical},
+};
 use iced::{Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, window};
 use std::cell::{Cell, RefCell};
 use std::time::{Duration, Instant};
 
-pub struct Terminal<'a> {
+pub struct Terminal<'a, M> {
     pub session: &'a Session,
-    pub stats: &'a RefCell<Stats>,
+    /// With several terminals, only one may measure, or each frame counts more than once.
+    pub stats: Option<&'a RefCell<Stats>>,
     pub font: Option<String>,
     /// In points.
     pub size: f32,
     pub dpi: f32,
+    /// Leaves out Claude Code's logo and the empty row above its mode line, which no setting
+    /// switches off, and keeps the last row at the bottom.
+    pub plain: bool,
+    /// Whether this is the terminal that takes the keys.
+    pub active: bool,
+    /// Sent when the mouse is pressed on it.
+    pub on_press: Option<M>,
+    /// Keys the app keeps for itself.
+    pub reserved: fn(&Physical, Modifiers) -> bool,
 }
 
 struct State {
     painter: RefCell<Painter>,
-    made_for: (f32, f32),
+    made_for: (f32, f32, Option<String>),
     mods: Modifiers,
+    /// Whether the window has the focus.
     focused: bool,
+    /// What the program was last told about having it.
+    told: bool,
     selecting: bool,
     /// The button held down, when the program itself is handling the mouse.
     reporting: Option<u8>,
@@ -45,9 +61,46 @@ struct State {
     shown: RefCell<Vec<Handle>>,
     picture: Cell<u8>,
     cursor: Cell<(usize, usize)>,
+    /// The row that `close_gap` moved to the top.
+    gap: Cell<Option<usize>>,
 }
 
-impl Terminal<'_> {
+/// Blanks the rows with Claude Code's drawing and version, wherever they have been scrolled to.
+fn hide_logo(rows: &mut [Vec<Look>]) {
+    let drawn = |row: &[Look]| {
+        let first = row.iter().find(|l| l.c != ' ');
+        first.is_some_and(|l| ('\u{2580}'..='\u{259f}').contains(&l.c))
+    };
+    let named = |row: &[Look]| row.iter().map(|l| l.c).collect::<String>().contains("Claude Code v");
+    let Some(top) = rows.iter().position(|row| drawn(row) && named(row)) else { return };
+    for row in rows[top..].iter_mut().take(3) {
+        if !drawn(row) {
+            break;
+        }
+        for look in row {
+            (look.c, look.bg) = (' ', None);
+            look.marks.clear();
+        }
+    }
+}
+
+/// Claude Code keeps a row for a status line between its typing area and its mode line, even when
+/// that is empty. Moves it to the top of the screen, and returns where it was.
+fn close_gap(rows: &mut [Vec<Look>]) -> Option<usize> {
+    let rule = |row: &[Look]| row.len() > 10 && row.iter().take(10).all(|l| l.c == '─');
+    let empty = |row: &[Look]| row.iter().all(|l| l.c == ' ' && l.cursor.is_none());
+    let below = rows.iter().rposition(|row| rule(row))?;
+    let above = rows[..below].iter().rposition(|row| rule(row))?;
+    let gap = below + 1;
+    let there = below > above + 1 && empty(rows.get(gap)?) && !empty(rows.get(gap + 1)?);
+    there.then(|| {
+        rows[..=gap].rotate_right(1);
+        rows[0].iter_mut().for_each(|look| look.bg = None);
+        gap
+    })
+}
+
+impl<M: Clone> Terminal<'_, M> {
     fn painter(&self) -> Painter {
         Painter::new(self.font.clone(), self.size * self.dpi)
     }
@@ -66,9 +119,13 @@ impl Terminal<'_> {
             lines: count(bounds.height, cell.1),
             cell: (cell.0 as u16, cell.1 as u16),
         };
-        if let Err(e) = self.session.resize(size) {
-            crate::fail(&format!("could not start the program: {e}"));
-        }
+        self.session.resize(size);
+    }
+
+    /// Where the first row starts. What is left of a row goes above it.
+    fn top(&self, s: &State, bounds: Rectangle) -> f32 {
+        let used = self.session.size().lines as f32 * self.cell(s).1;
+        if self.plain { bounds.y + (bounds.height - used).max(0.0) } else { bounds.y }
     }
 
     /// Column and line on the screen, and which half of the cell.
@@ -76,9 +133,13 @@ impl Terminal<'_> {
         let (w, h) = self.cell(s);
         let size = self.session.size();
         let x = ((p.x - bounds.x) / w).max(0.0);
-        let y = ((p.y - bounds.y) / h).max(0.0);
+        let y = ((p.y - self.top(s, bounds)) / h).max(0.0) as usize;
+        let y = match s.gap.get() {
+            Some(gap) if y <= gap => y.saturating_sub(1),
+            _ => y,
+        };
         let side = if x.fract() < 0.5 { Side::Left } else { Side::Right };
-        ((((x as usize).min(size.columns - 1)), (y as usize).min(size.lines - 1)), side)
+        ((((x as usize).min(size.columns - 1)), y.min(size.lines - 1)), side)
     }
 
     fn mode(&self) -> TermMode {
@@ -100,15 +161,16 @@ impl Terminal<'_> {
         }
     }
 
-    fn read_screen(&self, focused: bool) -> (Vec<Vec<Look>>, (usize, usize)) {
+    fn read_screen(&self, s: &State, focused: bool) -> Vec<Vec<Look>> {
         self.session.drawing();
+        let palette = colors::now();
         let term = self.session.term.lock();
         let content = term.renderable_content();
         let size = self.session.size();
         let mut rows = vec![Vec::with_capacity(size.columns); size.lines];
         let offset = content.display_offset as i32;
         let cursor = content.cursor;
-        let place = (cursor.point.column.0, (cursor.point.line.0 + offset).max(0) as usize);
+        let mut place = (cursor.point.column.0, (cursor.point.line.0 + offset).max(0) as usize);
         for cell in content.display_iter {
             let Some(row) = rows.get_mut((cell.point.line.0 + offset) as usize) else { continue };
             let flags = cell.flags;
@@ -117,17 +179,17 @@ impl Terminal<'_> {
                 Ansi::Named(n) if flags.contains(Flags::BOLD) => Ansi::Named(n.to_bright()),
                 other => other,
             };
-            let mut fg = colors::resolve(fg, content.colors);
+            let mut fg = palette.resolve(fg, content.colors);
             if flags.contains(Flags::DIM) {
-                fg = colors::dim(fg);
+                fg = palette.dim(fg);
             }
             let mut bg = (cell.bg != Ansi::Named(NamedColor::Background))
-                .then(|| colors::resolve(cell.bg, content.colors));
+                .then(|| palette.resolve(cell.bg, content.colors));
             if flags.contains(Flags::INVERSE) {
-                (fg, bg) = (bg.unwrap_or(colors::BACKGROUND), Some(fg));
+                (fg, bg) = (bg.unwrap_or(palette.background), Some(fg));
             }
             if content.selection.is_some_and(|s| s.contains(cell.point)) {
-                bg = Some(colors::SELECTION);
+                bg = Some(palette.selection);
             }
             let mut look = Look {
                 c: match cell.c {
@@ -140,7 +202,7 @@ impl Terminal<'_> {
                 fg,
                 bg,
                 under: flags.intersects(Flags::ALL_UNDERLINES).then(|| {
-                    cell.underline_color().map_or(fg, |c| colors::resolve(c, content.colors))
+                    cell.underline_color().map_or(fg, |c| palette.resolve(c, content.colors))
                 }),
                 flags,
                 cursor: None,
@@ -150,12 +212,20 @@ impl Terminal<'_> {
                 look.cursor = Some(if focused { cursor.shape } else { CursorShape::HollowBlock });
                 if look.cursor == Some(CursorShape::Block) {
                     (look.fg, look.bg) =
-                        (look.bg.unwrap_or(colors::BACKGROUND), Some(colors::FOREGROUND));
+                        (look.bg.unwrap_or(palette.background), Some(palette.foreground));
                 }
             }
             row.push(look);
         }
-        (rows, place)
+        if self.plain {
+            hide_logo(&mut rows);
+            s.gap.set(close_gap(&mut rows));
+            if s.gap.get().is_some_and(|gap| place.1 < gap) {
+                place.1 += 1;
+            }
+        }
+        s.cursor.set(place);
+        rows
     }
 
     fn key(
@@ -227,7 +297,7 @@ impl Terminal<'_> {
     }
 }
 
-impl<M> Widget<M, Theme, Renderer> for Terminal<'_> {
+impl<M: Clone> Widget<M, Theme, Renderer> for Terminal<'_, M> {
     fn tag(&self) -> tree::Tag {
         tree::Tag::of::<State>()
     }
@@ -235,9 +305,10 @@ impl<M> Widget<M, Theme, Renderer> for Terminal<'_> {
     fn state(&self) -> tree::State {
         tree::State::new(State {
             painter: RefCell::new(self.painter()),
-            made_for: (self.size, self.dpi),
+            made_for: (self.size, self.dpi, self.font.clone()),
             mods: Modifiers::empty(),
             focused: true,
+            told: true,
             selecting: false,
             reporting: None,
             last_report: (0, 0),
@@ -247,14 +318,15 @@ impl<M> Widget<M, Theme, Renderer> for Terminal<'_> {
             shown: RefCell::default(),
             picture: Cell::new(0),
             cursor: Cell::new((0, 0)),
+            gap: Cell::new(None),
         })
     }
 
     fn diff(&mut self, tree: &mut Tree) {
         let s = tree.state.downcast_mut::<State>();
-        if s.made_for != (self.size, self.dpi) {
+        if (s.made_for.0, s.made_for.1, &s.made_for.2) != (self.size, self.dpi, &self.font) {
             s.painter = RefCell::new(self.painter());
-            s.made_for = (self.size, self.dpi);
+            s.made_for = (self.size, self.dpi, self.font.clone());
         }
     }
 
@@ -281,12 +353,23 @@ impl<M> Widget<M, Theme, Renderer> for Terminal<'_> {
     ) {
         let s = tree.state.downcast_mut::<State>();
         let bounds = layout.bounds();
+        if let Event::Window(e @ (window::Event::Focused | window::Event::Unfocused)) = event {
+            s.focused = matches!(e, window::Event::Focused);
+        }
+        let focused = s.focused && self.active;
+        if s.told != focused {
+            s.told = focused;
+            if self.mode().contains(TermMode::FOCUS_IN_OUT) {
+                self.session.send(if focused { &b"\x1b[I"[..] } else { b"\x1b[O" });
+            }
+            shell.request_redraw();
+        }
         match event {
             Event::Window(window::Event::RedrawRequested(_)) => {
-                if s.focused {
+                if focused {
                     let (w, h) = self.cell(s);
                     let (column, line) = s.cursor.get();
-                    let at = Point::new(bounds.x + column as f32 * w, bounds.y + line as f32 * h);
+                    let at = Point::new(bounds.x + column as f32 * w, self.top(s, bounds) + line as f32 * h);
                     shell.request_input_method(&InputMethod::Enabled {
                         cursor: Rectangle::new(at, Size::new(w, h)),
                         purpose: input_method::Purpose::Terminal,
@@ -294,22 +377,18 @@ impl<M> Widget<M, Theme, Renderer> for Terminal<'_> {
                     });
                 }
             }
-            Event::Window(e @ (window::Event::Focused | window::Event::Unfocused)) => {
-                s.focused = matches!(e, window::Event::Focused);
-                if self.mode().contains(TermMode::FOCUS_IN_OUT) {
-                    self.session.send(if s.focused { &b"\x1b[I"[..] } else { b"\x1b[O" });
-                }
-                shell.request_redraw();
-            }
             Event::Keyboard(keyboard::Event::ModifiersChanged(mods)) => s.mods = *mods,
-            Event::Keyboard(keyboard::Event::KeyPressed { key, text, modifiers, .. }) => {
+            Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, text, modifiers, .. }) => {
                 s.mods = *modifiers;
-                if self.key(s, key, text.as_deref(), clipboard) {
+                if self.active
+                    && !(self.reserved)(physical_key, *modifiers)
+                    && self.key(s, key, text.as_deref(), clipboard)
+                {
                     shell.capture_event();
                     shell.request_redraw();
                 }
             }
-            Event::InputMethod(event) => {
+            Event::InputMethod(event) if self.active => {
                 match event {
                     input_method::Event::Commit(text) => self.send(text.clone().into_bytes()),
                     input_method::Event::Preedit(text, selection) => {
@@ -340,10 +419,12 @@ impl<M> Widget<M, Theme, Renderer> for Terminal<'_> {
     ) {
         let s = tree.state.downcast_ref::<State>();
         let bounds = layout.bounds();
-        self.stats.borrow_mut().frame();
+        if let Some(stats) = self.stats {
+            stats.borrow_mut().frame();
+        }
 
-        let (rows, place) = self.read_screen(s.focused);
-        s.cursor.set(place);
+        let rows = self.read_screen(s, s.focused && self.active);
+        let top = self.top(s, bounds);
         let mut painter = s.painter.borrow_mut();
         painter.next_frame();
         let pieces: Vec<Piece> = rows.iter().map(|row| painter.row(row)).collect();
@@ -358,8 +439,8 @@ impl<M> Widget<M, Theme, Renderer> for Terminal<'_> {
         if changed > 3 {
             s.picture.set(s.picture.get().wrapping_add(1));
         }
-        if changed > 0 {
-            self.stats.borrow_mut().changed();
+        if changed > 0 && let Some(stats) = self.stats {
+            stats.borrow_mut().changed();
         }
 
         let grow = 0.001 * (1 + s.picture.get() % 64) as f32;
@@ -372,7 +453,7 @@ impl<M> Widget<M, Theme, Renderer> for Terminal<'_> {
                 };
                 let at = Point::new(
                     snap(bounds.x, p.x),
-                    snap(bounds.y, line * painter.cell.1 + p.y),
+                    snap(top, line * painter.cell.1 + p.y),
                 );
                 let size = Size::new(p.w as f32 / self.dpi, p.h as f32 / self.dpi);
                 let image = Image::new(p.handle).filter_method(FilterMethod::Nearest);
@@ -397,8 +478,8 @@ impl<M> Widget<M, Theme, Renderer> for Terminal<'_> {
     }
 }
 
-impl Terminal<'_> {
-    fn mouse<M>(
+impl<M: Clone> Terminal<'_, M> {
+    fn mouse(
         &self,
         s: &mut State,
         event: &mouse::Event,
@@ -422,6 +503,9 @@ impl Terminal<'_> {
         match event {
             mouse::Event::ButtonPressed(button) if cursor.is_over(bounds) => {
                 shell.capture_event();
+                if let Some(message) = &self.on_press {
+                    shell.publish(message.clone());
+                }
                 if theirs {
                     if let Some(n) = number(button) {
                         self.session.send(keys::mouse(n, true, at, s.mods, mode));
@@ -469,7 +553,10 @@ impl Terminal<'_> {
                         selection.update(spot, side);
                     }
                     shell.request_redraw();
-                } else if theirs && at != s.last_report {
+                } else if theirs
+                    && at != s.last_report
+                    && (s.reporting.is_some() || cursor.is_over(bounds))
+                {
                     s.last_report = at;
                     let wanted = match s.reporting {
                         Some(_) => TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION,
@@ -506,8 +593,48 @@ impl Terminal<'_> {
     }
 }
 
-impl<'a, M: 'a> From<Terminal<'a>> for Element<'a, M> {
-    fn from(t: Terminal<'a>) -> Self {
+impl<'a, M: Clone + 'a> From<Terminal<'a, M>> for Element<'a, M> {
+    fn from(t: Terminal<'a, M>) -> Self {
         Element::new(t)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn screen(rows: &[&str]) -> Vec<Vec<Look>> {
+        let look = |c| Look {
+            c,
+            fg: colors::PLAIN.foreground,
+            bg: None,
+            under: None,
+            flags: Flags::empty(),
+            cursor: None,
+            marks: Vec::new(),
+        };
+        rows.iter().map(|row| format!("{row:<14}").chars().map(look).collect()).collect()
+    }
+
+    fn words(rows: &[Vec<Look>]) -> Vec<String> {
+        rows.iter().map(|r| r.iter().map(|l| l.c).collect::<String>().trim().to_owned()).collect()
+    }
+
+    #[test]
+    fn the_mode_line_moves_up_to_the_typing_area() {
+        let rule = "──────────────";
+        let mut rows = screen(&["old", rule, "> hi", rule, "", "auto mode on"]);
+        assert_eq!(close_gap(&mut rows), Some(4));
+        assert_eq!(words(&rows), ["", "old", rule, "> hi", rule, "auto mode on"]);
+        // A menu there, no mode line, or no typing area: nothing moves.
+        for other in [
+            [rule, "> /", rule, "/help", "/clear", ""],
+            ["", rule, "> hi", rule, "", ""],
+            ["", "", "", rule, "", "text"],
+        ] {
+            let mut rows = screen(&other);
+            assert_eq!(close_gap(&mut rows), None, "{other:?}");
+            assert_eq!(words(&rows), other);
+        }
     }
 }

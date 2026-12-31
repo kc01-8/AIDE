@@ -14,6 +14,8 @@ use std::collections::hash_map;
 #[derive(Debug)]
 pub struct Pipeline {
     glyph_cache: GlyphCache,
+    /// AIDE: kept, because preparing a font again for every text is slow.
+    swash: cosmic_text::SwashCache,
     cache: RefCell<Cache>,
 }
 
@@ -21,6 +23,7 @@ impl Pipeline {
     pub fn new() -> Self {
         Pipeline {
             glyph_cache: GlyphCache::new(),
+            swash: cosmic_text::SwashCache::new(),
             cache: RefCell::new(Cache::new()),
         }
     }
@@ -42,7 +45,7 @@ impl Pipeline {
         position: Point,
         color: Color,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip_mask: Option<&tiny_skia::Mask>,
+        clip: Rectangle,
         transformation: Transformation,
     ) {
         let Some(paragraph) = paragraph.upgrade() else {
@@ -54,11 +57,12 @@ impl Pipeline {
         draw(
             font_system.raw(),
             &mut self.glyph_cache,
+            &mut self.swash,
             paragraph.buffer(),
             position,
             color,
             pixels,
-            clip_mask,
+            clip,
             transformation,
         );
     }
@@ -69,7 +73,7 @@ impl Pipeline {
         position: Point,
         color: Color,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip_mask: Option<&tiny_skia::Mask>,
+        clip: Rectangle,
         transformation: Transformation,
     ) {
         let Some(editor) = editor.upgrade() else {
@@ -81,11 +85,12 @@ impl Pipeline {
         draw(
             font_system.raw(),
             &mut self.glyph_cache,
+            &mut self.swash,
             editor.buffer(),
             position,
             color,
             pixels,
-            clip_mask,
+            clip,
             transformation,
         );
     }
@@ -102,7 +107,7 @@ impl Pipeline {
         align_y: alignment::Vertical,
         shaping: Shaping,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip_mask: Option<&tiny_skia::Mask>,
+        clip: Rectangle,
         transformation: Transformation,
     ) {
         let line_height = f32::from(line_height);
@@ -142,11 +147,12 @@ impl Pipeline {
         draw(
             font_system,
             &mut self.glyph_cache,
+            &mut self.swash,
             &entry.buffer,
             Point::new(x, y),
             color,
             pixels,
-            clip_mask,
+            clip,
             transformation,
         );
     }
@@ -157,7 +163,7 @@ impl Pipeline {
         position: Point,
         color: Color,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip_mask: Option<&tiny_skia::Mask>,
+        clip: Rectangle,
         transformation: Transformation,
     ) {
         let mut font_system = font_system().write().expect("Write font system");
@@ -165,11 +171,12 @@ impl Pipeline {
         draw(
             font_system.raw(),
             &mut self.glyph_cache,
+            &mut self.swash,
             buffer,
             position,
             color,
             pixels,
-            clip_mask,
+            clip,
             transformation,
         );
     }
@@ -183,18 +190,29 @@ impl Pipeline {
 fn draw(
     font_system: &mut cosmic_text::FontSystem,
     glyph_cache: &mut GlyphCache,
+    swash: &mut cosmic_text::SwashCache,
     buffer: &cosmic_text::Buffer,
     position: Point,
     color: Color,
     pixels: &mut tiny_skia::PixmapMut<'_>,
-    clip_mask: Option<&tiny_skia::Mask>,
+    clip: Rectangle,
     transformation: Transformation,
 ) {
     let position = position * transformation;
-
-    let mut swash = cosmic_text::SwashCache::new();
+    // AIDE: lines start on whole pixels. Between them every letter would have to be made again at
+    // four heights while scrolling, and looks blurred.
+    let position = Point::new(position.x, position.y.round());
 
     for run in buffer.layout_runs() {
+        let scale = transformation.scale_factor();
+        let (top, high) = (
+            position.y + run.line_top * scale,
+            run.line_height * scale,
+        );
+        if top > clip.y + clip.height + high || top + 2.0 * high < clip.y {
+            continue;
+        }
+
         for glyph in run.glyphs {
             let physical_glyph = glyph.physical(
                 (position.x, position.y),
@@ -205,33 +223,25 @@ fn draw(
                 physical_glyph.cache_key,
                 glyph.color_opt.map(from_color).unwrap_or(color),
                 font_system,
-                &mut swash,
+                swash,
             ) {
-                let pixmap = tiny_skia::PixmapRef::from_bytes(
-                    buffer,
-                    placement.width,
-                    placement.height,
-                )
-                .expect("Create glyph pixel map");
-
                 let opacity = color.a
                     * glyph
                         .color_opt
                         .map(|c| c.a() as f32 / 255.0)
                         .unwrap_or(1.0);
 
-                pixels.draw_pixmap(
-                    physical_glyph.x + placement.left,
-                    physical_glyph.y - placement.top
-                        + (run.line_y * transformation.scale_factor()).round()
-                            as i32,
-                    pixmap,
-                    &tiny_skia::PixmapPaint {
-                        opacity,
-                        ..tiny_skia::PixmapPaint::default()
-                    },
-                    tiny_skia::Transform::identity(),
-                    clip_mask,
+                crate::direct::draw_letter(
+                    buffer,
+                    (placement.width, placement.height),
+                    (
+                        physical_glyph.x + placement.left,
+                        physical_glyph.y - placement.top
+                            + (run.line_y * scale).round() as i32,
+                    ),
+                    opacity,
+                    pixels,
+                    clip,
                 );
             }
         }
@@ -268,7 +278,7 @@ impl GlyphCache {
         color: Color,
         font_system: &mut cosmic_text::FontSystem,
         swash: &mut cosmic_text::SwashCache,
-    ) -> Option<(&[u8], cosmic_text::Placement)> {
+    ) -> Option<(&[u32], cosmic_text::Placement)> {
         let [r, g, b, _a] = color.into_rgba8();
         let key = (cache_key, [r, g, b]);
 
@@ -338,7 +348,7 @@ impl GlyphCache {
         let _ = self.recently_used.insert(key);
 
         self.entries.get(&key).map(|(buffer, placement)| {
-            (bytemuck::cast_slice(buffer.as_slice()), *placement)
+            (buffer.as_slice(), *placement)
         })
     }
 

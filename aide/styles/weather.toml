@@ -1,0 +1,14 @@
+name = "Test Weather"
+
+background = "#15242f"
+text = "#e9f0f5"
+red = "#f58d88"
+green = "#97d3a4"
+yellow = "#ecd28a"
+blue = "#8bbbe6"
+magenta = "#cba9e3"
+cyan = "#86cfd8"
+
+fill = "fade"
+raised = false
+outlines = true

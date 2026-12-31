@@ -1,0 +1,14 @@
+name = "Disco"
+
+background = "#0c0714"
+text = "#ffffff"
+red = "#ff4d6d"
+green = "#7cff4f"
+yellow = "#ffe600"
+blue = "#6a8dff"
+magenta = "#ff2e93"
+cyan = "#00e5ff"
+
+fill = "rainbow"
+raised = false
+outlines = false

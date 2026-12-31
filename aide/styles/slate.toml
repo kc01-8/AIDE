@@ -1,0 +1,14 @@
+name = "Slate"
+
+background = "#121416"
+text = "#e6e8ea"
+red = "#f97777"
+green = "#8ecd95"
+yellow = "#e6c36e"
+blue = "#86b2e2"
+magenta = "#c49cd4"
+cyan = "#7ecacf"
+
+fill = "flat"
+raised = true
+outlines = false

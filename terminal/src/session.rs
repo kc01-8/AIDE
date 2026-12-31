@@ -1,14 +1,18 @@
 //! One program running in a terminal: the process, its screen, and the messages between them.
 
-use alacritty_terminal::event::{Event, EventListener, WindowSize};
+use crate::colors;
+pub use alacritty_terminal::event::Event;
+use alacritty_terminal::event::{EventListener, WindowSize};
 use alacritty_terminal::event_loop::{EventLoop, EventLoopSender, Msg};
 use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::sync::FairMutex;
-use alacritty_terminal::term::{Config, Term};
+use alacritty_terminal::index::{Column, Line};
+use alacritty_terminal::term::{ClipboardType, Config, Term, TermMode};
 use alacritty_terminal::tty;
+use alacritty_terminal::vte::ansi::Rgb;
 use iced::futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use std::borrow::Cow;
-use std::cell::{Cell, OnceCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,6 +64,18 @@ impl Grid {
     }
 }
 
+/// What the app has to do about an event.
+#[derive(Debug, PartialEq)]
+pub enum Reply {
+    Nothing,
+    Title(String),
+    Copy(String),
+    /// For the middle mouse button.
+    CopySelected(String),
+    /// The program ended, or could not start and this is why. Can arrive twice.
+    Ended(Option<String>),
+}
+
 pub struct Session {
     pub term: Arc<FairMutex<Term<Proxy>>>,
     /// Set once the program runs.
@@ -67,6 +83,7 @@ pub struct Session {
     options: tty::Options,
     proxy: Proxy,
     size: Cell<Grid>,
+    failed: RefCell<Option<String>>,
 }
 
 impl Session {
@@ -85,7 +102,7 @@ impl Session {
             drain_on_exit: true,
             ..Default::default()
         };
-        (Self { term, input: OnceCell::new(), options, proxy, size: Cell::new(size) }, events)
+        (Self { term, input: OnceCell::new(), options, proxy, size: Cell::new(size), failed: RefCell::default() }, events)
     }
 
     fn start(&self, size: Grid) -> std::io::Result<EventLoopSender> {
@@ -103,6 +120,7 @@ impl Session {
         }
     }
 
+    /// Sends input to the program.
     pub fn send(&self, bytes: impl Into<Cow<'static, [u8]>>) {
         self.tell(Msg::Input(bytes.into()));
     }
@@ -111,16 +129,65 @@ impl Session {
         self.size.get()
     }
 
-    /// Fails only when the program cannot be started, at the first call.
-    pub fn resize(&self, size: Grid) -> std::io::Result<()> {
+    /// The first call starts the program.
+    pub fn resize(&self, size: Grid) {
         if self.size.replace(size) != size {
             self.term.lock().resize(size);
             self.tell(Msg::Resize(size.window_size()));
         }
-        if self.input.get().is_none() {
-            let _ = self.input.set(self.start(size)?);
+        if self.input.get().is_none() && self.failed.borrow().is_none() {
+            match self.start(size) {
+                Ok(input) => {
+                    let _ = self.input.set(input);
+                }
+                Err(e) => {
+                    *self.failed.borrow_mut() = Some(format!("could not start the program: {e}"));
+                    self.proxy.send_event(Event::Exit);
+                }
+            }
         }
-        Ok(())
+    }
+
+    /// Everything on the screen without its spaces, so that wrapping makes no difference.
+    pub fn letters(&self) -> String {
+        let term = self.term.lock();
+        let grid = term.grid();
+        let lines = 0..grid.screen_lines() as i32;
+        lines
+            .flat_map(|l| (0..grid.columns()).map(move |c| (l, c)))
+            .map(|(l, c)| grid[Line(l)][Column(c)].c)
+            .filter(|c| !c.is_whitespace() && *c != '\0')
+            .collect()
+    }
+
+    /// Types `text` as one paste, so that line breaks in it do not send it early.
+    pub fn paste(&self, text: &str) {
+        let clean: String = text.chars().filter(|c| *c == '\n' || !c.is_control()).collect();
+        let whole = self.term.lock().mode().contains(TermMode::BRACKETED_PASTE);
+        self.send(if whole { format!("\x1b[200~{clean}\x1b[201~") } else { clean }.into_bytes());
+    }
+
+    /// Answers what the program asks of the terminal, and says what is left for the app.
+    pub fn handle(&self, event: Event) -> Reply {
+        match event {
+            Event::PtyWrite(text) => self.send(text.into_bytes()),
+            Event::Title(title) => return Reply::Title(title),
+            Event::ColorRequest(i, answer) => {
+                let changed = self.term.lock().colors()[i];
+                let [r, g, b] = changed.map_or_else(|| colors::now().numbered(i), |c| [c.r, c.g, c.b]);
+                self.send(answer(Rgb { r, g, b }).into_bytes());
+            }
+            Event::TextAreaSizeRequest(answer) => {
+                self.send(answer(self.size().window_size()).into_bytes());
+            }
+            // Programs may set the clipboard but not read it: it could hold a password.
+            Event::ClipboardStore(ClipboardType::Clipboard, text) => return Reply::Copy(text),
+            Event::ClipboardStore(ClipboardType::Selection, text) => return Reply::CopySelected(text),
+            Event::ChildExit(_) | Event::Exit => return Reply::Ended(self.failed.borrow().clone()),
+            // A wake-up needs nothing: receiving any message draws a frame.
+            _ => {}
+        }
+        Reply::Nothing
     }
 
     /// Call just before reading the screen to draw it: later output then asks for a new frame.

@@ -1,0 +1,14 @@
+name = "Gruvbox"
+
+background = "#1d2021"
+text = "#ebdbb2"
+red = "#fb6b55"
+green = "#b8bb26"
+yellow = "#fabd2f"
+blue = "#83a598"
+magenta = "#d3869b"
+cyan = "#8ec07c"
+
+fill = "flat"
+raised = true
+outlines = true

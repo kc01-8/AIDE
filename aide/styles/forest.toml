@@ -1,0 +1,14 @@
+name = "Forest"
+
+background = "#0c1510"
+text = "#e6eddf"
+red = "#fe7a60"
+green = "#8cda73"
+yellow = "#edc956"
+blue = "#79b5de"
+magenta = "#d395c6"
+cyan = "#6ad4ac"
+
+fill = "shaded"
+raised = true
+outlines = true

@@ -1,0 +1,14 @@
+name = "LSD"
+
+background = "#12001f"
+text = "#fff5ff"
+red = "#ff3d6e"
+green = "#39ff14"
+yellow = "#fff200"
+blue = "#5c8dff"
+magenta = "#ff2bd6"
+cyan = "#00f5ff"
+
+fill = "swirl"
+raised = false
+outlines = false

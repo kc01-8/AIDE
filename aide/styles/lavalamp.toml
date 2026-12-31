@@ -1,0 +1,14 @@
+name = "Lava Lamp"
+
+background = "#1a0420"
+text = "#ffe8f0"
+red = "#ff4e4e"
+green = "#b6e34f"
+yellow = "#ff9f1c"
+blue = "#a48bff"
+magenta = "#ff4fa0"
+cyan = "#ff7ad9"
+
+fill = "swirl"
+raised = false
+outlines = false

@@ -1,0 +1,14 @@
+name = "Campfire"
+
+background = "#120d1a"
+text = "#f7ebdf"
+red = "#ff7a5c"
+green = "#a5d882"
+yellow = "#ffc860"
+blue = "#8fa8f0"
+magenta = "#e394c8"
+cyan = "#7fd0cc"
+
+fill = "fade"
+raised = false
+outlines = false

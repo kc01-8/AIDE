@@ -8,14 +8,12 @@
 
 ## 1. What it is
 
-A Linux desktop app for directing up to four Claude Code agents per workspace, with a live timeline of the
-project. The framing idea is that **attention is everything**: each item on screen must earn its place.
+A Linux desktop app that runs up to four Claude Code agents side by side, with a live timeline of the project.
 
-- **Status: pre-alpha.** Three standalone tests exist: `timeline-test/`, `terminal-test/` and `session-test/`. The app itself has not
-  been started.
+- **Status: pre-alpha.** The app, `aide/`, runs four agents with a timeline, a master prompt and Accept / Send back /
+  Discard. Only the Blue workspace exists; there is no agents menu or tray yet. Three standalone tests came first: `timeline-test/`, `terminal-test/`, `session-test/`.
 - Rust (edition 2024) and **System76's Iced** (`pop-os/iced`, pinned to one revision), drawn on the CPU. Upstream
   Iced replaced its CPU renderer with `vello_cpu` in November 2026; System76 still maintains the one we use.
-- "AIDE" is a working name. The real name is undecided.
 - The original brief is [archive/AI-Workspace-Design.md](archive/AI-Workspace-Design.md). Where it conflicts
   with these docs, these docs win.
 
@@ -25,13 +23,16 @@ project. The framing idea is that **attention is everything**: each item on scre
 
 | Dir | Responsibility | State |
 |-----|----------------|-------|
-| `timeline-test/` | Standalone test: can Iced draw the timeline smoothly on a CPU? | built, laptop run pending |
-| `terminal-test/` | One real terminal running Claude Code, drawn on the CPU | built, to be checked by hand |
-| `session-test/` | Which tool can keep an agent running while the window is closed. No drawing | done, `shpool` suggested |
-| `vendor/iced_tiny_skia/` | The CPU renderer from the same Iced revision, with our patch; see `vendor/README.md`. Used by both tests | |
+| `aide/` | The app | in use |
+| `terminal/` | The terminal widget, its program, and keeping that running. A library that does not depend on `aide/` | in use |
+| `timeline-test/` | Standalone test of drawing the timeline on the CPU | laptop run pending |
+| `terminal-test/` | One `terminal/` in a window, for measuring | done |
+| `session-test/` | Which tool can keep an agent running while the window is closed. No drawing | done: `shpool` |
+| `packaging/`, `.github/` | Packages, their tests, and releases | in progress |
+| `tools/` | Hidden displays and real key presses for the check scripts | in use |
+| `vendor/iced_tiny_skia/` | The CPU renderer from the same Iced revision, with our patch; see `vendor/README.md` | in use |
 
-**Planned, not built:** two programs. The *engine* runs the Claude Code sessions, Git, tests and task notes. The
-*window* draws and takes keys. They talk over SSH when on different machines, and only text and events travel.
+**The engine is `shpool`:** it runs the Claude Code sessions, so they outlive the window.
 
 Rules for everything built here:
 
@@ -46,10 +47,37 @@ Rules for everything built here:
 
 ## 3. Key invariants
 
-- **The timeline widget owns its state** (`State` in `timeline.rs`, kept in Iced's widget tree). The camera is the
+- **The timeline widget owns its state** (`State` in `timeline/mod.rs`, kept in Iced's widget tree). The camera is the
   only thing that moves, and all input goes through `Camera`.
 - **Frames are requested only while something moves.** `State.animating` is the switch. Leaving it on breaks the
   0% idle target.
+- **Every key of ours that works while typing in an agent has Alt,** so it never reaches Claude Code, and no mode is needed. The one
+  exception is Ctrl+~, because desktops keep Alt+~. Users can choose others in the settings, always with Alt, Ctrl or Super. Ask
+  `keys::now()`; never write a key into code or a message.
+- **Colours come from `style::now()`,** never from constants. A style is only a file, so code must work with any of them.
+- **The settings file belongs to the user.** Only `look::change` writes to it, and keeps comments and everything else. All of it
+  goes through the watcher thread, one change after another, and shows once the file has been read again (`Message::Loaded`).
+- **Commands in `graphs.toml` run as the user.** They come only from the user's own settings folder, never from a project. Each
+  gets 10 seconds, and nothing it starts is left running.
+- **`Screen` decides who gets each key:** only the part in `Spot` does. Every widget would otherwise type along.
+- **Enter follows a message only once its text shows on the agent's screen** (`App::deliver`), and never while the agent asks
+  something. Otherwise Enter could approve a permission question.
+- **Accept is all or nothing:** `Project::accept` tries the merge with `git merge-tree` before touching a file.
+- **Only `places::arrange` decides where things go.** Backgrounds are painted for exactly those places.
+- **The user's own Claude Code settings are never changed.** Everything AIDE needs goes in a `--settings` file per session.
+- **The graphs are counted only while they show,** on another thread, and again when a branch moves or a document is saved.
+  Painting them is slow too: `charts::paint` makes one picture on another thread, and `Sheet` shows the last one until then.
+- **An agent's steps are drawn, never stored:** `History::with_steps` adds them to a copy of the Git history. They come from the
+  session's record, whose place Claude Code gives its status line. Its format is not promised, so `steps.rs` skips what it does
+  not know, and the timeline then shows commits only.
+- **The prompt chooses an agent once, at the first letter** (`App::guess`), so that it cannot change just before Enter.
+- **The local model only picks a command,** and only for lines `order::exact` cannot read. Nothing it chooses reaches an agent
+  on its word: `Order::check` puts the exact command in the prompt first, and Up takes it back. After a typo that goes for clear,
+  accept and discard only. **The agent always gets the command's own text,** never the
+  words that led to it, so a line with details of its own has to stay a message. Enter waits at most 1.5 s for it.
+- **Names and colours are looked up when a line is read,** so the prompt always knows what the settings say now.
+- **Names are labels.** `agent::name(i)` is for people; branches, folders and sessions use `project::AGENTS`.
+- **Late news about an ended agent must not reach the next one in its corner:** compare `run` first (`App::terminal`).
 
 ---
 
@@ -68,7 +96,23 @@ view → `scene::shapes` lists what is visible at that zoom → `paint::on_canva
 Names and dates go through `paint::Words`.
 
 
-`terminal-test`: program → pty → `alacritty_terminal` parses it on its own thread into `Session.term` → `Proxy` sends
+`aide`: `Project::open` makes the agent's Git worktree and gives the shpool command → `Session` runs it → `Terminal` draws it.
+`Screen` takes the app's keys (`app_key`) and passes the rest to the part with the focus.
+Claude Code hooks write one word to a status file → a watcher thread reads it every 0.5 s, with the settings' and branches'
+times → `Message::States`, `Moved` or `Loaded`, only on a change. Output or a change → `App::look` → `Project::work`
+1.5 s later. Branch moved → `history::load` → `Timeline`. Settings → `App::wear` → `App::paint` →
+`Backdrop::paint` on another thread → `Screen` places the finished pictures. Settings page → `App::change` → the watcher writes the
+file → `Loaded`.
+
+Usage: Claude Code gives its status line command JSON → our stand-in (`keep::USAGE`) saves it to `NAME.usage`, and to
+`account.json` when it has the account's limits, and prints nothing → the watcher → `Message::Usage`. Documents:
+`Project::documents` → `Message::Board` → the panel. Graphs: `facts::load` →
+`Message::Counted` → `charts::paint` → `Message::Sheet` → `graphs::Sheet`.
+
+Master prompt: a line → `order::exact` → an `Order`. If that finds nothing: 0.25 s after the last key → `Job::Ask` → the thread in
+`reader.rs` → Ollama's `/v1/systemone` → `News::Heard` → `order::meant`. Without an answer it is a task for an agent.
+
+`terminal`: program → pty → `alacritty_terminal` parses it on its own thread into `Session.term` → `Proxy` sends
 at most one wake-up until the next frame → `Terminal::read_screen` copies the visible cells to `Look`s and frees the
 lock → `Painter::row` turns each row into an image, or finds it already drawn → Iced places the images.
 Input goes back through `keys::encode`, `keys::paste` or `keys::mouse` → `Session::send`.
@@ -78,8 +122,22 @@ Input goes back through `keys::encode`, `keys::paste` or `keys::mouse` → `Sess
 ## 6. Storage & external services
 
 `timeline-test` only reads a Git repository, through the `git` program. It writes nothing and uses no network.
-`terminal-test` stores nothing itself; the program it runs does as it likes. With `--keep`, `shpool` holds the sessions:
-one background process for all of them, with its socket and settings in `$XDG_RUNTIME_DIR/aide/`. They end with the
+`aide` keeps the agents' copies in `$XDG_DATA_HOME/aide/worktrees/PROJECT-HASH/AGENT` (default `~/.local/share`), and adds a
+branch `aide/AGENT` per agent to the project. It never removes either. Discarded work stays in `refs/aide/discarded/`. Settings are in
+`$XDG_CONFIG_HOME/aide/`: `settings.toml`, `graphs.toml` and the user's own styles in `styles/`. `$XDG_DATA_HOME/aide/docs-system/` is our copy of the
+docs-system plugin (MIT), used with `--plugin-dir` in new sessions of users who do not have it.
+The last known account limits are in `$XDG_STATE_HOME/aide/account.json` (default `~/.local/state`), because a session knows them
+only after its first answer. `view` beside it holds the open panel and the chosen graphs. `$XDG_DATA_HOME/aide/open/PROJECT-HASH` lists the
+agents that were open, for the next start. The plan's name comes from
+`claude auth status`. AIDE itself uses no network, except that **Download** on the settings page has Ollama fetch the model.
+The local model runs in Ollama (MIT, 0.40.9 or newer) at `OLLAMA_HOST` or `127.0.0.1:11434`. If none answers, AIDE runs `ollama serve`
+itself, which ends with AIDE. The model is `d3:2b` (Apache 2.0, 3.2 GB) and leaves memory after 10 minutes.
+`aide --install-icon` writes `aide.desktop` and two icons to `$XDG_DATA_HOME`; nothing else does.
+Its own libraries: `serde_json` (Claude Code's JSON), `image` (backgrounds), `toml`, `toml_edit` and `serde` (settings), `tiny-skia` (graphs;
+BSD), the rest MIT or Apache 2.0. The styles and the look of the graphs are ported from Claude Customizer (MIT, by kc).
+`terminal-test` stores nothing. With `--keep`, `shpool` holds the sessions:
+one background process for all of them, with its socket, settings, and each session's Claude Code settings and status
+file in `$XDG_RUNTIME_DIR/aide/`. They end with the
 program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 tested, Apache 2.0.
 
 ---
@@ -90,12 +148,18 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
   dirty area, and only some get merged. One panned frame made 16 areas and took about 120 ms. The fix is in
   `Timeline::draw`: the layer's height changes by up to 0.064 px with each new picture, which makes Iced repaint the
   layer once, as a whole. Any widget with many moving parts needs this.
+- **Unpatched, the CPU renderer wipes and fills a mask as large as the window for everything that sticks out of its
+  area,** which is most of a page while it scrolls: 42 ms a step on the settings page. Our `direct.rs` draws boxes and
+  letters without masks, about 1 ms. Repainted areas are whole pixels, or see-through boxes get lines through them.
+- **Buttons and other controls come from `ui.rs`,** so that they look and answer the same everywhere. `Kind::Main` is
+  for the one thing to do next.
+- **Fades ask for a frame every 8 ms** with `request_redraw_at` (`press.rs`). `request_redraw` alone draws as fast as it can on
+  displays that do not hold frames back, which cost five times as much. `check.py scroll` measures it.
 - **Placing text is slow, letter by letter,** at about 0.1 ms per label. `paint::Words` draws each text once as an
   image.
 - **Placing an image costs about 5 ns a pixel on the test PC, even where it is blank.** Trim images to their content.
 - **Iced's canvas `Cache` stores shapes, not pixels,** so on the CPU it saves no drawing.
-- **Tiles lost to plain drawing** once the three points above were fixed, against the brief's assumption. They stay
-  behind `--tiles` for comparison.
+- **Plain drawing beat tiles** in `timeline-test`. Tiles stay behind `--tiles` for comparison.
 - **Within one Iced layer the CPU renderer draws quads, then shapes, then images, then text.** Anything that
   must sit above an image needs its own layer (`with_layer`).
 - **Image positions are cut down to whole pixels,** so `place` in `timeline.rs` aims 0.1 px inside the right one.
@@ -108,26 +172,65 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
 - **Started from inside Claude Code, the app drops the inherited session variables** (`forget_outer_session`), so the
   new session does not think it belongs to the old one.
 - **Programs may set the clipboard but not read it.** It could hold a password.
-- **The Iced revision is written in three places:** both tests' `Cargo.toml` and `vendor/iced_tiny_skia/Cargo.toml`.
+- **The Iced revision is written in five places:** `Cargo.toml` in `aide`, `terminal`, both tests that draw, and
+  `vendor/iced_tiny_skia`.
   They must match, or two copies of Iced get built and nothing fits together.
 - **Iced needs its `winit` feature named** in System76's version, or `run` does not exist. Space arrives as the
   character `" "`, not as a named key.
-- **`perf` is not permitted on the development PC.** Time things in code instead.
 - **Connectors crossing more than 4 lanes are drawn as stubs** (`scene::REACH`), for clarity and speed.
-
----
 - **shpool's default engine loses things on reconnecting** (styles, links, special keys). `session_restore_engine = "vterm"`
   does not. It is labelled experimental.
 - **shpool reads `{...}` in a command as its own placeholder.** Pass JSON settings to Claude Code as a file.
-- **`shpool attach` with an unknown name starts a plain shell.** Check `shpool list` before reconnecting.
+- **`shpool attach` with an unknown name starts a plain shell,** and a session that ended a moment ago can still be in
+  `shpool list`. So always pass `--cmd`; a running session ignores it.
 - **Start a program only once the window's real size and scale are known.** A size change while shpool restores the screen
   garbles it.
 - **Left on an empty Claude Code prompt opens the list of all agents** and moves the session to the background, in any
   terminal. `disableAgentView: true` in a `--settings` file prevents it. It also turns off `claude attach`.
+- **A see-through window stops the app at once on X11:** the renderer refuses that pixel format. So `wayland()` decides, and
+  on X11 the app background is made solid.
+- **Each level of backgrounds is its own Iced layer,** because within a layer images always cover plain areas.
+- **A new worktree of a trusted project opens without Claude Code's trust question.** In an untrusted one, each agent asks.
+- **`shpool list` starts shpool's background process,** so `keep::running` is called before several sessions open at once.
+- **Never start Claude Code with `XDG_DATA_HOME` changed.** Its updater installs itself there and points the user's `claude`
+  command at it, so removing a temporary folder breaks `claude`. `aide/check.py` runs a shell instead.
+- **Finding interface add-ons:** `claude plugin list --json`, then any whose folder has `"modules"` in `hooks/*.json` or
+  `.claude-plugin/*.json`, plus the built-in ones for interface and notices. `enabledPlugins: {id: false}` turns each off for the
+  session. `cc-plugin-buddy@builtin` is not in that list and is always named.
+- **`--safe-mode` and `--bare` are no use for clean terminals:** they also drop `CLAUDE.md`, skills and hooks.
+- **Claude Code's logo has no off switch.** `view.rs::hide_logo` leaves those rows blank, by their block characters and
+  "Claude Code v". A new logo design needs a change there.
+- **Claude Code keeps an empty row for a status line,** whatever that prints. `view.rs::close_gap` moves the row to the top when
+  drawing, and `locate` undoes that for the mouse. It looks for two rules with the typing area between them.
+- **KDE and GNOME use Alt+` and Alt+~ to switch between an app's windows** and never pass them on. Hence Ctrl+~ for the keys overlay.
+- **On Wayland a window has no icon of its own:** the desktop finds it by the app id, `aide`, in an installed `aide.desktop`. A running
+  desktop remembers a missing icon, so `icon::install` ends with `xdg-icon-resource forceupdate`
+  and KDE's `iconChanged` signal.
+- **The window has no title bar of the desktop's.** Iced resizes such a window at its edges by itself, so the outer 8 points never
+  reach our widgets. Nested KWin cannot draw on Xvfb, so `check.py frame` checks what the desktop is asked to do.
+- **The pointer on a hidden display stops at x = 1279,** however wide the display is.
+- **The keys overlay is one picture** (`hotkeys::paint`). As separate blocks, one redraw took over a second.
+- **Settings reach a session only when it starts.** One that is already running keeps its look until it is opened anew.
+- **Promotions are a table in `usage.rs`.** The 2x one ends 2027-01-04 UTC.
+- **Alt+Minus only detaches** (`App::remove`): the session keeps running in shpool, so Alt+Plus shows it as it was. An agent
+  that is working or asking something cannot be removed, because nobody would see it.
+- **A session started before its hooks existed shows as "open"** and gets no light until it is started again.
+- **Claude Code's `Stop` hook does not run on Escape;** the `Interrupt` hook does. Both are needed for a correct light.
+- **Keep the timeline's shapes in its `canvas::Cache`.** Rebuilding them on every frame cost 2 ms with 9,589 commits, even while
+  nothing in it moved.
+- **KWin crashes when its picture is taken while it draws in software,** so `tools/capture.py` lets it use the graphics card.
 
 ## 8. Build / run / test
 
 ```bash
+cd aide
+cargo build --release && cargo test && cargo clippy
+target/release/aide PROJECT                # opens all four agents; --agents 1 only one
+./check.py use                             # or: commands, widgets, settings, scroll, keys, frame, agents, look, clear. Real keys and mouse, saves screenshots
+taskset -c 0-1 ./bench.sh agent images     # or: tui, flood, typing; plain or images
+
+cd terminal && cargo test                  # the library both programs use
+
 cd timeline-test
 cargo build --release
 cargo test && cargo clippy
@@ -140,6 +243,22 @@ target/release/terminal-test               # runs claude; --help lists the optio
 ./bench.sh tui                             # or: flood, typing
 ./check-input.py shell                     # or: page, claude. Real keys and mouse, saves screenshots
 ```
+
+### Releases
+
+```bash
+packaging/build.sh                         # .tar.gz, .deb and SHA256SUMS in dist/. CI runs it on Debian 12, for its old glibc
+packaging/install-test.sh PACKAGE          # installs it and runs check.py against it. Only in a throwaway container
+AIDE=/usr/bin/aide aide/check.py use       # one check on an installed AIDE
+```
+
+- **To release:** set `version` in `aide/Cargo.toml`, put `<!-- released X.Y.Z -->` above the newest entry in `CHANGELOG.md`, commit, and
+  push the tag `vX.Y.Z`. `release.yml` then runs every test, and publishes only if all pass: GitHub release, AUR, apt source on GitHub Pages.
+- **Secrets on GitHub:** `AUR_SSH_KEY` (a key used for nothing else) and `APT_GPG_KEY`, in the environment `release`, never as repository secrets.
+  Limit that environment to tags `v*` with a required reviewer. Without the keys a release stops before the tests.
+- **Actions are pinned to a commit,** jobs only read by default, and checkouts leave no token behind. Keep it that way when adding a step.
+- **Packages are called `aide-bin` and `aide-git`,** and conflict with `aide`, the intrusion detection tool, because both install `/usr/bin/aide`.
+- **The packaged shpool is in `lib/aide/`** next to `bin/`, and `keep::find` prefers it. `aide-git` uses the AUR's `shpool` instead.
 
 ### Results, 2026-12-28, on System76's Iced with our patch
 
@@ -157,11 +276,46 @@ Ryzen 7 5800X3D limited to two cores, drawing on the CPU, 1920x1080. Work per fr
 Key press to the start of the frame showing it: median 0.9 ms on X11 and 2.3 ms on Wayland, p99 under 4 ms. Drawing and
 showing that frame comes on top. Idle CPU 0.00%. Wayland was a nested KWin and kept a steady 16.7 ms between frames.
 
-**Not yet measured:** a real laptop, and busy terminals beside the timeline.
+**Not measured:** a real laptop.
+
+### Four agents at once, 2026-12-30
+`aide/bench.sh`, same limits, X11, whole interface on screen, 9,589 commits in the timeline. The hidden display does not wait
+for the screen, so the four terminals mostly land in frames of their own. On a real screen, count up to four times the median.
+
+| Work per frame, ms | Median | p99 |
+|---|---|---|
+| Four agents at work, with background images | 1.8 | 3.1 |
+| Typing in one, with background images | 1.0 | 1.4 |
+| Every letter changing in all four, plain, before the interface was added | 2.0 | 5.0 |
+
+Idle CPU 0.000%. Scrolling the settings page takes 1.2 ms a step (`check.py scroll`). Counting the graphs takes about 3.5 s of Git
+with 5,000 commits, the most it reads. With the real Claude Code, idle: `aide` 0.2% of a core and 29 MB, each session 104 to 111 MB.
+
+### The local model, 2026-12-30
+`aide/model-lines.txt` has commands with typos and in other wordings, and tasks that look like commands. AIDE mends typos itself
+(`order::misspelled`) and asks `d3:2b` about the rest. One line takes about 60 ms.
+
+| Lines | Commands found | Lines taken for a command wrongly |
+|---|---|---|
+| The 145 used to choose the wording | 68 of 83 | 4 |
+| 57 others | 25 of 31 | 5 |
+
+What the model chooses is therefore written out in the prompt before it reaches an agent. Without the three yes/no questions in
+`reader::MORE`, 13 of the 145 lines were taken wrongly, most of them with details that the command would have dropped. Without hints
+in `commands.toml` it found 52 of 83. Models compared earlier, on 116 lines:
+
+| Model | Commands found | Lines wrongly acted on | Time |
+|---|---|---|---|
+| **`d3:2b`, as AIDE asks it** | 33 of 38 | 2 of 116, both only open a page | 25 ms |
+| `tev1:4b`, 2.8 GB, best way of asking | 29 of 38 | 3 of 116 | about 0.1 s |
+| `tev1:0.8b`, 0.8 GB, first 60 lines, all commands | 20 of 34 | 9 of 26 tasks | 20 ms |
+
+Times are on an RTX 3080 Ti, using 3 GB of its memory. **On two processor cores without a graphics card a line takes 10 s,** so AIDE times the
+model when the prompt gets the focus and leaves it out if an answer takes over a second. More commands in the list make it less sure: rerun the test after changing one.
 
 ### Which tool keeps agents running, 2026-12-29
 `cd session-test && ./run.sh check|programs|claude|speed [TOOL...]`. Needs tmux 3.8a and shpool 0.11.8, or `TMUX_BIN` and
-`SHPOOL_BIN`. A game was using about eight cores during the speed runs.
+`SHPOOL_BIN`. The speed runs shared the PC with a game using about eight cores.
 
 | | shpool, `vterm` | shpool, default | tmux, control mode | tmux | Claude Code's service |
 |---|---|---|---|---|---|

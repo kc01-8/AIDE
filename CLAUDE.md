@@ -1,7 +1,7 @@
 # CLAUDE.md — AIDE
 
-Guidance for Claude Code (and humans) working in this repo. Solo project, to be released under GPL 3.
-"AIDE" is a working name. Read this, then the docs below, before changing code.
+Guidance for Claude Code (and humans) working in this repo. Solo project, GPL 3.
+Read this, then the docs below, before changing code.
 
 ## Read first
 All real documentation lives in **`DOCS/`** — keep it current as you work.
@@ -11,7 +11,7 @@ All real documentation lives in **`DOCS/`** — keep it current as you work.
 - **`DOCS/MODULE_MAP.md`** *(agent)* — per-file public API.
 - **`DOCS/USER_MANUAL.md`** *(human)* — concepts and end-user behavior.
 - **`DOCS/CHANGELOG.md`** — what changed (newest first).
-- **`DOCS/ROADMAP.md`** — build order, open decisions, what is in progress.
+- **`DOCS/ROADMAP.md`** — planned work, open decisions, what is in progress.
 - **`DOCS/archive/AI-Workspace-Design.md`** — the original design brief. Never edit it.
 
 ## Hard rules (see ARCHITECTURE.md for detail)
@@ -27,6 +27,12 @@ All real documentation lives in **`DOCS/`** — keep it current as you work.
 
 ## Build / run / test
 ```bash
+cd aide
+cargo build --release && cargo test && cargo clippy
+target/release/aide PROJECT                # opens all four agents; --help lists the options
+./check.py use                             # or: commands, widgets, settings, scroll, keys, frame, agents, look, clear. Real keys and mouse, saves screenshots
+taskset -c 0-1 ./bench.sh agent images     # or: tui, flood, typing; plain or images
+
 cd timeline-test
 cargo build --release
 cargo test && cargo clippy
@@ -34,7 +40,8 @@ target/release/timeline-test REPO          # try it by hand
 ./bench.sh REPO                            # measure on a hidden display (needs Xvfb)
 taskset -c 0-1 ./bench.sh REPO             # the same, limited to two cores
 
-cd terminal-test                           # build and test the same way
+cd terminal && cargo test                  # the terminal itself, used by aide and terminal-test
+cd terminal-test                           # the same terminal alone
 target/release/terminal-test               # runs claude; --help lists the options
 ./bench.sh tui                             # or: flood, typing
 target/release/terminal-test --keep alpha  # stays running when the window closes; needs shpool
@@ -46,6 +53,6 @@ cd session-test
 Gitignored / per-machine (each clone recreates): `*/target/`
 
 ## Working together
-- **Remote:** <!-- TODO(human): none yet; add the URL when there is one -->
+- **Remote:** https://github.com/kc01-8/AIDE
 - **Code change ⇒ doc change in the same commit:** new/renamed public symbol or file → `MODULE_MAP.md`; new
   behavior/quirk/dependency → `ARCHITECTURE.md`; any of the above → a `CHANGELOG.md` entry (newest first).

@@ -1,0 +1,404 @@
+//! The timeline as an Iced widget. It redraws only while something moves.
+//!
+//! It grew out of `timeline-test/`, which stays as it was measured.
+
+mod camera;
+pub mod history;
+mod paint;
+mod scene;
+
+use crate::agent::State as Doing;
+use crate::style;
+use camera::{Camera, LANE};
+use history::{History, Level};
+use iced::advanced::graphics::geometry::Renderer as _;
+use iced::advanced::image::{FilterMethod, Image, Renderer as _};
+use iced::advanced::widget::{Tree, Widget, tree};
+use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, layout, mouse, renderer};
+use iced::keyboard::{self, key::Named};
+use iced::widget::canvas;
+use iced::{Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, window};
+use std::cell::RefCell;
+use paint::{Piece, Words};
+use scene::{Area, visibility};
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+pub struct Timeline<'a> {
+    pub history: &'a History,
+    /// Counts reloads of the history.
+    pub version: u32,
+    pub states: [Doing; 4],
+    /// What to say next to each agent's end of the line.
+    pub notes: [String; 4],
+    pub dpi: f32,
+}
+
+/// How far below the top the focused lane sits.
+const FOCUS: f32 = 50.0;
+const LABEL: f32 = 12.0;
+/// Where Now rests, along the width. The room after it is for what is going on.
+const ANCHOR: f32 = 0.74;
+
+struct State {
+    cam: Camera,
+    words: RefCell<Words>,
+    /// The finished shapes, reused until something moves or changes.
+    drawn: canvas::Cache,
+    drawn_at: std::cell::Cell<(u8, f32)>,
+    labels: RefCell<Labels>,
+    /// Frames are being asked for, and whether the last one moved.
+    animating: bool,
+    moving: bool,
+    last_frame: Instant,
+    last_move: Instant,
+    version: u32,
+    /// What the last picture was made from.
+    shown: (u32, [Doing; 4], [String; 4]),
+    /// Changes with every new picture; see `draw`.
+    picture: u8,
+}
+
+/// Which commit names fit on the focused lane. Chosen from the start of history rather than from
+/// the screen edge, so names do not flicker while panning.
+#[derive(Default)]
+struct Labels {
+    made_for: Option<(usize, u64, u32)>,
+    commits: Vec<usize>,
+}
+
+impl Labels {
+    fn update(&mut self, h: &History, version: u32, lane: usize, scale: f64) {
+        let wanted = Some((lane, scale.to_bits(), version));
+        if self.made_for == wanted {
+            return;
+        }
+        self.made_for = wanted;
+        let mut taken: BTreeMap<i64, i64> = BTreeMap::new();
+        self.commits.clear();
+        for level in [Level::Milestone, Level::Task, Level::Commit, Level::Step] {
+            if visibility(level, scale) < 0.6 {
+                continue;
+            }
+            for (i, c) in h.commits.iter().enumerate().rev() {
+                if c.level != level || h.lane_of[i] != lane {
+                    continue;
+                }
+                let start = (c.x * scale) as i64;
+                let end = start + (c.label.chars().count() as f32 * LABEL * 0.6) as i64 + 16;
+                let free = taken.range(..end).next_back().is_none_or(|(_, &e)| e <= start);
+                if free {
+                    taken.insert(start, end);
+                    self.commits.push(i);
+                }
+            }
+        }
+        self.commits.sort_unstable();
+    }
+}
+
+impl State {
+    fn view(&self, bounds: Rectangle, dpi: f32) -> Area {
+        let d = dpi as f64;
+        let scale = self.cam.scale * d;
+        Area {
+            x: self.cam.x * scale - (bounds.width * ANCHOR) as f64 * d,
+            y: self.cam.y * LANE * d - FOCUS as f64 * d,
+            w: (bounds.width as f64 * d).ceil(),
+            h: (bounds.height as f64 * d).ceil(),
+            scale,
+            lane: LANE * d,
+            dpi: d,
+        }
+    }
+
+    fn wake<M>(&mut self, shell: &mut Shell<'_, M>) {
+        if !self.animating {
+            self.animating = true;
+            self.last_frame = Instant::now();
+        }
+        shell.request_redraw();
+    }
+}
+
+impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<State>()
+    }
+
+    fn state(&self) -> tree::State {
+        let now = Instant::now();
+        tree::State::new(State {
+            cam: Camera::new(self.history.end, self.history.lanes),
+            words: RefCell::default(),
+            drawn: canvas::Cache::new(),
+            drawn_at: Default::default(),
+            labels: RefCell::default(),
+            animating: false,
+            moving: false,
+            last_frame: now,
+            last_move: now,
+            version: self.version,
+            shown: (self.version, self.states, self.notes.clone()),
+            picture: 0,
+        })
+    }
+
+    fn diff(&mut self, tree: &mut Tree) {
+        let s = tree.state.downcast_mut::<State>();
+        if s.version != self.version {
+            s.version = self.version;
+            if s.cam.extend(self.history.end, self.history.lanes) && !s.animating {
+                s.animating = true;
+                s.last_frame = Instant::now();
+            }
+        }
+        let shown = (self.version, self.states, self.notes.clone());
+        if s.shown != shown {
+            s.shown = shown;
+            s.picture = s.picture.wrapping_add(1);
+        }
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::atomic(limits, Length::Fill, Length::Fill)
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &Renderer,
+        _: &mut dyn Clipboard,
+        shell: &mut Shell<'_, M>,
+        _: &Rectangle,
+    ) {
+        let s = tree.state.downcast_mut::<State>();
+        let bounds = layout.bounds();
+
+        if let Event::Window(window::Event::RedrawRequested(now)) = event {
+            if s.animating {
+                s.picture = s.picture.wrapping_add(1);
+                let dt = now.saturating_duration_since(s.last_frame).as_secs_f64();
+                s.last_frame = *now;
+                // One more frame after the last movement, to draw any text that was put off.
+                let moving = s.cam.step(dt);
+                s.animating = moving || s.moving || s.words.get_mut().pending;
+                s.moving = moving;
+                if s.animating {
+                    shell.request_redraw();
+                }
+            }
+            return;
+        }
+
+        let anchor = bounds.x + bounds.width * ANCHOR;
+        match event {
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
+                if let Some(p) = cursor.position_over(bounds) {
+                    s.cam.press((p.x as f64, p.y as f64));
+                    s.last_move = Instant::now();
+                    shell.capture_event();
+                }
+            }
+            Event::Mouse(mouse::Event::CursorMoved { position: p }) if s.cam.dragging() => {
+                let dt = s.last_move.elapsed().as_secs_f64();
+                s.last_move = Instant::now();
+                s.cam.drag_to((p.x as f64, p.y as f64), dt);
+                s.wake(shell);
+            }
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                if s.cam.dragging() =>
+            {
+                // Holding still before letting go means "stay here", not "glide".
+                if s.last_move.elapsed() > Duration::from_millis(60) {
+                    s.cam.stop_glide();
+                }
+                s.cam.release();
+                s.wake(shell);
+            }
+            Event::Mouse(mouse::Event::WheelScrolled { delta }) if cursor.is_over(bounds) => {
+                let lines = match delta {
+                    mouse::ScrollDelta::Lines { y, .. } => *y as f64,
+                    mouse::ScrollDelta::Pixels { y, .. } => *y as f64 / 60.0,
+                };
+                let at = cursor.position().map_or(0.0, |p| (p.x - anchor) as f64);
+                s.cam.zoom_by(1.25f64.powf(lines), at);
+                shell.capture_event();
+                s.wake(shell);
+            }
+            Event::Keyboard(keyboard::Event::KeyPressed { key, .. }) => {
+                let lane = s.cam.lane as i64;
+                match key.as_ref() {
+                    keyboard::Key::Named(Named::ArrowLeft) => s.cam.push(-1800.0),
+                    keyboard::Key::Named(Named::ArrowRight) => s.cam.push(1800.0),
+                    keyboard::Key::Named(Named::ArrowUp) => s.cam.go_to_lane(lane - 1),
+                    keyboard::Key::Named(Named::ArrowDown) => s.cam.go_to_lane(lane + 1),
+                    keyboard::Key::Named(Named::Home | Named::End) => s.cam.go_to_now(),
+                    keyboard::Key::Character("+" | "=") => s.cam.zoom_by(1.5, 0.0),
+                    keyboard::Key::Character("-") => s.cam.zoom_by(1.0 / 1.5, 0.0),
+                    _ => return,
+                }
+                shell.capture_event();
+                s.wake(shell);
+            }
+            _ => {}
+        }
+    }
+
+    fn draw(
+        &self,
+        tree: &Tree,
+        r: &mut Renderer,
+        _: &Theme,
+        _: &renderer::Style,
+        layout: Layout<'_>,
+        _: mouse::Cursor,
+        _: &Rectangle,
+    ) {
+        let s = tree.state.downcast_ref::<State>();
+        let h = self.history;
+        let bounds = layout.bounds();
+        let view = s.view(bounds, self.dpi);
+
+        let fill = |r: &mut Renderer, x: f32, y: f32, w: f32, height: f32, color: Color| {
+            let area = Rectangle::new(Point::new(x, y), Size::new(w, height));
+            if let Some(bounds) = area.intersection(&bounds) {
+                r.fill_quad(renderer::Quad { bounds, ..Default::default() }, color);
+            }
+        };
+        // Pieces are placed in real pixels from the widget's corner. Iced cuts positions down to
+        // whole pixels, so aim just inside the right one.
+        let place = |r: &mut Renderer, p: Piece| {
+            let snap = |origin: f32, offset: i64| {
+                let pixel = (origin * self.dpi).round() + offset as f32;
+                (pixel + 0.1 * pixel.signum()) / self.dpi
+            };
+            let at = Point::new(snap(bounds.x, p.x), snap(bounds.y, p.y));
+            let size = Size::new(p.w as f32 / self.dpi, p.h as f32 / self.dpi);
+            let image = Image::new(p.handle).filter_method(FilterMethod::Nearest);
+            r.draw_image(image, Rectangle::new(at, size), bounds);
+        };
+        let mut words = s.words.borrow_mut();
+        words.next_frame(s.animating);
+        // Gives the place it starts at. What would go past `end` moves to the left, or is left out.
+        let mut fit = |r: &mut Renderer, content: &str, x: f32, y: f32, end: f32, may_move: bool, color, alpha: f32| {
+            let mut p = words.get(content, LABEL * self.dpi, color, alpha)?;
+            let most = end - (p.x + p.w) as f32 / self.dpi;
+            if x > most && !may_move {
+                return None;
+            }
+            let x = x.min(most);
+            p.x += ((x - bounds.x) * self.dpi).round() as i64;
+            p.y += ((y - bounds.y) * self.dpi).round() as i64;
+            place(r, p);
+            Some(x)
+        };
+        let x_of = |unit: f64| {
+            bounds.x + ((unit - s.cam.x) * s.cam.scale) as f32 + bounds.width * ANCHOR
+        };
+        let colors = style::now();
+        let ink = |a: f32| Color { a, ..style::color(colors.ink) };
+
+        // Iced's CPU renderer repaints each changed label and tile as its own area, and areas that
+        // overlap are painted again and again. A layer whose bounds differ from last time is
+        // repainted once, as a whole, so grow it by an invisible amount for each new picture.
+        let grow = 0.001 * (1 + s.picture % 64) as f32;
+        let layer = Rectangle { height: bounds.height + grow, ..bounds };
+        r.with_layer(layer, |r| {
+            let focus = bounds.y + FOCUS;
+            let half = LANE as f32 / 2.0;
+            fill(r, bounds.x, focus - half, bounds.width, half * 2.0, ink(0.035));
+            // Now, with a faint glow to the side where things are going on.
+            let now = x_of(h.end).round();
+            const STEPS: usize = 16;
+            for i in 0..STEPS {
+                let left = 1.0 - i as f32 / STEPS as f32;
+                fill(r, now + 2.0 * i as f32, bounds.y, 2.0, bounds.height, ink(0.12 * left * left));
+            }
+            fill(r, now, bounds.y, 1.0, bounds.height, ink(0.6));
+
+            if s.drawn_at.replace((s.picture, self.dpi)) != (s.picture, self.dpi) {
+                s.drawn.clear();
+            }
+            let geometry = s.drawn.draw(r, bounds.size(), |frame| {
+                paint::on_canvas(frame, h, self.states, view);
+            });
+            r.with_translation(iced::Vector::new(bounds.x, bounds.y), |r| r.draw_geometry(geometry));
+
+            let main = colors.ink;
+            let mut labels = s.labels.borrow_mut();
+            labels.update(h, self.version, s.cam.lane, s.cam.scale);
+            let lane_y = focus + ((s.cam.lane as f64 - s.cam.y) * LANE) as f32;
+            let from = labels.commits.partition_point(|&c| x_of(h.commits[c].x) < bounds.x - 260.0);
+            let to = labels.commits.partition_point(|&c| x_of(h.commits[c].x) <= bounds.x + bounds.width);
+            // From the newest back. That one makes room for Now, and the one before it for that.
+            let mut end = now - 8.0;
+            for (i, &c) in labels.commits[from..to].iter().rev().enumerate() {
+                let c = &h.commits[c];
+                let a = if c.level == Level::Commit { 0.6 } else { 0.95 };
+                if let Some(x) = fit(r, &c.label, x_of(c.x) - 3.0, lane_y - 22.0, end, i == 0, main, a) {
+                    end = x - 8.0;
+                }
+            }
+
+            let mut write = |r: &mut Renderer, content: &str, x: f32, y: f32, color, alpha: f32| {
+                fit(r, content, x, y, f32::INFINITY, false, color, alpha);
+            };
+            for b in h.branches.iter().filter(|b| b.agent.is_some() || b.lane == 0) {
+                let last = &h.commits[*b.commits.last().expect("lines have commits")];
+                let y = focus + ((b.lane as f64 - s.cam.y) * LANE) as f32;
+                if last.level != Level::Now || y < bounds.y + LABEL {
+                    continue;
+                }
+                let (words, color) = match b.agent {
+                    Some(i) => (self.notes[i].as_str(), colors.agents[i]),
+                    None => ("Your project", main),
+                };
+                write(r, words, x_of(last.x) + 16.0, y - LABEL * 0.7, color, 1.0);
+            }
+
+            // Dates sit at fixed places in the history, twice as many each time there is room.
+            let step = (130.0 / s.cam.scale).log2().ceil().exp2();
+            let before = (bounds.width * ANCHOR) as f64 / s.cam.scale;
+            let after = bounds.width as f64 / s.cam.scale - before;
+            let mut unit = ((s.cam.x - before) / step).floor().max(0.0) * step;
+            // Not over the word that marks Now.
+            while unit <= (s.cam.x + after).min(h.end - 90.0 / s.cam.scale) {
+                let c = h.commits.partition_point(|c| c.x < unit).min(h.commits.len() - 1);
+                write(r, &h.commits[c].date, x_of(unit), bounds.y + 5.0, main, 0.4);
+                unit += step;
+            }
+            write(r, "NOW", x_of(h.end) + 7.0, bounds.y + 5.0, main, 0.8);
+        });
+    }
+
+    fn mouse_interaction(
+        &self,
+        tree: &Tree,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &Rectangle,
+        _: &Renderer,
+    ) -> mouse::Interaction {
+        if tree.state.downcast_ref::<State>().cam.dragging() {
+            mouse::Interaction::Grabbing
+        } else if cursor.is_over(layout.bounds()) {
+            mouse::Interaction::Grab
+        } else {
+            mouse::Interaction::None
+        }
+    }
+}
+
+impl<'a, M: 'a> From<Timeline<'a>> for Element<'a, M> {
+    fn from(t: Timeline<'a>) -> Self {
+        Element::new(t)
+    }
+}

@@ -1,0 +1,165 @@
+//! Turns history into shapes for one rectangle of the timeline, filtered by zoom.
+
+use super::history::{History, Level};
+use crate::agent::State;
+use crate::style;
+
+pub type Rgb = [u8; 3];
+
+pub enum Cmd {
+    Move(f32, f32),
+    Curve([f32; 6]),
+}
+
+pub enum Shape {
+    Path { cmds: Vec<Cmd>, width: f32, color: Rgb, alpha: f32 },
+    /// A level line, by far the most common shape and much cheaper than a path.
+    Level { x0: f32, x1: f32, y: f32, width: f32, color: Rgb, alpha: f32 },
+    Dot { x: f32, y: f32, r: f32, color: Rgb, alpha: f32, solid: bool },
+}
+
+/// Connectors crossing more lanes than this are cut to a stub at each end. Drawn whole, they hide
+/// the lanes they pass over and say little about where they go.
+const REACH: usize = 4;
+
+/// A rectangle in timeline pixels: unit * scale across, lane * lane height down.
+#[derive(Clone, Copy)]
+pub struct Area {
+    pub x: f64,
+    pub y: f64,
+    pub w: f64,
+    pub h: f64,
+    pub scale: f64,
+    pub lane: f64,
+    /// Pixels per point, for line widths and dot sizes.
+    pub dpi: f64,
+}
+
+fn fade(v: f64, from: f64, to: f64) -> f32 {
+    ((v - from) / (to - from)).clamp(0.0, 1.0) as f32
+}
+
+/// How visible each kind of commit is: milestones always, then tasks, then single commits.
+pub fn visibility(level: Level, points_per_unit: f64) -> f32 {
+    match level {
+        Level::Milestone | Level::Now => 1.0,
+        Level::Task => fade(points_per_unit, 1.0, 2.0),
+        Level::Commit => fade(points_per_unit, 4.0, 7.0),
+        Level::Step => fade(points_per_unit, 8.0, 14.0),
+    }
+}
+
+pub fn shapes(h: &History, states: [State; 4], a: Area) -> Vec<Shape> {
+    let colors = style::now();
+    let mut lines = Vec::new();
+    let mut dots = Vec::new();
+    let d = a.dpi;
+    let pad = 12.0 * d;
+    let (left, right) = (a.x - pad, a.x + a.w + pad);
+    let (top, bottom) = (a.y - pad, a.y + a.h + pad);
+    let row = |lane: usize| lane as f64 * a.lane;
+    let unit = |c: usize| h.commits[c].x * a.scale;
+
+    for (i, b) in h.branches.iter().enumerate() {
+        let first = unit(b.commits[0]);
+        let last = unit(*b.commits.last().unwrap());
+        let start = b.fork.map_or(first, unit);
+        let end = b.merge.map_or(last, unit);
+        if end < left || start > right {
+            continue;
+        }
+        let y = row(b.lane);
+        let ends = [b.fork, b.merge].map(|c| c.map(|c| h.lane_of[c]));
+        let near_lane = |to: usize| to.abs_diff(b.lane) <= REACH;
+        let seen = |lane: usize| (top..=bottom).contains(&row(lane));
+        // Something shows if the line itself, either end, or a connector between them does.
+        let shows = seen(b.lane)
+            || ends.iter().flatten().any(|&to| {
+                seen(to) || near_lane(to) && row(to.min(b.lane)) < top && row(to.max(b.lane)) > bottom
+            });
+        if !shows {
+            continue;
+        }
+        // Branches too short to read are clutter when zoomed out.
+        let alpha = if i == 0 || b.agent.is_some() { 1.0 } else { fade((end - start) / d, 8.0, 24.0) };
+        if alpha == 0.0 {
+            continue;
+        }
+        let color = match b.agent {
+            Some(agent) => colors.agents[agent],
+            None if i == 0 => colors.ink,
+            None => colors.lines[i % colors.lines.len()],
+        };
+        // Old lines step back behind the ones that are moving now.
+        let alpha = if i == 0 || b.agent.is_some() { alpha } else { alpha * 0.55 };
+
+        let bend = (22.0 * d).min((end - start) / 2.0);
+        let px = |v: f64| (v.clamp(left - 100.0, right + 100.0) - a.x) as f32;
+        let py = |v: f64| (v - a.y) as f32;
+        let alpha_line = alpha * 0.85;
+        let width = if i == 0 || b.agent.is_some() { 2.0 } else { 1.25 } * d as f32;
+        // `at` is the commit joined to, and `turn` is where this branch's own level line begins.
+        let mut connect = |at: f64, turn: f64, to: usize| {
+            if at.max(turn) < left || at.min(turn) > right {
+                return;
+            }
+            let (x0, x1) = ((at - a.x) as f32, (turn - a.x) as f32);
+            let (y0, y1) = (py(row(to)), py(y));
+            let mid = (x0 + x1) / 2.0;
+            let mut path = |cmds, alpha| lines.push(Shape::Path { cmds, width, color, alpha });
+            if near_lane(to) {
+                let curve = Cmd::Curve([mid, y0, mid, y1, x1, y1]);
+                path(vec![Cmd::Move(x0, y0), curve], alpha_line);
+            } else {
+                // Joining the main line is a task-sized event, so stubs fade out with tasks.
+                let alpha = alpha_line * 0.6 * visibility(Level::Task, a.scale / d);
+                if alpha == 0.0 {
+                    return;
+                }
+                let stub = a.lane as f32 * 0.4 * (y1 - y0).signum();
+                if seen(to) {
+                    let curve = Cmd::Curve([mid, y0, mid, y0 + stub * 0.5, mid, y0 + stub]);
+                    path(vec![Cmd::Move(x0, y0), curve], alpha);
+                }
+                if seen(b.lane) {
+                    let curve = Cmd::Curve([mid, y1 - stub * 0.5, mid, y1, x1, y1]);
+                    path(vec![Cmd::Move(mid, y1 - stub), curve], alpha);
+                }
+            }
+        };
+        let from = if b.fork.is_some() { start + bend } else { start };
+        let to = if b.merge.is_some() { end - bend } else { end };
+        if let Some(lane) = ends[0] {
+            connect(start, from, lane);
+        }
+        if let Some(lane) = ends[1] {
+            connect(end, to, lane);
+        }
+        if seen(b.lane) && to >= left && from <= right {
+            let (x0, x1) = (px(from), px(to));
+            lines.push(Shape::Level { x0, x1, y: py(y), width, color, alpha: alpha_line });
+        }
+
+        if y < top || y > bottom {
+            continue;
+        }
+        let from = b.commits.partition_point(|&c| unit(c) < left);
+        for &c in b.commits[from..].iter().take_while(|&&c| unit(c) <= right) {
+            let level = h.commits[c].level;
+            let alpha = alpha * visibility(level, a.scale / d);
+            if alpha > 0.0 {
+                let r = match level {
+                    Level::Milestone => 6.5,
+                    Level::Task => 4.5,
+                    Level::Commit => 3.0,
+                    Level::Step => 2.0,
+                    Level::Now => 6.0,
+                } * d as f32;
+                let solid = level == Level::Now && b.agent.is_some_and(|i| states[i].busy());
+                dots.push(Shape::Dot { x: (unit(c) - a.x) as f32, y: py(y), r, color, alpha, solid });
+            }
+        }
+    }
+    lines.extend(dots);
+    lines
+}

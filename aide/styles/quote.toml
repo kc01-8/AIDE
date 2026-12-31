@@ -1,0 +1,14 @@
+name = "Quote Box"
+
+background = "#070b14"
+text = "#e8f0ff"
+red = "#ff6b6b"
+green = "#7ee08a"
+yellow = "#ffd166"
+blue = "#6fb1ff"
+magenta = "#d59bff"
+cyan = "#5fd0c5"
+
+fill = "shaded"
+raised = false
+outlines = false

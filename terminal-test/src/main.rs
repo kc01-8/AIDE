@@ -1,24 +1,13 @@
 //! Step 2 of AIDE: one real terminal, running Claude Code.
 
-mod boxes;
-mod colors;
-mod keep;
-mod keys;
-mod measure;
-mod paint;
-mod session;
-mod view;
-
-use alacritty_terminal::event::Event;
-use alacritty_terminal::term::ClipboardType;
-use alacritty_terminal::vte::ansi::Rgb;
 use iced::futures::channel::mpsc::UnboundedReceiver;
 use iced::widget::container;
 use iced::{Color, Element, Size, Task, Theme, clipboard, window};
-use measure::Stats;
-use session::Session;
 use std::cell::RefCell;
 use std::time::Duration;
+use terminal::measure::{self, Stats};
+use terminal::session::Event;
+use terminal::{Reply, Session, Terminal, colors, keep};
 
 const USAGE: &str = "\
 terminal-test [OPTIONS] [PROGRAM [ARGUMENTS...]]
@@ -108,22 +97,6 @@ fn options() -> Result<Options, String> {
     Ok(o)
 }
 
-/// Started from inside a Claude Code session, a new one must not think it belongs to that session.
-fn forget_outer_session() {
-    if std::env::var_os("CLAUDECODE").is_none() {
-        return;
-    }
-    let inherited = std::env::vars_os().filter_map(|(k, _)| k.into_string().ok()).filter(|k| {
-        ["CLAUDECODE", "CLAUDE_CODE_", "CLAUDE_PID", "CLAUDE_JOB_DIR", "CLAUDE_EFFORT"]
-            .iter()
-            .any(|p| k.starts_with(p))
-    });
-    for name in inherited.collect::<Vec<_>>() {
-        // SAFETY: called first thing in `main`, before any other thread exists.
-        unsafe { std::env::remove_var(name) };
-    }
-}
-
 fn main() -> iced::Result {
     if let [_, flag, what] = &std::env::args().collect::<Vec<_>>()[..]
         && flag == "--play"
@@ -131,8 +104,7 @@ fn main() -> iced::Result {
         measure::play(what).unwrap_or_else(|e| fail(&e.to_string()));
         return Ok(());
     }
-    forget_outer_session();
-    alacritty_terminal::tty::setup_env();
+    terminal::prepare();
 
     let o = options().unwrap_or_else(|e| fail(&e));
     let mut program = o.program;
@@ -145,7 +117,7 @@ fn main() -> iced::Result {
     }
     let mut title = program.first().map_or("claude", |p| p).to_owned();
     if let Some(name) = &o.keep {
-        program = keep::command(name, program, o.folder.as_deref()).unwrap_or_else(|e| fail(&e));
+        program = keep::command(name, program, o.folder.as_deref(), None).unwrap_or_else(|e| fail(&e));
         title.clone_from(name);
     }
     if program.is_empty() {
@@ -178,9 +150,9 @@ fn main() -> iced::Result {
     .style(|_, _| {
         let color = |[r, g, b]: [u8; 3]| Color::from_rgb8(r, g, b);
         iced::theme::Style {
-            background_color: color(colors::BACKGROUND),
-            text_color: color(colors::FOREGROUND),
-            icon_color: color(colors::FOREGROUND),
+            background_color: color(colors::PLAIN.background),
+            text_color: color(colors::PLAIN.foreground),
+            icon_color: color(colors::PLAIN.foreground),
         }
     })
     .subscription(|_| window::open_events().map(Message::Opened))
@@ -237,44 +209,35 @@ fn update(app: &mut App, message: Message) -> Task<Message> {
 }
 
 fn terminal(app: &mut App, event: Event) -> Task<Message> {
-    match event {
-        // Nothing to do here: receiving any message draws a frame.
-        Event::Wakeup => {}
-        Event::PtyWrite(text) => app.session.send(text.into_bytes()),
-        Event::Title(title) => app.title = title,
-        Event::ColorRequest(i, answer) => {
-            let changed = app.session.term.lock().colors()[i];
-            let [r, g, b] = changed.map_or_else(|| colors::numbered(i), |c| [c.r, c.g, c.b]);
-            app.session.send(answer(Rgb { r, g, b }).into_bytes());
-        }
-        Event::TextAreaSizeRequest(answer) => {
-            app.session.send(answer(app.session.size().window_size()).into_bytes());
-        }
-        // Programs may set the clipboard but not read it: it could hold a password.
-        Event::ClipboardStore(ClipboardType::Clipboard, text) => return clipboard::write(text),
-        Event::ClipboardStore(ClipboardType::Selection, text) => {
-            return clipboard::write_primary(text);
-        }
-        Event::ChildExit(_) | Event::Exit => {
-            // Both events can arrive; report once.
+    match app.session.handle(event) {
+        Reply::Nothing => {}
+        Reply::Title(title) => app.title = title,
+        Reply::Copy(text) => return clipboard::write(text),
+        Reply::CopySelected(text) => return clipboard::write_primary(text),
+        Reply::Ended(Some(why)) => fail(&why),
+        Reply::Ended(None) => {
+            // This can arrive twice; report once.
             if let Some(name) = app.bench.take() {
                 app.stats.get_mut().report(&name);
             }
             return iced::exit();
         }
-        _ => {}
     }
     Task::none()
 }
 
 fn view(app: &App) -> Element<'_, Message> {
     let Some(dpi) = app.dpi else { return iced::widget::space().into() };
-    let terminal = view::Terminal {
+    let terminal = Terminal {
         session: &app.session,
-        stats: &app.stats,
+        stats: Some(&app.stats),
         font: app.font.clone(),
         size: app.text,
         dpi,
+        plain: false,
+        active: true,
+        on_press: None,
+        reserved: |_, _| false,
     };
     container(terminal).padding(6).into()
 }

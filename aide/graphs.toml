@@ -1,0 +1,135 @@
+# The graphs AIDE can show. Changes show as soon as you save this file.
+#
+# Every [[graph]] is one entry in the list that 1 to 9 opens on the graphs page:
+#
+#   name    a short word for it, used below and to remember your choice
+#   title   what the page shows above it
+#   form    line, upright, bars or pie
+#   color   cyan, blue, magenta, yellow, red or green, from the style
+#   count   something AIDE counts itself, or
+#   run     a command of your own, run in the project's folder with sh
+#   note    a few words for the corner, with run
+#
+# A command prints one line for each bar, slice or point: a name and a number,
+# in either order. "12 TODO" and "TODO 12" both work, and a line may be just a
+# number. It has 10 seconds, and runs again whenever the graphs are counted.
+#
+# Only add commands you trust, as with any program. AIDE never takes them from
+# a project, only from this file.
+
+# What places 1 to 9 show until you choose something else.
+default = ["size", "modules", "languages", "commits", "churn", "roadmap", "changelog", "biggest", "hotspots"]
+
+# Remove the "#: " in front of these lines to try one of your own.
+#: [[graph]]
+#: name = "todos"
+#: title = "Notes in the code"
+#: form = "bars"
+#: color = "yellow"
+#: run = "git grep -hoIwE 'TODO|FIXME|HACK' | sort | uniq -c | sort -nr"
+#: note = "in all files"
+
+[[graph]]
+name = "size"
+title = "Project size over time"
+form = "line"
+color = "cyan"
+count = "size"
+
+[[graph]]
+name = "modules"
+title = "Modules"
+form = "bars"
+color = "blue"
+count = "modules"
+
+[[graph]]
+name = "languages"
+title = "Languages"
+form = "pie"
+color = "blue"
+count = "languages"
+
+[[graph]]
+name = "commits"
+title = "Commits over time"
+form = "upright"
+color = "cyan"
+count = "commits"
+
+[[graph]]
+name = "churn"
+title = "Lines changed over time"
+form = "line"
+color = "magenta"
+count = "churn"
+
+[[graph]]
+name = "roadmap"
+title = "Roadmap"
+form = "pie"
+color = "blue"
+count = "roadmap"
+
+[[graph]]
+name = "changelog"
+title = "Changelog entries over time"
+form = "upright"
+color = "yellow"
+count = "changelog"
+
+[[graph]]
+name = "biggest"
+title = "Biggest files"
+form = "bars"
+color = "magenta"
+count = "biggest"
+
+[[graph]]
+name = "hotspots"
+title = "Most changed files"
+form = "bars"
+color = "cyan"
+count = "hotspots"
+
+[[graph]]
+name = "weekdays"
+title = "Commits by weekday"
+form = "upright"
+color = "blue"
+count = "weekdays"
+
+[[graph]]
+name = "hours"
+title = "Commits by hour"
+form = "line"
+color = "magenta"
+count = "hours"
+
+[[graph]]
+name = "authors"
+title = "Commits by person"
+form = "pie"
+color = "cyan"
+count = "authors"
+
+[[graph]]
+name = "kinds"
+title = "Code, tests and docs"
+form = "pie"
+color = "yellow"
+count = "kinds"
+
+[[graph]]
+name = "docs"
+title = "Docs files"
+form = "bars"
+color = "cyan"
+count = "docs"
+
+[[graph]]
+name = "folders"
+title = "Folders"
+form = "pie"
+color = "magenta"
+count = "folders"

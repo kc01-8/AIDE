@@ -5,7 +5,7 @@
 > code structure (that's [ARCHITECTURE.md](ARCHITECTURE.md) / [MODULE_MAP.md](MODULE_MAP.md)).
 > Keep it current — see [README.md](README.md).
 
-The app does not exist yet. Only the two tests can be run.
+AIDE runs up to four Claude Code agents side by side on one Git project.
 
 ## Part I — Concepts
 
@@ -16,7 +16,179 @@ The app does not exist yet. Only the two tests can be run.
 
 <!-- TODO(human): the ideas behind agents, workspaces and accepting work, in your own words, once built. -->
 
-## Part II — The timeline test
+## Part II — The app
+
+Run `aide FOLDER` on a Git project with at least one commit. It needs Claude Code, Git and shpool.
+
+It opens all four agents, or the ones you had open last time, and picks up those still running. `--agents 1` opens Alpha, and any
+still running.
+
+From top to bottom you see the bar with a button per agent and the window's own buttons, the master prompt, the agents with the
+roadmap beside them, the usage line, and the timeline.
+
+| Do this | To |
+|---|---|
+| Alt+1 to Alt+4 | Go to Alpha, Bravo, Charlie or Delta, or open it. Again: full screen, and back |
+| Alt+Plus, Alt+Minus | Add or remove an agent, from one to four. A removed one keeps its conversation, and one that is working stays |
+| Click | Go to that agent, the prompt or the timeline |
+| Ctrl+~ | Show every key over its part of the window. Escape, typing or a click closes it |
+| Alt+Backspace | Stop all agents. Their work is kept |
+| Alt+R | Show or hide the roadmap and change log |
+| Alt+Up | Go to the master prompt |
+| Alt+Down | Go to the timeline |
+| Escape, in the prompt, timeline or graphs | Go back to the agent |
+| Alt+G | Show the graphs, and back |
+| Settings, at the top right | Change all of these keys, names, colors and more |
+
+Drag the free part of the bar to move the window, double click it to maximize, and right click it for your desktop's window
+menu. Drag the edges to resize.
+
+Selecting, copying and scrolling work as in Part IV.
+
+`aide --install-icon`, once, gives AIDE its icon in the taskbar.
+
+### What an agent is doing
+
+The light beside its name is hollow when it is **ready** or **finished**, filled while it is **working**, and yellow when it
+**needs you**, with a yellow frame around its window. "Open" means it has not said anything yet.
+
+### The master prompt
+
+On the right is the agent that gets the line, and the command if it is one. Enter sends it.
+
+| Type | To |
+|---|---|
+| `Bravo: use CSV instead` | Send that to Bravo. `alpha, delta: ...` and `all: ...` work too, and so do numbers |
+| `tell bravo to use CSV`, `bravo, use CSV` | The same |
+| `the blue one: ...`, `tell purple to ...` | The agent with that color, as long as only one has it |
+| Anything else without a name | Send it to a free agent, rather one that has not begun anything. Tab picks another, or all |
+| `stop everything`, `stop bravo` | Stop them. Their work is kept |
+| `open delta`, `full alpha` | Open an agent, show it full screen |
+| `graphs`, `settings`, `roadmap`, `keys` | Open or close them |
+| `changes alpha`, `accept alpha`, `discard alpha` | The same as the buttons below |
+
+**Commands.** Each one sends one exact text, however you write it. It goes to the agent you are in. Add a name, a color or `all` to
+choose: `compact all`, `run all tests on bravo`.
+
+| Command | Sends exactly |
+|---|---|
+| `clear` | `/clear` |
+| `compact` | `/compact` |
+| `review` | `/code-review` |
+| `run all tests` | Run all tests. |
+| `fix tests` | Fix the failing tests. |
+| `build` | Build the project. |
+| `commit` | Commit your changes. |
+| `update docs` | Update the docs. |
+| `status` | Give me a short status update. |
+| `continue` | Continue. |
+
+Change what they send, or add your own, in Settings, Commands. Texts that start with `/` are Claude Code's own commands and skip
+agents that are still working. Up brings back the last line you sent.
+
+**Typos.** `comapct bravo` and `stauts` work like the right spelling. For clear, accept and discard, the first Enter only corrects the
+line, and the second does it.
+
+**Other wordings.** A local model finds the command you meant. For `wipe everyone's memory`, Enter writes `clear all` in the prompt, and
+Enter again sends it. Up brings your own words back, and Enter then sends those as a message. The model only chooses from the list. A
+line that says more than a command, such as `run only the parser tests`, should stay a message, but it is not always right about that.
+It runs on your computer and needs [Ollama](https://ollama.com/download) 0.40.9 or newer, a graphics card, and a download of 3.2 GB:
+Settings, Commands.
+
+**Suggestions.** The empty prompt sometimes shows a command in gray: compacting when a conversation is getting full, or running the
+tests and looking at the changes when an agent has finished. Tab takes it. They can be turned off in Settings.
+
+You can call the agents something else in the settings, one word each. The prompt then knows both names.
+Branches and folders keep the first ones.
+
+An agent that is asking you something does not get the message, because Enter could answer its question.
+
+### Accept, Send back, Discard
+
+An agent with new work shows these, once it has stopped working:
+
+- **The count,** such as "2 commits, 1 changed file", shows the changes. `q` closes them.
+- **Accept** saves the work and merges it into the branch your project is on. It pushes nothing. If it does not fit with newer
+  work in your project, nothing changes and it says so.
+- **Send back** starts a message to that agent.
+- **Discard** asks first, then puts the copy back to where your project is. Files Git ignores stay.
+
+### Usage
+
+The line above the timeline shows how much of your plan's 5 hours and week is used, for the whole account, and when each
+starts again. On the right is how full each agent's context is. Yellow means over 80%.
+
+The terminals show Claude Code alone: add-ons that change its look are off here, and stay as they are everywhere else.
+
+### The graphs and the roadmap
+
+The graphs page takes the agents' place and shows nine graphs of your project. `1` to `9` open a list to choose what goes in that
+place, with the arrows and Enter or the mouse. "(default)" marks what was there at first. If the graph you choose is already in
+another place, the two change places. `0` brings the first nine back, and Left or Escape closes the page. Your choice is remembered.
+
+**Your own graphs** go in `~/.config/aide/graphs.toml`, which has every graph in it and explains itself. Settings, Graphs opens it.
+A graph can come from any command that prints names and numbers:
+
+```toml
+[[graph]]
+name = "todos"
+title = "Notes in the code"
+form = "bars"        # or line, upright, pie
+color = "yellow"
+run = "git grep -hoIwE 'TODO|FIXME|HACK' | sort | uniq -c | sort -nr"
+```
+
+The roadmap on the right shows `DOCS/ROADMAP.md` and `DOCS/CHANGELOG.md`, and follows them as they change. A project without them
+gets a note there on how to begin: tell an agent `/docs-system:docs-init`, or write your own. That command comes from the docs-system plugin;
+agents opened from now on have it even if you never installed it.
+
+### Settings
+
+The Settings button is at the top right. Everything shows at once and is written to `~/.config/aide/settings.toml`.
+
+| Part | What it does |
+|---|---|
+| Style | 28 looks for the whole app, its terminals and its graphs. **Make your own** copies the current one to a file and opens it |
+| Agents | Names and colors. **Style's color** goes back to the one from the style |
+| Commands | Each command and what it sends, commands of your own, the local model, suggestions |
+| Keys | Four sets of keys, and a key of your choice for anything. Click one, then press the new one. Escape keeps the old one |
+| Terminals | Text size and font |
+| Window | System title bar and borders, opacity, and blur. The last two need Wayland |
+| Files | Opens the settings, the graphs and the folder with your styles |
+
+**A style is one small file** in `~/.config/aide/styles/`: eight colors, how graphs are filled, and whether they have outlines. It changes on
+screen each time you save it, and if there is a mistake in it, AIDE says in which line. To share a style, share the file. One with
+the name of a built-in style, such as `nord.toml`, replaces that.
+
+### The timeline
+
+The top line is your project, and each agent has a line of its own that runs up to Now. Larger dots are merges, tags and
+the tasks you gave. The small dots after an agent's last commit are the tools it used since, as it uses them. Drag
+or use the arrows to move, the wheel or + and - to zoom, and End to come back to Now. Looking never changes any files.
+
+- **Each agent works in its own copy** of the project, on its own branch: `aide/alpha`, `aide/bravo` and so on. A new copy
+  starts from your last commit, so changes you have not committed, and ignored files such as `.env`, are not in it.
+- **The copies are in `~/.local/share/aide/worktrees/`.** Nothing reaches your own branch until you accept it.
+- **Closing the window** leaves the agents running. Open the project again to get them back.
+- **Leaving Claude Code** (`/exit`) ends an agent. Its files and branch stay, and its key opens it there again. Restarting
+  the PC ends all of them; `/resume` in Claude Code brings a conversation back.
+
+### Backgrounds and transparency
+
+Backgrounds are set in `~/.config/aide/settings.toml`: Settings, Settings and backgrounds. Changes show when you save it.
+
+| Section | Covers |
+|---|---|
+| `[background]` | The whole app |
+| `[workspace.blue]` | All agents together |
+| `[segment.bar]`, `[segment.prompt]`, `[segment.timeline]`, `[segment.usage]`, `[segment.panel]`, `[segment.graphs]` | The bar, the master prompt, the timeline, the usage line, the roadmap, the graphs |
+| `[agent.alpha]`, `bravo`, `charlie`, `delta` | One terminal |
+
+They lie on top of each other in that order. Each can have an `image` (PNG, JPEG or WebP), a `color`, `dim` (how strongly the
+color covers the image, 0 to 1) and `opacity` (how much it hides what is behind it, 0 to 1). `opacity` under `[background]`
+lets your desktop show through, on Wayland only. `blur = true`, at the top of the file, blurs the desktop where it can.
+
+## Part III — The timeline test
 
 Build it with `cargo build --release` in `timeline-test/`, then run `target/release/timeline-test REPO` on any Git
 repository. It only reads the repository.
@@ -31,7 +203,7 @@ The number in the corner is the milliseconds of work the last frame took. Below 
 `--bench` runs a scripted test, prints the figures and closes. Quiet periods are compressed, so equal distances are
 not equal times. A short stub means the branch joins a line too far away to draw.
 
-## Part III — The terminal test
+## Part IV — The terminal test
 
 Build it with `cargo build --release` in `terminal-test/`, then run `target/release/terminal-test`. It starts Claude
 Code in the current folder. Give a program to run that instead, such as `terminal-test bash`.

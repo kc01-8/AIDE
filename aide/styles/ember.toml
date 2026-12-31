@@ -1,0 +1,14 @@
+name = "Ember"
+
+background = "#1a0f0b"
+text = "#f5e6da"
+red = "#ff6d4f"
+green = "#aad26d"
+yellow = "#ffc047"
+blue = "#89afe6"
+magenta = "#f48ca6"
+cyan = "#78cebd"
+
+fill = "fade"
+raised = false
+outlines = false

@@ -1,0 +1,14 @@
+name = "Abyss"
+
+background = "#031420"
+text = "#dff6ff"
+red = "#ff7d6b"
+green = "#5fe3a1"
+yellow = "#ffd37a"
+blue = "#4fa8ff"
+magenta = "#c78bff"
+cyan = "#3fe0e8"
+
+fill = "fade"
+raised = false
+outlines = false

@@ -13,6 +13,118 @@
 
 ---
 
+## 2026-12-30 — Packages and releases
+- **Packages:** `.deb` and `.tar.gz` with shpool included, and `aide-bin` and `aide-git` for the AUR.
+- **Tests on GitHub** build them and use the installed app on Debian 12 and 13, Ubuntu 24.04 and Arch.
+- **A version tag publishes** to GitHub, the AUR and an apt source, once every test has passed.
+- `aide --version`. License: GPL 3 or later, with `NOTICE`.
+- Fewer code comments, shorter docs.
+
+## 2026-12-30 — Add and remove agents
+- **Alt+Plus and Alt+Minus** go from one to four agents and back. A removed one keeps its conversation; a working one stays.
+- **The next start opens the same agents.** `--agents N` overrides that.
+- Settings: `add` and `remove` under `[keys]`. Code: `Act::{More, Fewer}`, `Project::{remember, remembered}`.
+
+## 2026-12-30 — Commands send one exact text
+- Each command has one text, and agents always get exactly that.
+- Settings lists every command with what it sends. All can be changed.
+- Typos in commands are corrected without the local model. The model only matches other wordings to a command, which is written out in
+  the prompt first. Up brings your own words back.
+- `review` is Claude Code's `/code-review` now. `status` goes to the agent in use like the others: `status all` asks everyone.
+- Code: `commands.toml` has `name`, `send` and `also`; `who` and `means` are gone. New: `order::misspelled`, `reader::MORE`.
+
+## 2026-12-30 — Main window as polished as the buttons
+- Agents, prompt, roadmap and timeline have the same round corners as the graphs, and so do their backgrounds.
+- The roadmap shows each date once and item numbers in a column of their own. Its scrollbar is slim, like that of the settings.
+- Timeline: commit names stay left of Now, and the glow beside Now is smooth.
+- Buttons fade when the mouse comes and goes.
+- Code: new `press.rs`, `ui::{ROUND, scroll}`, `screen::Frame`, `board::split`; `direct::draw_box` takes a radius for each corner.
+
+## 2026-12-30 — No filler text in the master prompt
+- The empty prompt is empty. While you type, the right side shows only who gets the line, in the agent's color, plus one word
+  such as `clear` or `accept` if it is a command.
+- Messages there are a few words each, such as "Bravo accepted" or "Nothing to stop".
+- Code: `Order::words` became `Order::verb` and `Order::who`.
+
+## 2026-12-30 — Smooth scrolling, better buttons
+
+- **Scrolling the settings page** takes 1.2 ms a step instead of 42. Boxes and letters are drawn faster in the whole app.
+- **New buttons everywhere:** soft and filled, with clear hover, pressed and unavailable looks.
+- **The agents in the top bar** look like tabs: only the current one has a shape.
+- **Settings page:** switches, keycaps and a Commands part.
+- **`check.py scroll`** measures it.
+
+## 2026-12-30 — Commands in the master prompt
+
+- **Commands:** `clear all`, `compact bravo`, `run all tests`, `build`, `commit`, `review`, `status` and more.
+- **Your own commands,** in the settings.
+- **A local model** reads commands in your own words, through Ollama. It is off until you download it, asks before anything that cannot be
+  taken back, and is left out on computers where it is slow.
+- **Suggestions:** the empty prompt now and then offers a command that fits. Tab takes it.
+- **Colors work as names:** `compact the blue one`. Names and colors follow the settings at once.
+- **Up** in the prompt brings back the last line.
+- **Fixed:** "make all tests pass" went to every agent.
+
+## 2026-12-30 — Styles, settings page, your own graphs
+
+- **Settings button** beside minimize: style, agent names and colors, keys, font and text size, title bar, see-through window.
+- **28 styles** for the app, its terminals and the graphs: AIDE's own and the 27 of the widget app. Each is one small file, and yours go in
+  `~/.config/aide/styles/`. "Make your own" starts one from the current look.
+- **Four key schemas,** and any single key can be changed. The keys overlay follows.
+- **1 to 9 open a list of graphs** with "(default)" on the default, instead of going to the next one.
+- **Your own graphs:** `~/.config/aide/graphs.toml` holds all graphs, and a new one can come from any command.
+- **The graphs look like the widget app's,** with its fills: shaded, fade, rainbow, spots, swirl and mushrooms.
+- **A project without docs** now gets a note in the panel on how to begin. New agents have `/docs-system:docs-init` even without the plugin installed.
+
+## 2026-12-30 — Own window frame, bare bar, smarter prompt, live timeline
+
+- **No title bar of the desktop's:** AIDE's bar moves the window and holds minimize, maximize and close. `system_frame` turns it off.
+- **The bar shows only the agents,** on the left, by colour and name.
+- **Alt+Backspace stops all agents.**
+- **Agents can have your own names:** `[names]` in the settings.
+- **Master prompt:** without a name, a line goes to a free agent, and Tab picks another.
+  "tell bravo to ..." and "bravo, ..." work too.
+- **The timeline moves while agents work:** tasks and tools show as they happen, and Now glides on.
+- **The logo is in the keys overlay,** and its letters are a third of the size.
+- **An agent's key pressed again shows it full screen, and back.** The Full button is gone.
+- **Alt+G opens the graphs.** Alt+Esc is gone.
+
+## 2026-12-30 — Keys overlay, icon
+
+- **Ctrl+~ writes every key over the part of the window it belongs to,** in block letters that scale with the window. Also
+  `keys` in the prompt. Escape, typing or a click closes it.
+- **Alt+R shows or hides the roadmap and change log.**
+- **Claude Code's mode line sits right under the typing area:** the empty row between them is gone, and the space below too.
+- **An icon:** a big A, with I, D and E beside it. `aide --install-icon` gives it to the taskbar.
+
+## 2026-12-30 — Clean terminals, usage line, graphs, roadmap
+
+- **Terminals show Claude Code alone.** Add-ons that change its interface, its status line, tips and logo are off in AIDE's
+  sessions, whichever add-ons are installed. The user's own settings are not touched, and other add-ons keep working.
+- **One usage line above the timeline:** the account's 5 hours and week, promotions, and how full each agent's context is.
+- **Graphs page:** nine live charts of the project. Right with a window selected, the Graphs button, or `graphs`.
+- **Roadmap panel** on the right: recent changes, in progress, to check, to do. The Roadmap button, or `roadmap`.
+- **Fixed:** opening an agent right after it ended could start a plain shell instead of Claude Code.
+- Usage line, graphs and roadmap are ported from Claude Customizer.
+
+## 2026-12-30 — The interface: timeline, master prompt, buttons
+
+- **The app opens all four agents** instead of one, and everything can be clicked. `--agents N` opens fewer.
+- **Timeline along the bottom:** the project's history, with a line per agent that runs up to Now.
+- **Master prompt at the top:** `Bravo: ...` sends to Bravo, `all: ...` to everyone, `stop everything` stops all.
+- **A light per agent:** ready, working, needs you, finished. Told by Claude Code's own hooks, set for these sessions only.
+- **Accept, Send back and Discard** on each agent with new work, and a view of its changes. Discard asks first and leaves a
+  hidden copy in `refs/aide/discarded/`.
+- **Backgrounds for the prompt and the timeline:** `[segment.prompt]` and `[segment.timeline]`.
+
+## 2026-12-30 — Four agents, backgrounds and transparency
+
+- **Added the app, `aide/`.** Up to four agents in fixed corners, each in its own Git worktree and branch, still running after
+  the window closes. Alt+1 to Alt+4 open and choose them, Alt+Esc and Enter show one full screen.
+- **Added backgrounds:** an image or colour for the whole app, the workspace, the bar or one terminal, each with its own
+  opacity. The window can be see-through on Wayland. Set in `~/.config/aide/settings.toml`, shown on saving.
+- **The terminal is now a library, `terminal/`,** used by the app and by `terminal-test`.
+
 ## 2026-12-29 — Close the window, keep the agent
 
 - **Added `terminal-test --keep NAME`.** The program keeps running when the window closes or crashes, and the same name
@@ -42,9 +154,9 @@
 
 - **Added `timeline-test/`:** real Git history as stacked branch lines in Iced, drawn on the CPU, with dragging,
   snapping, zoom and a scripted measurement (`bench.sh`).
-- **It holds 60 frames a second on the PC limited to two cores,** with idle CPU at 0%. A laptop run is still to do.
+- **It holds 60 frames a second on the PC limited to two cores,** with idle CPU at 0%.
 - **Found and worked around slow repainting in Iced,** which had made frames take about 120 ms.
-- **Plain drawing beat tiles,** so it is the default. Tiles stay behind `--tiles`.
+- **Plain drawing is the default.** Tiles are behind `--tiles`.
 
 ## 2026-12-28 — Docs system initialized
 

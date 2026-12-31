@@ -150,6 +150,8 @@ impl Painter {
     pub fn row(&mut self, looks: &[Look]) -> Piece {
         let mut hasher = DefaultHasher::new();
         looks.hash(&mut hasher);
+        // Some cursors are drawn in it.
+        colors::now().foreground.hash(&mut hasher);
         let key = hasher.finish();
         if let Some((piece, used)) = self.rows.get_mut(&key) {
             *used = self.clock;
@@ -199,12 +201,12 @@ impl Painter {
                 row.fill(left, h / 2, w, thin, look.fg);
             }
             match look.cursor {
-                Some(CursorShape::Beam) => row.fill(left, 0, thin * 2, h, colors::FOREGROUND),
+                Some(CursorShape::Beam) => row.fill(left, 0, thin * 2, h, colors::now().foreground),
                 Some(CursorShape::Underline) => {
-                    row.fill(left, h - thin * 2, w, thin * 2, colors::FOREGROUND)
+                    row.fill(left, h - thin * 2, w, thin * 2, colors::now().foreground)
                 }
                 Some(CursorShape::HollowBlock) => {
-                    let c = colors::FOREGROUND;
+                    let c = colors::now().foreground;
                     row.fill(left, 0, w, thin, c);
                     row.fill(left, h - thin, w, thin, c);
                     row.fill(left, 0, thin, h, c);

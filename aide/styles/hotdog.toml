@@ -1,0 +1,14 @@
+name = "Hot Dog Stand"
+
+background = "#2b0000"
+text = "#fff3b0"
+red = "#ff5a36"
+green = "#c8e05a"
+yellow = "#ffde21"
+blue = "#ff9f6b"
+magenta = "#ff8fa3"
+cyan = "#ffc94d"
+
+fill = "flat"
+raised = false
+outlines = false

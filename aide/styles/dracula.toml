@@ -1,0 +1,14 @@
+name = "Dracula"
+
+background = "#282a36"
+text = "#f8f8f2"
+red = "#ff6e6e"
+green = "#50fa7b"
+yellow = "#f1fa8c"
+blue = "#9aa8f5"
+magenta = "#ff79c6"
+cyan = "#8be9fd"
+
+fill = "flat"
+raised = true
+outlines = false

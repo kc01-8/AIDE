@@ -14,38 +14,43 @@ starting, claim what you take, and don't duplicate.
 
 ---
 
-## First version (riskiest first)
+## App
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| 1. Timeline test on the CPU | 🚧 to check | kc / main | Passes on the PC: slowest 1% of frames at most 5.4 ms of 16.7. Left: run it on a laptop, and judge the feel by hand. Then Iced (System76's version) is confirmed |
-| 2. One real terminal | 🚧 to check | kc / main | Built in `terminal-test/` and fast on the PC. Left: use it for real work, and run it on a laptop. Clickable links are missing |
-| 3. Engine and window split | 🚧 one computer: to check | kc / main | `terminal-test --keep NAME` keeps Claude Code running while the window is closed, using `shpool`. Left: try it mid-task. SSH moved to its own row below |
-| 4. Four agents | 🔲 | — | Fixed corners, each in its own Git worktree |
-| 5. Live timeline | 🔲 | — | Fed by agents, tests and Claude Code hooks |
-| 6. Accept, Send back, Discard | 🔲 | — | Discard always asks first |
-| 7. Master prompt and tray | 🔲 | — | Quick command list, "stop everything" |
+| Four agents in Git worktrees | 🚧 to check | kc / main | Use on real work |
+| Alt+Plus and Alt+Minus add and remove agents | 🚧 to check | kc / main |  |
+| Accept, Send back, Discard | 🚧 to check | kc / main | Missing: test results beside the buttons |
+| Master prompt | 🚧 to check | kc / main | Picks a free agent; Tab changes it |
+| Command dictionary | 🔲 | — | Works, but needs a rethink |
+| Timeline | 🚧 to check | kc / main | Missing: running tests, queued work, opening a past point |
+| Graphs page and `graphs.toml` | 🚧 to check | kc / main |  |
+| Roadmap panel | 🚧 to check | kc / main |  |
+| Usage line | 🚧 to check | kc / main |  |
+| Settings page | 🚧 to check | kc / main | Needs a test with real Ollama: model download |
+| Styles | 🚧 to check | kc / main |  |
+| Backgrounds and transparency | 🚧 to check | kc / main | `blur` untested |
+| Window frame, top bar, keys overlay | 🚧 to check | kc / main |  |
+| Clean Claude Code terminals | 🚧 to check | kc / main | Other people's add-ons need testers |
+| Tray | 🔲 | — | Closing the window sends it to the tray |
+| Violet and Amber workspaces | 🔲 | — | The keys overlay shows them as SOON |
+| Agents menu, startup choices | 🔲 | — |  |
+| Clickable links in terminals | 🔲 | — |  |
+| Glow and motion | 🔲 | — | The rest of the Septabee look |
+| More of Claude Customizer's widgets | 🔲 | — | Scenes, companion, notifications, hover help, disk graphs |
+| Laptop to PC over SSH | 🧊 | — | Not tested with `shpool` |
+| Voice, other agents, drawing on plans, sound | 🧊 | — | Voice test: 62 of 70 commands correct |
 
-## Decisions to make
+## Decisions
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| The name | 🔲 | kc | "AIDE" is the folder name only |
-| Key: from typing in an agent to selecting its window | 🔲 | kc | Suggested Alt+Esc, if the desktop does not use it |
-| Key: stop all agents | 🔲 | kc | Must not depend on typing a command |
-| How branches look | 🔲 | kc | Stacked lines are built in the timeline test, ready to judge |
-| The 10 to 15 quick commands | 🔲 | kc | |
-| The nine default graphs | 🔲 | kc | |
-| Items marked *suggested* in the brief | 🔲 | kc | A project per workspace, how agents ask for attention, permissions |
-
-## After the first version
-| Item | Status | Owner | Notes |
-|------|--------|-------|-------|
-| Laptop to PC over SSH | 🧊 | — | Was part of step 3; kc: it can wait (2026-12-30). Not tested with `shpool` yet |
-| Agents menu, graphs, extra workspaces, startup choices | 🔲 | — | Once the first version feels right |
-| Keybind styles, voice, small local model, other agents, drawing on plans, sound | 🧊 | — | Parked. Voice test: 62 of 70 commands correct, not good enough |
+| How branches look | 🔲 | kc | Stacked lines for now |
+| The nine default graphs | 🔲 | kc | Claude Customizer's nine for now |
+| Items marked *suggested* in the design brief | 🔲 | kc | A project per workspace, how agents ask for attention, permissions |
 
 ## Infra / dev
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| Offer the image-placing patch to System76's Iced | 🧊 | — | Small, and it more than halves full redraws. Then `vendor/` can go away |
-| Watch whether System76 moves to `vello_cpu` | 🧊 | — | Upstream Iced did (PR 3306, 2026-11-19). Before any Iced update, run both `bench.sh` and `check-input.py` |
-| GPL 3 licence file with the author-credit term | 🔲 | — | Needed before release |
+| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | Packages and tests work in containers. Missing: the repository, its two keys, a first release |
+| Laptop test | 🔲 | — | `bench.sh` in `timeline-test/`, `terminal-test/` and `aide/` on a machine without a graphics card |
+| Offer the renderer patches to System76's Iced | 🧊 | — | Then `vendor/` can go |
+| Watch whether System76 moves to `vello_cpu` | 🧊 | — | Upstream Iced did (PR 3306). Run `bench.sh` and `check-input.py` before any Iced update |

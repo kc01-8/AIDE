@@ -1,0 +1,93 @@
+# Publishes a version once its tag vX.Y.Z is pushed and every test has passed.
+name: Release
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency: release
+
+jobs:
+  ready:
+    runs-on: ubuntu-24.04
+    # Holds the two keys. In the repository's settings it is limited to tags v*, and asks before it runs.
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: The tag, aide/Cargo.toml and the change log agree
+        run: packaging/notes.sh "${GITHUB_REF_NAME#v}"
+      - name: The keys for AUR and apt are there
+        env:
+          AUR: ${{ secrets.AUR_SSH_KEY }}
+          APT: ${{ secrets.APT_GPG_KEY }}
+        run: test -n "$AUR" && test -n "$APT"
+
+  test:
+    needs: ready
+    uses: ./.github/workflows/test.yml
+
+  github:
+    needs: test
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages, path: dist }
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          packaging/notes.sh "${GITHUB_REF_NAME#v}" > /tmp/notes.md
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "AIDE ${GITHUB_REF_NAME#v}" --notes-file /tmp/notes.md \
+            dist/*.tar.gz dist/*.deb dist/SHA256SUMS
+
+  aur:
+    needs: github
+    runs-on: ubuntu-24.04
+    environment: release
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git openssh
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { fetch-depth: 0, persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages, path: dist }
+      - env:
+          AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
+        run: packaging/aur/publish.sh aide-bin aide-git
+
+  # The apt source: a signed folder on GitHub Pages. Older versions stay in the releases.
+  apt:
+    needs: github
+    runs-on: ubuntu-24.04
+    environment: release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with: { name: packages, path: dist }
+      - run: sudo apt-get update -qq && sudo apt-get install -qqy apt-utils
+      - env:
+          APT_GPG_KEY: ${{ secrets.APT_GPG_KEY }}
+        run: packaging/apt.sh site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with: { path: site }
+
+  # Apart from the signing, so that no job has both the key and the right to change the site.
+  pages:
+    needs: apt
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.pages.outputs.page_url }}
+    steps:
+      - id: pages
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

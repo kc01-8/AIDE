@@ -4,76 +4,27 @@
 Usage: ./check-input.py shell|page|claude|keep     Needs Xvfb, ImageMagick and libXtst.
 Look at target/check-*.png afterwards. Nothing is ever submitted to Claude Code.
 """
-import ctypes as C, os, shutil, subprocess, sys, tempfile, time
+import os, shutil, subprocess, sys, tempfile, time
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, "../tools")
+import hidden_screen
+from hidden_screen import button, display, key, move, write
+
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "shell"
 SCREEN, SIZE = {"shell": (":93", "700x400"), "page": (":94", "620x200"), "claude": (":95", "1100x640"),
                 "keep": (":96", "1100x640")}[WHAT]
-env = {k: v for k, v in os.environ.items() if k != "WAYLAND_DISPLAY"} | {"DISPLAY": SCREEN}
+server, env = display(SCREEN, SIZE)
 if WHAT == "keep":  # Its own sessions, apart from the user's.
     env["XDG_RUNTIME_DIR"] = tempfile.mkdtemp(prefix="aide-check-")
-server = subprocess.Popen(["Xvfb", SCREEN, "-screen", "0", SIZE + "x24"], stderr=subprocess.DEVNULL)
-time.sleep(0.6)
-
-X, T = C.CDLL("libX11.so.6"), C.CDLL("libXtst.so.6")
-P, U, I = C.c_void_p, C.c_ulong, C.c_int
-X.XOpenDisplay.restype, X.XDefaultRootWindow.restype, X.XStringToKeysym.restype = P, U, U
-X.XDefaultRootWindow.argtypes, X.XSync.argtypes = [P], [P, I]
-X.XKeysymToKeycode.argtypes, X.XSetInputFocus.argtypes = [P, U], [P, U, I, U]
-X.XQueryTree.argtypes = [P, U, P, P, P, P]
-T.XTestFakeKeyEvent.argtypes = T.XTestFakeButtonEvent.argtypes = [P, C.c_uint, I, U]
-T.XTestFakeMotionEvent.argtypes = [P, I, I, I, U]
-# Focusing a window that is not shown is an error, and winit has one of those.
-ignore = C.CFUNCTYPE(I, P, P)(lambda *_: 0)
-X.XSetErrorHandler(ignore)
-
-
-def sync(pause):
-    X.XSync(d, 0)
-    time.sleep(pause)
 
 
 def start(*command):
-    global d
-    app = subprocess.Popen(["target/release/terminal-test", "--size", SIZE, *command], env=env)
-    d = X.XOpenDisplay(SCREEN.encode())
-    time.sleep(1.2)
-    root, parent, kids, n = U(), U(), C.POINTER(U)(), C.c_uint()
-    X.XQueryTree(d, X.XDefaultRootWindow(d), *map(C.byref, (root, parent, kids, n)))
-    for i in range(n.value):
-        X.XSetInputFocus(d, kids[i], 1, 0)
-    sync(0.2)
-    return app
-
-
-def key(combo):
-    codes = [X.XKeysymToKeycode(d, X.XStringToKeysym(k.encode())) for k in combo.split("+")]
-    for k in codes:
-        T.XTestFakeKeyEvent(d, k, 1, 0)
-    for k in reversed(codes):
-        T.XTestFakeKeyEvent(d, k, 0, 0)
-    sync(0.03)
-
-
-def write(text):
-    for c in text:
-        key({" ": "space", "-": "minus", ".": "period", "\n": "Return"}.get(c, c))
-
-
-def move(x, y):
-    T.XTestFakeMotionEvent(d, 0, x, y, 0)
-    sync(0.05)
-
-
-def button(n, down):
-    T.XTestFakeButtonEvent(d, n, down, 0)
-    sync(0.05)
+    return hidden_screen.start(env, "target/release/terminal-test", "--size", SIZE, *command)
 
 
 def shot(name):
-    time.sleep(0.4)
-    subprocess.run(["import", "-window", "root", f"target/check-{name}.png"], env=env)
+    hidden_screen.shot(env, name)
 
 
 PAGE = r"""

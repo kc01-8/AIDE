@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=AIDE
+Comment=Run Claude Code agents side by side
+Exec=aide %f
+Icon=aide
+StartupWMClass=aide
+Categories=Development;
+NoDisplay=true

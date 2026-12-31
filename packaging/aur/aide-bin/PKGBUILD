@@ -1,0 +1,21 @@
+# Maintainer: kc01-8 <kc01-8@users.noreply.github.com>
+pkgname=aide-bin
+pkgver=0.1.0
+pkgrel=1
+pkgdesc='Run Claude Code agents side by side (not the intrusion detection tool)'
+arch=('x86_64')
+url='https://github.com/kc01-8/AIDE'
+license=('GPL-3.0-or-later')
+depends=('git' 'glibc' 'gcc-libs' 'libx11' 'libxcursor' 'libxi' 'libxkbcommon' 'libxkbcommon-x11' 'wayland')
+optdepends=('claude-code: the agents' 'xdg-utils: open files from the settings' 'ollama: understand loosely worded commands')
+conflicts=('aide')
+options=('!strip' '!debug')
+source=("$url/releases/download/v$pkgver/aide-$pkgver-x86_64-linux.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "aide-$pkgver-x86_64-linux"
+  install -d "$pkgdir/usr"
+  cp -r bin lib share "$pkgdir/usr/"
+  install -Dm644 share/doc/aide-bin/NOTICE "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+}

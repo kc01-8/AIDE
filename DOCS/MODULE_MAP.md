@@ -8,7 +8,7 @@
 
 ### bench.sh — runs `--bench` on a private Xvfb display. `LIMIT` sets the timeout in seconds (40)
 
-### src/main.rs — arguments, window, and still stand-ins for the four agents
+### src/main.rs — arguments and window
 - Options: `REPO`, `--bench`, `--tiles`, `--size WxH`, `--look ALONG,SCALE`.
 
 ### src/history.rs — Git log to stacked branch lines
@@ -42,26 +42,137 @@
 ### src/bench.rs — scripted movement and measurement
 - `Bench::frame(&mut Camera, waited) -> bool`, `.finish(about)` prints results and exits; `cpu_time(clock)`, `DT`.
 
-## terminal-test/
+## aide/ — the app
 
-### bench.sh — `./bench.sh [flood|tui|typing] [options]` on a private Xvfb display
+### bench.sh — `./bench.sh [agent|tui|flood|typing] [plain|images]`: four terminals on a private Xvfb display
 
-### check-input.py — `shell|page|claude|keep`: real key and mouse events on a hidden display, screenshots to `target/`
+### check.py — `agents|use|commands|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
+- Its own project, settings and sessions, removed afterwards, and a stand-in for Ollama. Screenshots in `target/check-*.png`. `clear` needs KDE.
 
-### src/main.rs — options, messages, and answers to the terminal's requests
-- `--folder`, `--keep NAME`, `--font`, `--text`, `--size`, `--bench NAME`, then the program (default `claude`). `--play NAME` is internal.
-- `terminal(&mut App, Event)` — titles, clipboard, colour requests, exit. `forget_outer_session()`.
+### settings.example.toml — written to `~/.config/aide/settings.toml` on the first start. `#: ` marks lines a test uncomments
 
-### src/keep.rs — keeps the program running in shpool while the window is closed
-- `command(name, program, folder) -> Result<Vec<String>, String>` — opens the running session, or starts one.
+### src/main.rs — options, messages, keys, the bar, the prompt and the strips above the agents
+- `App`: `.open(i)` (makes the copy, off the drawing thread), `.start(i, command)`, `.key(key)` (keys of one part), `.act(Act)` (keys that work everywhere), `.terminal(i, run, event)`,
+  `.remove()` (Alt+Minus), `.remember_open()`, `.settle()` (moves the focus off an ended agent), `.paint()` (has missing backgrounds painted), `.places()`.
+- `.go(spot)`, `.give(order)`, `.tell(i, message)` then `.deliver(Delivery)`, `.look(i)`, `.reload()`, `.may_move(i)`.
+- `enum Corner { Empty, Opening, Open { session, title, run, changes } }`. `reserved(key, mods)` — keys agents never get;
+  `app_key(spot, key, mods)` — keys the app takes. `later(wait, message)`. `lamp`, `gauge` — small widgets.
+- `Loaded { settings, looks, specs, wrong }`: `::from(file)`, `::stamp(file)`; `.wear(loaded)` takes it over. `.change(changes)` sends
+  changes to the watcher thread, which writes them. `new_key`, `open_file(path)`, `theme()`.
+- `.type_in(line)`, `.submit()`, `.order() -> (Order, exact command to show first)`, `.unread()`, `.ask()`, `.job(job)`, `.suggestion()`, `Hint` — the prompt.
+- `wayland()`, `away(work, done)` — runs slow work off the drawing thread.
+- `.count()`, `.nine()`, `.usual(n)`, `.choose(i)`, `.remember()` — the graphs. `usage_line`, `panel`, `gauge` — the widgets around the agents.
+
+### src/places.rs — `arrange(size, open, full, Extras { panel, page }) -> Places`, `Page { Graphs, Settings }`, `.shows(corner)`, `.fixed()` (all but the agents)
+
+### src/usage.rs — account limits and context, from Claude Code's status line JSON
+- `Usage { account, sessions }`, `Account { five_hours, week, spend }`, `Meter` (`.at(now)`), `Session { model, context, record }`.
+- `Plan::ask()` (slow), `.promotion(now)`, `PROMOTIONS`. `now()`, `moment(at, now)`, `local(at)`, `when(at, format)`.
+
+### src/board.rs — `Board { changes, doing, check, todo, done, docs }`: `::load(root)`. `split(title)` — its date or number, and the rest. `document(root, name)`, `file`
+
+### src/facts.rs — what the graphs show: `load(root, &Specs) -> Vec<Graph>` (slow), in the order of the specs
+- `Specs { default, all }` — `graphs.toml`: `::parse(text)`, `.at(name)`. `Spec { name, title, form, color, count, run, note }`, `COUNTS`, `FILE`.
+- `Graph { None(why), Columns { note, values, ticks }, Items { note, items } }`, `Form`, `short(n)`. `output(root, run)`, `own(spec, text)` — the user's commands.
+
+### graphs.toml — the graphs AIDE comes with, written to `~/.config/aide/graphs.toml` on the first start
+
+### src/charts.rs — paints the graphs in the widget app's look: `paint(Wanted) -> Page` (slow), `place(size, n)`
+- `Wanted { size, dpi, look, cards }`, `Card { title, form, hue, graph }`, `Page { wanted, picture, words }`, `Words`.
+
+### src/style.rs — the colours of everything
+- `load(folder) -> (Vec<Look>, wrong)`, `wear(&Look, agents)`, `now() -> Now { ground, ink, quiet, accent, attention, agents, lines }`.
+- `ink()`, `quiet()`, `accent()`, `attention()`, `color(rgb)`, `hex(rgb)`, `mix(a, b, share)`. `Look`, `Fill`, `Hue`, `Rgb`, `FILES`.
+
+### styles/*.toml — one file per style. `aide.toml` explains the format; the other 27 are the widget app's themes
+
+### src/keys.rs — which keys do what: `now() -> Keys`, `set(keys)`
+- `Keys::new(&own)`, `.of(Act)`, `.act(key, mods)`. `Act { Agent(i), Prompt, Timeline, Graphs, Roadmap, StopAll, Keys, More, Fewer }`, `Combo` (`::new`, `.words()`), `SCHEMAS`.
+
+### src/settings_page.rs — the page behind the Settings button: `App::settings_page()`, `Draft`, `own_style(look, name)`, `fonts()`, `about(table, i)`
+
+### src/press.rs — `Press::new(inside, look)` — a button that fades between looks: `.width`, `.height`, `.padding`, `.on_press`, `.on_press_maybe`
+- `look: Fn(Status) -> Face`. `Status { Rest, Hovered, Pressed, Disabled }`, `Face { back, ink, line, thick, round }`.
+
+### src/ui.rs — the controls everything is built from
+- `Kind { Bare, Plain, On, Main }`, `button_in(inside, color, kind)`, `push(label, kind, press)`, `stepper(value, less, more)`, `switch(on, press)`,
+  `field(value, hint, width, change)`, `swatch(color, on, press)`, `caps(combo)`, `words(label)`, `bold()`, `filled(color, radius)`,
+  `scroll(inside)` (slim scrollbar), `ROUND` (the corners of panels).
+
+### src/docs.rs — our copy of the docs-system plugin: `plugin(data) -> folder`, `PLUGIN`, `INIT`. The files are in `docs-system/`
+
+### src/hotkeys.rs — the keys overlay: `labels(size, places, &Now) -> Vec<Label>`, `paint(size, work, labels, dpi) -> Handle`, with the logo
+- `letter(c)` — our own 5 by 7 block letters. A new character in a label needs one there; a test checks it.
+
+### src/icon.rs — `icon()` for X11, `install()` for the desktop, `picture(side)`, `APP`. Made from `icon.svg`; `icon.png` is that at 256 pixels
+- After changing the drawing: `rsvg-convert -w 256 -h 256 icon.svg -o icon.png`.
+
+### src/graphs.rs — `Sheet { page, dpi, version }` puts a painted page on the window; `Picker { place, at }` is the list (`.view(...)`, `.scroll(...)`)
+
+### src/agent.rs — `name(i)`, `rename(names)`, `named(word)`, `bad_name(name)`, `color(i)`, `State { Unknown, Ready, Working, Waiting, Finished }` (`::read(word)`, `.words()`, `.busy()`)
+- `Work { commits, files }` (`.any()`, `.words()`).
+
+### src/frame.rs — the window's own buttons: `buttons(maximized, message)`, `Act { Move, Menu, Minimize, Maximize, Close }`
+
+### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `Step { time, words, task }`
+
+### commands.toml — the commands for agents: `name`, `send` (the exact text), `also` (other ways to write it) and `hint` (only for the local model)
+
+### src/commands.rs — the dictionary: `now()`, `set(&own)`, `find(text) -> Option<Command>`, `is_ours(name)`, `same(a, b)`, `bad(name, send)`, `vocabulary()`, `Command { name, send, own }` (`.hint()`), `APP` (what AIDE does itself)
+- `Command::is_slash()`. `agent_word(word)`, `colored(word, agents)` — names, numbers and colours.
+
+### src/reader.rs — the local model, through Ollama: `start(tell) -> Sender<Job>`, `download(model, far)` (slow), `worth(line)`
+- `Job { Look(model), Ask(model, line), Warm(model) }`, `News { Health(Health), Heard(line, Result<Option<name>>) }`.
+- `Health { Unknown, NoOllama, Old(version), Missing, Downloading(percent), Ready, Slow }`, `OLDEST`.
+
+### model-lines.txt — lines to test a model on, with what each one means. Its first lines say how
+
+### src/order.rs — the master prompt: `read(line, &To) -> Option<Order>`, `exact(line, &To)` (no guessing), `misspelled(line, &To)`, `meant(line, name, &To)` (what the model found)
+- `To { free, here }`. `Order::verb()` and `Order::who()` — shown on the right, `Order::check(loose)` — the exact command to show first.
+- `Order { Tell(who, message), Run(who, Command), Which(what), Stop(who), Open(who), Full(i), Changes(i), Accept(i), Discard(i), Graphs, Settings, Roadmap, Keys }`.
+
+### src/project.rs — the Git project and each agent's copy
+- `Project::find(folder)`, `.running() -> Result<Vec<usize>>`, `.open(i, program) -> Result<command>` (slow).
+- `.remember(open)`, `.remembered()` — which agents were open.
+- `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.root()`.
+- Slow, run git: `.work(i)`, `.changes(i) -> Result<command>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`.
+- `AGENTS`, `branch(i)`. `hash` names folders on disk and must never change.
+
+### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, names, colors, keys, commands, model, suggestions, background, ... }`, `MODEL`, `NO_MODEL`
+- `change(file, &[Change])` — writes settings and keeps the user's comments. `Change::new(path, value)`, `::none(path)`.
+- `Settings::load(path)`, `.at(Area) -> Option<&Backdrop>`, `.clear()`, `.make_solid()`. `Area::{App, Workspace, Bar, Prompt, Timeline, Usage, Panel, Graphs, Agent(i)}`.
+- `Backdrop::colored()` (with the style's colour), `::paint((w, h), round) -> Result<Handle, String>` — finished picture at real size (slow). `EXAMPLE`.
+
+### src/screen.rs — `Screen { places, dpi, spot, focus, backdrops, frames, children, overlay, on_close, on_key, on_press }` widget
+- `Spot { Agent, Prompt, Timeline, Graphs, Picker, Settings, Capture }` — what has the keys. `Frame { place, line, thick, round, fill }`. `pixels(rect, dpi)`.
+
+### src/timeline/ — started as a copy of `timeline-test/`
+- `mod.rs`: `Timeline { history, version, states, notes, dpi }` widget.
+- `history.rs`: `load(repo, agents)`, `arrange(raw, head, tips)`, `History::with_steps(steps)`; `Branch.agent`, `Level::Now` ends the project's and agents' lines.
+- `camera.rs`: as in the test, plus `.extend(end, lanes) -> bool` (glides along with Now), `.go_to_now()`. `scene.rs`, `paint.rs`: as in the test.
+
+## terminal/ — the terminal, as a library for `aide` and `terminal-test`
+
+### src/lib.rs — `prepare()`: call first in `main`; drops an outer Claude Code session's variables
 
 ### src/session.rs — the running program
 - `Session::new(program, args, folder) -> (Session, UnboundedReceiver<Event>)`; the program starts at the first `.resize`.
-- `.send(bytes)`, `.resize(Grid) -> io::Result<()>`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
+- `.handle(Event) -> Reply { Nothing, Title, Copy, CopySelected, Ended(Option<why>) }` — answers the program itself.
+- `.send(bytes)`, `.paste(text)`, `.letters()` (the screen without spaces), `.resize(Grid)`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
 - `Proxy` — event listener that limits wake-ups. `Grid { columns, lines, cell }`.
 
 ### src/view.rs — the Iced widget
-- `Terminal { session, stats, font, size, dpi }` — drawing, keys, input methods, selection, mouse, wheel.
+- `Terminal { session, stats, font, size, dpi, plain, active, on_press, reserved }` — drawing, keys, input methods, selection,
+  mouse, wheel. Only the `active` one takes keys. `plain` hides Claude Code's logo
+  (`hide_logo`) and its empty status row (`close_gap`), and puts the last row at the bottom.
+
+### src/keep.rs — keeps programs running in shpool while the window is closed
+- `command(name, program, folder, ours) -> Result<Vec<String>, String>` — opens the running session, or starts one. `ours` is a
+  plugin that goes along when the user does not have it.
+- `claude_settings(...)` — the session's settings: hooks, no tips, interface add-ons off (`addons(folder)`, slow the first time),
+  and `USAGE` in place of the status line. `usage_file(name)`, `account_file()`.
+- `status_file(name)` — one word from Claude Code's hooks (`EVENTS`).
+- `running() -> Result<Vec<String>, String>` — session names; also starts shpool's background process.
 
 ### src/paint.rs — rows to images
 - `Painter::new(font, size_px)`, `.next_frame()`, `.row(&[Look]) -> Piece`, `.cell` (pixels), `.drawn`.
@@ -69,12 +180,41 @@
 
 ### src/boxes.rs — `draw(char, w, h) -> Option<Vec<u8>>` for lines, blocks and braille; `thickness(w)`
 
-### src/colors.rs — `resolve(Color, &Colors)`, `numbered(i)`, `dim(c)`, `FOREGROUND`, `BACKGROUND`, `SELECTION`
+### src/colors.rs — `Palette { foreground, background, selection, base }`: `.resolve(Color, &Colors)`, `.numbered(i)`, `.dim(c)`. `now()`, `set(palette)`, `PLAIN`
 
 ### src/keys.rs — bytes for the program
 - `encode(key, text, mods, mode) -> Option<Vec<u8>>`, `paste(text, mode)`, `mouse(button, pressed, at, mods, mode)`.
 
 ### src/measure.rs — `Stats` (`.frame`, `.typed`, `.changed`, `.report`), `play(name)`, `cpu_time(clock)`
+
+## terminal-test/
+
+### bench.sh — `./bench.sh [flood|tui|typing] [options]` on a private Xvfb display
+
+### check-input.py — `shell|page|claude|keep`: real key and mouse events on a hidden display, screenshots to `target/`
+
+### src/main.rs — one `terminal::Terminal` in a window
+- `--folder`, `--keep NAME`, `--font`, `--text`, `--size`, `--bench NAME`, then the program (default `claude`). `--play NAME` is internal.
+
+## packaging/
+
+### build.sh — `.tar.gz`, `.deb` and `SHA256SUMS` in `dist/`
+### licenses.py — `FOLDER...`: prints the licenses of all linked crates
+### install-test.sh — `PACKAGE [CHECK...]`: installs a package as root and runs `test.sh`
+### test.sh — `[CHECK...]`: runs `aide/check.py` against the program in `$AIDE` (`/usr/bin/aide`)
+### notes.sh — `VERSION`: prints its release notes, and fails if the version or the change log's mark does not fit
+### apt.sh — `FOLDER`: signed apt source of `dist/*.deb`
+### aur/build.sh — `aide-bin|aide-git FOLDER`: builds the AUR package from this checkout
+### aur/publish.sh — `PACKAGE...`: sets version and checksum, and pushes to the AUR
+### aur/*/PKGBUILD, aide.desktop — what gets packaged
+
+## .github/workflows/ — `test.yml` (every push), `release.yml` (tags `v*`)
+
+## tools/ — shared by the check scripts
+
+### hidden_screen.py — `display(name, size)`, `start(env, *command)`, `key("Alt_L+2")`, `resize(w, h)`, `write`, `move`, `button`, `shot(env, name)`, `listen()`, `asked()` (requests to the desktop)
+
+### capture.py — `PICTURE WxH COMMAND... [+ COMMAND...]`: a picture of programs on a virtual KDE Wayland desktop
 
 ## session-test/
 
@@ -96,4 +236,4 @@
 
 ## vendor/
 
-### iced_tiny_skia/ — patched copy; our changes are marked `AIDE` in `src/raster.rs`, plus one argument in `src/engine.rs` and a written-out `Cargo.toml`
+### iced_tiny_skia/ — patched copy; our changes are marked `AIDE`. `src/direct.rs` is ours: `draw_box` (a radius for each corner), `draw_letter`

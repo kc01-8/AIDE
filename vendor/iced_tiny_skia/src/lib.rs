@@ -2,6 +2,7 @@
 #![cfg_attr(docsrs, feature(doc_cfg))]
 pub mod window;
 
+mod direct;
 mod engine;
 mod layer;
 mod primitive;
@@ -77,7 +78,8 @@ impl Renderer {
         self.layers.flush();
 
         for &damage_bounds in damage {
-            let damage_bounds = damage_bounds * scale_factor;
+            // AIDE: whole pixels, so that exactly what is wiped is drawn again.
+            let damage_bounds = whole_pixels(damage_bounds * scale_factor);
 
             let path = tiny_skia::PathBuilder::from_rect(
                 tiny_skia::Rect::from_xywh(
@@ -111,8 +113,7 @@ impl Renderer {
                     continue;
                 };
 
-                engine::adjust_clip_mask(clip_mask, layer_bounds);
-
+                // AIDE: the mask is only made where something still needs it.
                 if !layer.quads.is_empty() {
                     let render_span = debug::render(debug::Primitive::Quad);
                     for (quad, background) in &layer.quads {
@@ -151,8 +152,6 @@ impl Renderer {
                                 group_bounds,
                             );
                         }
-
-                        engine::adjust_clip_mask(clip_mask, layer_bounds);
                     }
 
                     render_span.finish();
@@ -184,7 +183,6 @@ impl Renderer {
                                 Transformation::scale(scale_factor)
                                     * group.transformation(),
                                 pixels,
-                                clip_mask,
                                 layer_bounds,
                             );
                         }
@@ -196,6 +194,17 @@ impl Renderer {
         }
 
         self.engine.trim();
+    }
+}
+
+/// AIDE: the pixels an area touches.
+fn whole_pixels(area: Rectangle) -> Rectangle {
+    let (x, y) = (area.x.floor(), area.y.floor());
+    Rectangle {
+        x,
+        y,
+        width: (area.x + area.width).ceil() - x,
+        height: (area.y + area.height).ceil() - y,
     }
 }
 

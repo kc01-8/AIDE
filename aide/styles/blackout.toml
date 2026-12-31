@@ -1,0 +1,14 @@
+name = "Blackout"
+
+background = "#000000"
+text = "#ffffff"
+red = "#ff4040"
+green = "#2bff6b"
+yellow = "#ffd800"
+blue = "#4c8dff"
+magenta = "#ff4dd8"
+cyan = "#19e6ff"
+
+fill = "flat"
+raised = false
+outlines = false

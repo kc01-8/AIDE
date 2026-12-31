@@ -1,0 +1,14 @@
+name = "Orchid"
+
+background = "#170e1c"
+text = "#f1e6f4"
+red = "#ff708f"
+green = "#8fdb97"
+yellow = "#fac868"
+blue = "#8ca4ff"
+magenta = "#ea85e5"
+cyan = "#71d3e7"
+
+fill = "fade"
+raised = false
+outlines = true

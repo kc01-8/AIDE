@@ -1,0 +1,14 @@
+name = "Nyan Cat"
+
+background = "#062a5c"
+text = "#ffffff"
+red = "#ff6b78"
+green = "#4dff6a"
+yellow = "#fff04d"
+blue = "#6fc0ff"
+magenta = "#ff99cc"
+cyan = "#5ff2ff"
+
+fill = "rainbow"
+raised = false
+outlines = false

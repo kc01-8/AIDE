@@ -1,0 +1,14 @@
+name = "Midnight"
+
+background = "#0b1020"
+text = "#e3e9f7"
+red = "#ff727f"
+green = "#7fe19e"
+yellow = "#fcd05d"
+blue = "#78a7ff"
+magenta = "#c299fd"
+cyan = "#67d7f0"
+
+fill = "shaded"
+raised = false
+outlines = true

@@ -1,0 +1,68 @@
+# The commands for agents. Each one sends one exact text, however it was written in the prompt.
+#
+#   name    what you type
+#   send    exactly what the agent gets. "/" in front makes it one of Claude Code's own commands
+#   also    other ways to write it, which work without the local model
+#   hint    what it is for. Only the local model sees this. After a change, try model-lines.txt again
+#
+# "all", "the", "your" and "please" make no difference, so "run all tests" is "run tests".
+
+[[command]]
+name = "clear"
+send = "/clear"
+also = ["clear context", "clear conversation", "new conversation", "start fresh", "start over"]
+hint = "Empty the agents' conversations so that they forget everything and start fresh"
+
+[[command]]
+name = "compact"
+send = "/compact"
+also = ["compact context", "compact conversation"]
+hint = "Shorten the agents' conversations to free up context"
+
+[[command]]
+name = "review"
+send = "/code-review"
+also = ["code review", "review changes", "review work", "check work"]
+hint = "Have the agents check the changes they just made for mistakes"
+
+[[command]]
+name = "run all tests"
+send = "Run all tests."
+also = ["test", "tests", "test everything", "run test suite"]
+hint = "Run the project's whole test suite, to see whether everything still works"
+
+[[command]]
+name = "fix tests"
+send = "Fix the failing tests."
+also = ["fix failing tests"]
+hint = "Fix whatever tests fail now"
+
+[[command]]
+name = "build"
+send = "Build the project."
+also = ["build project", "build everything", "compile"]
+hint = "Build or compile the whole project, to see whether it builds"
+
+[[command]]
+name = "commit"
+send = "Commit your changes."
+also = ["commit changes", "commit work", "commit everything"]
+hint = "Commit the finished work to Git"
+
+[[command]]
+name = "update docs"
+send = "Update the docs."
+also = ["update documentation"]
+hint = "Bring all documentation up to date with the changes"
+
+[[command]]
+name = "status"
+send = "Give me a short status update."
+also = ["status report", "status update", "progress"]
+hint = "Ask what the agents are doing, how far they are, or whether there is news"
+
+[[command]]
+name = "continue"
+send = "Continue."
+also = ["go on", "keep going", "carry on"]
+hint = "Tell the agents yes, go ahead, or go on with what they were doing"

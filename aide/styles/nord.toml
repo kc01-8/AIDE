@@ -1,0 +1,14 @@
+name = "Nord"
+
+background = "#242933"
+text = "#eceff4"
+red = "#e08790"
+green = "#a3be8c"
+yellow = "#ebcb8b"
+blue = "#81a1c1"
+magenta = "#c9a0c0"
+cyan = "#88c0d0"
+
+fill = "flat"
+raised = false
+outlines = false

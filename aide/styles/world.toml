@@ -1,0 +1,14 @@
+name = "Growing World"
+
+background = "#0b1b14"
+text = "#eaf4e4"
+red = "#ff8272"
+green = "#84de7c"
+yellow = "#f5d368"
+blue = "#83bdee"
+magenta = "#f09ac4"
+cyan = "#74dcb8"
+
+fill = "fade"
+raised = false
+outlines = false

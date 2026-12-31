@@ -1,0 +1,371 @@
+//! The Git project being worked on, and each agent's own copy of it.
+
+use crate::agent::{State, Work};
+use crate::docs;
+use crate::board;
+use crate::usage::{Account, Session, Usage};
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::Mutex;
+use terminal::keep;
+
+pub const AGENTS: [&str; 4] = ["Alpha", "Bravo", "Charlie", "Delta"];
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Project {
+    pub name: String,
+    root: PathBuf,
+    /// Git's own folder, shared by the project and every copy.
+    shared: PathBuf,
+    /// Tells apart projects whose folders have the same name.
+    id: String,
+}
+
+pub fn branch(i: usize) -> String {
+    format!("aide/{}", AGENTS[i].to_lowercase())
+}
+
+fn git(folder: &Path, args: &[&str]) -> Result<String, String> {
+    let out = Command::new("git").arg("-C").arg(folder).args(args).output();
+    let out = out.map_err(|e| format!("could not run git: {e}"))?;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim().to_owned();
+    if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) }
+}
+
+/// FNV-1a. It names folders on disk, so it must never change, which Rust's own hasher may.
+fn hash(text: &str) -> u32 {
+    text.bytes().fold(0x811c_9dc5, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
+}
+
+fn data() -> Result<PathBuf, String> {
+    let data = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|d| d.is_absolute());
+    let data = data.or_else(|| Some(std::env::home_dir()?.join(".local/share")));
+    Ok(data.ok_or("could not find your home folder")?.join("aide"))
+}
+
+impl Project {
+    /// The project that `folder` belongs to, also from a subfolder or an agent's copy.
+    pub fn find(folder: &Path) -> Result<Self, String> {
+        if !folder.is_dir() {
+            return Err(format!("{} is not a folder", folder.display()));
+        }
+        let shared = git(folder, &["rev-parse", "--path-format=absolute", "--git-common-dir"])
+            .map_err(|_| {
+                format!("{} is not a Git project. To make it one, run: git init", folder.display())
+            })?;
+        if git(folder, &["rev-parse", "--verify", "HEAD"]).is_err() {
+            return Err("this project has no commits yet, and agents start from the last one".into());
+        }
+        let shared = PathBuf::from(shared);
+        let root = match shared.parent() {
+            Some(parent) if shared.ends_with(".git") => parent.to_owned(),
+            _ => shared.clone(),
+        };
+        let name = root.file_name().map_or("project".into(), |n| n.to_string_lossy().into_owned());
+        let plain = name.replace(|c: char| !c.is_ascii_alphanumeric() && c != '_', "-");
+        let id = format!("{plain}-{:08x}", hash(&root.to_string_lossy()));
+        Ok(Self { name, root, shared, id })
+    }
+
+    fn session(&self, i: usize) -> String {
+        format!("{}-{}", self.id, AGENTS[i].to_lowercase())
+    }
+
+    /// Keeps which agents are open for the next start.
+    pub fn remember(&self, open: [bool; 4]) -> Result<(), String> {
+        let file = data()?.join("open").join(&self.id);
+        std::fs::create_dir_all(file.parent().unwrap_or(Path::new("/"))).map_err(|e| e.to_string())?;
+        let names: Vec<_> = (0..4).filter(|&i| open[i]).map(|i| AGENTS[i].to_lowercase()).collect();
+        std::fs::write(file, names.join(" ")).map_err(|e| e.to_string())
+    }
+
+    /// The agents that were open, if that was ever changed.
+    pub fn remembered(&self) -> Option<Vec<usize>> {
+        let text = std::fs::read_to_string(data().ok()?.join("open").join(&self.id)).ok()?;
+        let open: Vec<_> = (0..4).filter(|&i| text.split_whitespace().any(|w| AGENTS[i].eq_ignore_ascii_case(w))).collect();
+        Some(open).filter(|open| !open.is_empty())
+    }
+
+    /// The agents still running from before. Slow: runs shpool.
+    pub fn running(&self) -> Result<Vec<usize>, String> {
+        let names = keep::running()?;
+        Ok((0..4).filter(|&i| names.contains(&self.session(i))).collect())
+    }
+
+    /// The command that opens agent `i`, in its own copy of the project. Slow: runs git and shpool.
+    pub fn open(&self, i: usize, program: Vec<String>) -> Result<Vec<String>, String> {
+        // One at a time: Git and shpool both dislike being set up twice at once.
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+        let copy = self.place(i)?;
+        self.copy(&copy, &branch(i))?;
+        let docs = docs::plugin(&data()?)?;
+        keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)))
+    }
+
+    pub fn place(&self, i: usize) -> Result<PathBuf, String> {
+        let copies = data()?.join("worktrees");
+        Ok(copies.join(&self.id).join(AGENTS[i].to_lowercase()))
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// What each agent says it is doing. Cheap: reads four one-word files.
+    pub fn states(&self) -> [State; 4] {
+        std::array::from_fn(|i| {
+            let file = keep::status_file(&self.session(i)).ok();
+            let word = file.and_then(|f| std::fs::read_to_string(f).ok());
+            word.map_or(State::Unknown, |w| State::read(&w))
+        })
+    }
+
+    /// Changes when the roadmap or the change log is saved. Cheap.
+    pub fn documents(&self) -> [Option<std::time::SystemTime>; 2] {
+        let time = |name| std::fs::metadata(board::file(&self.root, name)).and_then(|m| m.modified()).ok();
+        ["ROADMAP.md", "CHANGELOG.md"].map(time)
+    }
+
+    /// What is used of the account and of each agent's context. Cheap: reads five small files.
+    pub fn usage(&self) -> Usage {
+        let read = |file: Result<PathBuf, String>| {
+            file.ok().and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default()
+        };
+        Usage {
+            account: Account::parse(&read(keep::account_file())),
+            sessions: std::array::from_fn(|i| Session::parse(&read(keep::usage_file(&self.session(i))))),
+        }
+    }
+
+    /// Changes when any branch or tag moves. Cheap: Git replaces files here instead of changing
+    /// them, so the folders' times are enough.
+    pub fn stamp(&self) -> u64 {
+        fn walk(folder: &Path, depth: usize, all: &mut u64) {
+            let time = std::fs::metadata(folder).and_then(|m| m.modified()).ok();
+            let time = time.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
+            *all = all.wrapping_mul(31).wrapping_add(time.map_or(0, |t| t.as_nanos() as u64));
+            if depth > 0 && let Ok(entries) = std::fs::read_dir(folder) {
+                let folders = entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
+                folders.for_each(|e| walk(&e.path(), depth - 1, all));
+            }
+        }
+        let mut all = 0;
+        for (name, depth) in [("HEAD", 0), ("packed-refs", 0), ("reftable", 0), ("refs", 6)] {
+            walk(&self.shared.join(name), depth, &mut all);
+        }
+        all
+    }
+
+    /// What agent `i` has made that the project does not have. Slow: runs git.
+    pub fn work(&self, i: usize) -> Result<Work, String> {
+        let commits = git(&self.root, &["rev-list", "--count", &format!("HEAD..{}", branch(i))])?;
+        // Without the lock, or this could get in the way of the agent's own git commands.
+        let status = ["--no-optional-locks", "status", "--porcelain"];
+        let files = git(&self.place(i)?, &status)?.lines().count();
+        Ok(Work { commits: commits.parse().unwrap_or(0), files })
+    }
+
+    /// The command that shows agent `i`'s changes, also in files Git does not know yet.
+    pub fn changes(&self, i: usize) -> Result<Vec<String>, String> {
+        let copy = self.place(i)?.to_string_lossy().into_owned();
+        let base = git(&self.root, &["merge-base", "HEAD", &branch(i)])?;
+        // In a scratch index, so that the agent's own one stays as it is.
+        let script = r#"cd "$1" || exit
+index=$(mktemp) && cp "$(git rev-parse --git-path index)" "$index"
+trap 'rm -f "$index"' EXIT
+export GIT_INDEX_FILE="$index"
+git add -A 2>/dev/null
+git -c core.pager=cat diff --cached --color=always --stat --patch "$2" | LESS=R less"#;
+        Ok(["sh", "-c", script, "sh", &copy, &base].map(String::from).to_vec())
+    }
+
+    /// Saves agent `i`'s work and merges it into the branch the project is on. Either all of it
+    /// goes in, or the project stays exactly as it was. Nothing is pushed. Slow: runs git.
+    pub fn accept(&self, i: usize, about: &str) -> Result<(), String> {
+        let (name, branch, copy) = (AGENTS[i], branch(i), self.place(i)?);
+        let on = git(&self.root, &["branch", "--show-current"])?;
+        if on.is_empty() {
+            return Err("the project is not on a branch, so there is nowhere to add it".into());
+        }
+        if git(&self.root, &["rev-parse", "--verify", "MERGE_HEAD"]).is_ok() {
+            return Err("the project is in the middle of a merge. Finish that first".into());
+        }
+        if !git(&copy, &["status", "--porcelain"])?.is_empty() {
+            git(&copy, &["add", "-A"])?;
+            git(&copy, &["commit", "-q", "-m", &format!("{name}: {about}")])?;
+        }
+        // Tried out first without touching any file.
+        if git(&self.root, &["merge-tree", "--write-tree", "--name-only", "HEAD", &branch]).is_err() {
+            return Err(format!(
+                "it changes the same lines as newer work in the project. Send {name}: merge {on} into your branch"
+            ));
+        }
+        let message = format!("Accept {name}: {about}");
+        if let Err(why) = git(&self.root, &["merge", "-q", "--no-ff", "-m", &message, &branch]) {
+            // Only left over if one of the project's own hooks refused it.
+            let _ = git(&self.root, &["merge", "--abort"]);
+            return Err(why);
+        }
+        git(&copy, &["merge", "-q", "--ff-only", &on]).map(drop)
+    }
+
+    /// Puts agent `i`'s copy back to where the project is. Returns the hidden ref that still holds
+    /// what was there, in case it was a mistake. Slow: runs git.
+    pub fn discard(&self, i: usize) -> Result<String, String> {
+        let copy = self.place(i)?;
+        let target = git(&self.root, &["rev-parse", "HEAD"])?;
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        let kept = format!(
+            "refs/aide/discarded/{}-{}",
+            AGENTS[i].to_lowercase(),
+            now.map_or(0, |t| t.as_secs())
+        );
+        if !git(&copy, &["status", "--porcelain"])?.is_empty() {
+            git(&copy, &["add", "-A"])?;
+            git(&copy, &["commit", "-q", "--no-verify", "-m", "Discarded in AIDE"])?;
+        }
+        git(&copy, &["update-ref", &kept, "HEAD"])?;
+        git(&copy, &["reset", "-q", "--hard", &target])?;
+        Ok(kept)
+    }
+
+    /// Makes the copy, or leaves the one that is there as it is.
+    fn copy(&self, folder: &Path, branch: &str) -> Result<(), String> {
+        if folder.join(".git").exists() {
+            return Ok(());
+        }
+        let path = folder.to_str().ok_or("the folder for agents has a name that is not text")?;
+        let known = git(&self.root, &["rev-parse", "--verify", &format!("refs/heads/{branch}")]);
+        let made = if known.is_ok() {
+            git(&self.root, &["worktree", "add", path, branch])
+        } else {
+            git(&self.root, &["worktree", "add", "-b", branch, path, "HEAD"])
+        };
+        made.map(drop).map_err(|e| format!("could not make a copy for the agent: {e}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Folder(PathBuf);
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn repo(name: &str) -> Folder {
+        let dir = std::env::temp_dir().join(format!("aide-test-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(dir.join("my app")).unwrap();
+        Folder(dir)
+    }
+
+    fn commit(folder: &Path) {
+        let who = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
+        git(folder, &[&who[..], &["commit", "-q", "--allow-empty", "-m", "one"]].concat()).unwrap();
+    }
+
+    #[test]
+    fn copies_are_made_once_and_belong_to_the_same_project() {
+        let dir = repo("copies");
+        let root = dir.0.join("my app");
+        assert!(Project::find(&root).unwrap_err().contains("git init"));
+        git(&root, &["init", "-q"]).unwrap();
+        assert!(Project::find(&root).unwrap_err().contains("no commits"));
+        commit(&root);
+        let project = Project::find(&root).unwrap();
+        assert_eq!(project.name, "my app");
+        assert!(project.session(0).starts_with("my-app-") && project.session(0).ends_with("-alpha"));
+
+        let copy = dir.0.join("alpha");
+        project.copy(&copy, &branch(0)).unwrap();
+        std::fs::write(copy.join("work"), "unsaved").unwrap();
+        project.copy(&copy, &branch(0)).unwrap();
+        assert!(copy.join("work").exists() && !root.join("work").exists());
+        assert_eq!(git(&copy, &["branch", "--show-current"]).unwrap(), "aide/alpha");
+        assert_eq!(Project::find(&copy).unwrap(), project);
+
+        // The branch stays when the copy goes, and is picked up again.
+        git(&root, &["worktree", "remove", "--force", copy.to_str().unwrap()]).unwrap();
+        project.copy(&copy, &branch(0)).unwrap();
+        assert!(copy.join(".git").exists());
+    }
+
+    /// A project with a copy for Alpha, outside the user's own data folder.
+    fn with_alpha(name: &str) -> (Folder, Project, PathBuf) {
+        let dir = repo(name);
+        let root = dir.0.join("my app");
+        for args in [
+            &["init", "-q", "-b", "main"][..],
+            &["config", "user.name", "t"],
+            &["config", "user.email", "t@t"],
+            &["config", "commit.gpgsign", "false"],
+        ] {
+            git(&root, args).unwrap();
+        }
+        std::fs::write(root.join("a"), "one\n").unwrap();
+        git(&root, &["add", "a"]).unwrap();
+        git(&root, &["commit", "-qm", "start"]).unwrap();
+        let mut project = Project::find(&root).unwrap();
+        // `place` joins this to the data folder; an absolute path replaces it.
+        project.id = dir.0.join("copies").to_string_lossy().into_owned();
+        let copy = project.place(0).unwrap();
+        assert!(copy.starts_with(&dir.0));
+        project.copy(&copy, &branch(0)).unwrap();
+        (dir, project, copy)
+    }
+
+    #[test]
+    fn accepting_brings_in_commits_and_loose_files() {
+        let (_dir, project, copy) = with_alpha("accept");
+        assert!(!project.work(0).unwrap().any());
+        std::fs::write(copy.join("b"), "two").unwrap();
+        git(&copy, &["add", "b"]).unwrap();
+        git(&copy, &["commit", "-qm", "b"]).unwrap();
+        std::fs::write(copy.join("c"), "three").unwrap();
+        assert_eq!(project.work(0).unwrap(), Work { commits: 1, files: 1 });
+
+        let before = project.stamp();
+        // The user's own unsaved change is no obstacle, and stays.
+        std::fs::write(project.root.join("a"), "mine").unwrap();
+        project.accept(0, "two files").unwrap();
+        assert_ne!(project.stamp(), before);
+        assert!(project.root.join("b").exists() && project.root.join("c").exists());
+        assert_eq!(std::fs::read_to_string(project.root.join("a")).unwrap(), "mine");
+        assert_eq!(git(&project.root, &["log", "-1", "--format=%s"]).unwrap(), "Accept Alpha: two files");
+        assert!(!project.work(0).unwrap().any());
+    }
+
+    #[test]
+    fn a_conflict_leaves_the_project_alone() {
+        let (_dir, project, copy) = with_alpha("conflict");
+        std::fs::write(copy.join("a"), "theirs\n").unwrap();
+        std::fs::write(project.root.join("a"), "ours\n").unwrap();
+        git(&project.root, &["commit", "-qam", "ours"]).unwrap();
+        let head = git(&project.root, &["rev-parse", "HEAD"]).unwrap();
+        assert!(project.accept(0, "x").unwrap_err().contains("same lines"));
+        assert_eq!(git(&project.root, &["rev-parse", "HEAD"]).unwrap(), head);
+        assert_eq!(git(&project.root, &["status", "--porcelain"]).unwrap(), "");
+        assert_eq!(std::fs::read_to_string(copy.join("a")).unwrap(), "theirs\n");
+    }
+
+    #[test]
+    fn discarded_work_is_gone_but_can_be_found() {
+        let (_dir, project, copy) = with_alpha("discard");
+        std::fs::write(copy.join("a"), "changed").unwrap();
+        std::fs::write(copy.join("new"), "new").unwrap();
+        let kept = project.discard(0).unwrap();
+        assert!(!project.work(0).unwrap().any() && !copy.join("new").exists());
+        assert_eq!(std::fs::read_to_string(copy.join("a")).unwrap(), "one\n");
+        assert_eq!(git(&copy, &["show", &format!("{kept}:new")]).unwrap(), "new");
+    }
+
+    #[test]
+    fn names_on_disk_never_change() {
+        assert_eq!(hash("/home/someone/project"), hash("/home/someone/project"));
+        assert_eq!((hash(""), hash("a")), (0x811c_9dc5, 0xe40c_292c));
+    }
+}

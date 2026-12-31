@@ -1,0 +1,837 @@
+#!/usr/bin/env python3
+"""Uses the app with real keys and mouse on a hidden display and saves screenshots.
+
+Usage: ./check.py agents|use|commands|widgets|settings|scroll|keys|frame|look|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+AIDE=/usr/bin/aide ./check.py ... checks an installed one.
+Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
+in place of Claude Code, and removes everything again.
+"""
+import http.server, json, os, shutil, subprocess, sys, tempfile, threading, time
+
+os.chdir(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, "../tools")
+import hidden_screen
+from hidden_screen import button, display, key, move, resize, write
+
+PROGRAM = os.environ.pop("AIDE", "target/release/aide")
+# ImageMagick 6 has a program for each tool.
+MAGICK = ["magick"] if shutil.which("magick") else []
+WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85"}[WHAT]
+# The pointer cannot go past x = 1279 on these displays.
+SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "settings", "scroll", "keys") else "1200x760"
+server, env = display(SCREEN, SIZE)
+home = tempfile.mkdtemp(prefix="aide-check-")
+for name, folder in (("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
+                     ("XDG_STATE_HOME", "state")):
+    env[name] = f"{home}/{folder}"
+    os.mkdir(env[name], 0o700)
+env["PS1"] = "$ "
+# Nothing from the user's own Git settings, and a name for the commits that Accept makes.
+env["GIT_CONFIG_GLOBAL"] = f"{home}/gitconfig"
+with open(env["GIT_CONFIG_GLOBAL"], "w") as f:
+    f.write("[user]\nname = check\nemail = check@localhost\n")
+# A stand-in for Ollama, so that nothing depends on a model and the user's own is left alone.
+MEANS = {"wipe the memory of everyone": "clear", "show me the charts": "graphs", "make it shorter": "note it", "touch mine.txt": "note it"}
+model = {"here": True, "asked": [], "wait": 0}
+
+
+class Ollama(http.server.BaseHTTPRequestHandler):
+    def reply(self, status, answer):
+        self.send_response(status)
+        self.end_headers()
+        self.wfile.write((json.dumps(answer) + "\n").encode())
+
+    def do_GET(self):
+        self.reply(200, {"version": "0.40.9"})
+
+    def do_POST(self):
+        ask = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.path == "/api/show":
+            return self.reply(200 if model["here"] else 404, {})
+        if self.path == "/api/pull":
+            self.send_response(200)
+            self.end_headers()
+            for part in (2, 5, 9):
+                self.wfile.write((json.dumps({"status": "pulling", "completed": part * 10**8, "total": 10**9}) + "\n").encode())
+                self.wfile.flush()
+                time.sleep(0.5)
+            model["here"] = True
+            return self.wfile.write(b'{"status": "success"}\n')
+        model["asked"].append(ask["state"])
+        time.sleep(model["wait"])
+        answers = {}
+        for name, question in ask["questions"].items():
+            if question["type"] == "noul":
+                answers[name] = {"noul": 0.1}
+            else:
+                means = MEANS.get(ask["state"], "task")
+                means = means if means in question["criteria"] else "task"
+                answers[name] = {"choice": means, "probabilities": {means: 0.9}}
+        self.reply(200, {"answers": answers})
+
+    def log_message(self, *_):
+        pass
+
+
+ollama = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Ollama)
+threading.Thread(target=ollama.serve_forever, daemon=True).start()
+env["OLLAMA_HOST"] = f"127.0.0.1:{ollama.server_port}"
+repo = f"{home}/shop"
+
+
+def git(*args):
+    who = ["-c", "user.name=check", "-c", "user.email=check@localhost", "-c", "commit.gpgsign=false"]
+    done = subprocess.run(["git", "-C", repo, *who, *args], capture_output=True, text=True, check=True)
+    return done.stdout
+
+
+def start(*options):
+    return hidden_screen.start(env, PROGRAM, "--size", SIZE, *options, repo, "--", "bash", "--norc")
+
+
+def shot(name):
+    hidden_screen.shot(env, name)
+
+
+def expect(what, ok):
+    print("ok  " if ok else "FAIL", what)
+
+
+def copy(agent):
+    folders = os.listdir(f"{home}/data/aide/worktrees")
+    return f"{home}/data/aide/worktrees/{folders[0]}/{agent}"
+
+
+os.mkdir(repo)
+git("init", "-q", "-b", "main")
+git("commit", "-q", "--allow-empty", "-m", "start")
+app = None
+try:
+    if WHAT == "agents":
+        app = start("--agents", "1")
+        time.sleep(1.5)
+        write("echo from alpha > a.txt\n")
+        shot("one")  # Alpha alone, over the whole window.
+        for n in (4, 2, 3):
+            key(f"Alt_L+{n}")
+            time.sleep(1.2)
+            if n == 4:
+                shot("two")  # Alpha above, Delta below, each the full width.
+        write("echo from charlie > c.txt\n")
+        shot("four")
+        key("Alt_L+2")
+        write("echo from bravo > b.txt\n")
+        move(700, 450)
+        button(1, 1)
+        button(1, 0)
+        write("echo from delta > d.txt\n")
+        time.sleep(0.4)
+        mine = {a: os.listdir(copy(a)) for a in ("alpha", "bravo", "charlie", "delta")}
+        for a, files in mine.items():
+            expect(f"{a} wrote only in its own copy", sorted(files) == sorted([".git", a[0] + ".txt"]))
+        expect("the project itself is untouched", os.listdir(repo) == [".git"])
+        expect("each has its branch", all(f"aide/{a}" in git("branch") for a in mine))
+        key("Alt_L+4")
+        shot("full")  # Delta over the whole window.
+        key("Alt_L+1")
+        shot("full-other")  # Alpha instead, being typed in.
+        key("Alt_L+1")
+        time.sleep(0.3)
+        shot("full-back")  # All four again.
+        write("for i in 1 2 3 4 5 6 7 8")
+        key("semicolon")
+        write(" do echo tick")
+        key("semicolon")
+        write(" sleep .5")
+        key("semicolon")
+        write(" done\n")
+        app.kill()
+        app.wait()
+        time.sleep(4)
+        app = start()
+        time.sleep(1.5)
+        shot("again")  # The same four, and Alpha finished counting.
+        key("Alt_L+2")
+        write("exit\n")
+        time.sleep(0.6)
+        shot("ended")  # Bravo is gone, Alpha stretches, and the bar says so.
+        # Again at once, while shpool may still list the old one.
+        for _ in range(4):
+            key("Alt_L+2")
+            time.sleep(0.8)
+            write("exit\n")
+            time.sleep(0.05)
+        key("Alt_L+2")
+        time.sleep(1)
+        daemon = subprocess.run(["pgrep", "-f", f"shpool .*{home}/run/aide/.* daemon"], capture_output=True, text=True)
+        ours = subprocess.run(["pgrep", "-a", "-P", daemon.stdout.split()[0]], capture_output=True, text=True).stdout
+        ours = [line.split(" ", 1)[1] for line in ours.splitlines()]
+        expect(f"opening again runs the right program {ours}", ours and all(o == "bash --norc" for o in ours))
+        expect("Bravo's work is kept", os.path.exists(copy("bravo") + "/b.txt"))
+    elif WHAT == "use":
+        def status(agent, word):
+            """Says what Claude Code's hooks would say."""
+            session = f"{os.listdir(f'{home}/data/aide/worktrees')[0]}-{agent}"
+            with open(f"{home}/run/aide/{session}.status", "w") as f:
+                f.write(word + "\n")
+
+        def click(x, y):
+            move(x, y)
+            time.sleep(0.1)
+            button(1, 1)
+            button(1, 0)
+            time.sleep(0.3)
+
+        for n in range(6):
+            git("commit", "-q", "--allow-empty", "-m", f"Step {n + 1} of the shop")
+        app = start()
+        time.sleep(3)
+        shot("use-start")  # Four agents, all ready to use.
+        write("echo one > a.txt\n")
+        key("Alt_L+Up")
+        write("bravo: echo sent > b.txt")
+        time.sleep(0.3)
+        shot("use-prompt")  # The prompt says it goes to Bravo.
+        key("Return")
+        time.sleep(1.5)
+        expect("the prompt reaches Bravo and is sent", os.path.exists(copy("bravo") + "/b.txt"))
+        # Alpha has the focus and Bravo was just told something, so Charlie is the free one.
+        status("alpha", "working")
+        time.sleep(0.8)
+        write("echo free > free.txt")
+        time.sleep(0.3)
+        shot("use-guess")  # Send to Charlie, and Tab for someone else.
+        key("Return")
+        time.sleep(0.6)
+        expect("a line without a name goes to a free agent", os.path.exists(copy("charlie") + "/free.txt"))
+        write("echo tab > tab.txt")
+        key("Tab")
+        time.sleep(0.3)
+        shot("use-tab")
+        key("Return")
+        time.sleep(0.6)
+        told = [a for a in ("alpha", "bravo", "charlie", "delta") if os.path.exists(copy(a) + "/tab.txt")]
+        expect(f"Tab sends it to someone else {told}", told and told != ["delta"])
+        for a in ("charlie", *told):
+            for f in ("free.txt", "tab.txt"):
+                if os.path.exists(f"{copy(a)}/{f}"):
+                    os.remove(f"{copy(a)}/{f}")
+        # What Alpha does shows on the timeline, without a commit.
+        session = f"{os.listdir(f'{home}/data/aide/worktrees')[0]}-alpha"
+        with open(f"{home}/run/aide/{session}.usage", "w") as f:
+            json.dump({"transcript_path": f"{home}/alpha.jsonl"}, f)
+
+        def step(kind, content):
+            now = time.strftime("%Y-%m-%dT%H:%M:%S.500Z", time.gmtime(time.time() + 1))
+            with open(f"{home}/alpha.jsonl", "a") as f:
+                f.write(json.dumps({"type": kind, "timestamp": now, "message": {"content": content}}) + "\n")
+
+        shot("use-steps-0")
+        step("user", "Fix the price of tea")
+        for tool in ("Read", "Edit", "Bash"):
+            time.sleep(0.7)
+            step("assistant", [{"type": "tool_use", "name": tool}])
+        time.sleep(2)
+        shot("use-steps-1")  # Alpha's line has a task and three small dots, and Now moved on.
+        os.makedirs(f"{home}/state/aide", exist_ok=True)
+        with open(f"{home}/state/aide/account.json", "w") as f:
+            f.write('{"rate_limits":{"five_hour":{"used_percentage":6,"resets_at":%d},'
+                    '"seven_day":{"used_percentage":84,"resets_at":%d}}}' % (time.time() + 9000, time.time() + 3e5))
+        status("alpha", "finished")
+        status("bravo", "working")
+        status("charlie", "waiting")
+        write("charlie: echo no > c.txt")
+        key("Return")
+        time.sleep(1.8)
+        shot("use-states")  # Alpha finished with 1 file, Bravo works, Charlie needs you.
+        expect("an agent that asks something gets no Enter", not os.path.exists(copy("charlie") + "/c.txt"))
+        status("charlie", "ready")
+        write("accept alpha")
+        key("Return")
+        time.sleep(2.5)
+        expect("Accept brings Alpha's file into the project", os.path.exists(f"{repo}/a.txt"))
+        expect("with a commit of its own", "Accept Alpha" in git("log", "-1", "--format=%s"))
+        write("accept bravo")
+        key("Return")
+        time.sleep(0.6)
+        expect("a working agent cannot be accepted", not os.path.exists(f"{repo}/b.txt"))
+        status("bravo", "finished")
+        time.sleep(1)
+        write("changes bravo")
+        key("Return")
+        time.sleep(1.2)
+        shot("use-changes")  # Bravo's changes over its terminal.
+        write("q")
+        time.sleep(0.4)
+        key("Alt_L+Up")
+        write("discard bravo")
+        key("Return")
+        time.sleep(0.4)
+        shot("use-discard")  # Bravo asks first.
+        expect("Discard asks first", os.path.exists(copy("bravo") + "/b.txt"))
+        status("delta", "working")
+        write("stop everything")
+        key("Return")
+        time.sleep(0.5)
+        shot("use-stop")
+        key("Alt_L+4")
+        write("sleep 60 || echo stopped > stopped.txt\n")
+        time.sleep(0.4)
+        status("delta", "working")
+        time.sleep(0.8)
+        key("Alt_L+BackSpace")
+        time.sleep(0.6)
+        shot("use-stop-key")
+        key("Alt_L+Down")
+        key("Left")
+        time.sleep(1.2)
+        shot("use-timeline")  # Further back, with the way to Now at the top right.
+        key("Escape")
+        key("Alt_L+4")
+        write("echo four > d.txt\n")
+        time.sleep(0.4)
+        expect("keys go back to the agents", os.path.exists(copy("delta") + "/d.txt"))
+    elif WHAT == "commands":
+        def say(agent, word):
+            session = f"{os.listdir(f'{home}/data/aide/worktrees')[0]}-{agent}"
+            with open(f"{home}/run/aide/{session}.status", "w") as f:
+                f.write(word + "\n")
+
+        def has(agent, name):
+            return os.path.exists(f"{copy(agent)}/{name}")
+
+        os.makedirs(f"{home}/config/aide")
+        with open(f"{home}/config/aide/settings.toml", "w") as f:
+            f.write('[commands]\n"note it" = "echo noted >> noted.txt"\n')
+        app = start()
+        time.sleep(3)
+        key("Alt_L+Up")
+        write("note it\n")
+        time.sleep(1)
+        expect("a command sends its text to the agent in use", has("alpha", "noted.txt") and not has("bravo", "noted.txt"))
+        write("note it on the orange one\n")
+        time.sleep(1)
+        expect("a color means the agent that has it", has("charlie", "noted.txt") and not has("bravo", "noted.txt"))
+        with open(f"{home}/config/aide/settings.toml", "a") as f:
+            f.write('[colors]\nbravo = "#ff9020"\ncharlie = "#5cbaf4"\n[names]\ndelta = "Dora"\n')
+        time.sleep(1)
+        write("note it on the orange one\n")
+        time.sleep(1)
+        expect("and changes when the settings do", has("bravo", "noted.txt"))
+        write("note it dora")
+        time.sleep(0.3)
+        shot("commands-known")  # note it: Dora
+        key("Return")
+        time.sleep(1)
+        expect("so do names", has("delta", "noted.txt"))
+        expect("the model is not asked about known commands", set(model["asked"]) <= {"hello", "good morning"})
+        write("wipe the memory of everyone")
+        time.sleep(0.9)
+        shot("commands-meant")  # clear: all agents
+        key("Return")
+        time.sleep(0.6)
+        shot("commands-check")  # Written out as "clear all", and not done yet.
+        for _ in range(9):
+            key("BackSpace")
+        time.sleep(0.3)
+        # Enter comes before the answer.
+        model["wait"] = 0.6
+        write("make it shorter\n")
+        time.sleep(1.8)
+        with open(f"{copy('alpha')}/noted.txt") as f:
+            expect("the model's choice is only written out first", f.read().count("noted") == 1)
+        shot("commands-written")  # note it Alpha
+        key("Return")
+        time.sleep(0.8)
+        with open(f"{copy('alpha')}/noted.txt") as f:
+            expect("Enter waits for the answer", f.read().count("noted") == 2)
+        model["wait"] = 4
+        write("touch late.txt\n")
+        time.sleep(3)
+        expect("but not for long", any(has(a, "late.txt") for a in ("alpha", "bravo", "charlie", "delta")))
+        model["wait"] = 0
+        time.sleep(1.5)
+        write("noet it brvao\n")
+        time.sleep(0.8)
+        with open(f"{copy('bravo')}/noted.txt") as f:
+            expect("spelling mistakes go through at once", f.read().count("noted") == 2)
+        write("touch mine.txt")
+        time.sleep(0.9)
+        key("Return")
+        time.sleep(0.4)
+        agents = ("alpha", "bravo", "charlie", "delta")
+        expect("nothing is sent while it is written out", not any(has(a, "mine.txt") for a in agents))
+        key("Up")
+        time.sleep(0.4)
+        shot("commands-back")  # touch mine.txt, for a free agent
+        key("Return")
+        time.sleep(0.8)
+        expect("Up brings back one's own words, and they go as they are", any(has(a, "mine.txt") for a in agents))
+        write("show me the charts\n")
+        time.sleep(1.2)
+        shot("commands-graphs")  # The graphs.
+        key("Alt_L+Up")
+        with open(copy("bravo") + "/more.txt", "w") as f:
+            f.write("more\n")
+        say("bravo", "finished")
+        time.sleep(1.2)
+        shot("commands-suggest")  # run all tests on Bravo
+        key("Tab")
+        time.sleep(0.3)
+        shot("commands-taken")
+        key("Return")
+        time.sleep(1.2)
+        shot("commands-next")  # changes Bravo
+        # On a slow computer Enter never waits for the model.
+        app.kill()
+        app.wait()
+        model["wait"] = 1.3
+        app = start()
+        time.sleep(2)
+        key("Alt_L+Up")
+        time.sleep(3)
+        before = time.time()
+        write("touch slow.txt\n")
+        while time.time() - before < 5 and not any(has(a, "slow.txt") for a in ("alpha", "bravo", "charlie", "delta")):
+            time.sleep(0.05)
+        expect(f"a slow model is left out, {time.time() - before:.1f} s", "touch slow.txt" not in model["asked"])
+    elif WHAT == "widgets":
+        def click(x, y):
+            move(x, y)
+            time.sleep(0.1)
+            button(1, 1)
+            button(1, 0)
+            time.sleep(0.4)
+
+        def remembered():
+            with open(f"{home}/state/aide/view") as f:
+                return f.read().split()
+
+        def put(name, text):
+            os.makedirs(os.path.dirname(f"{repo}/{name}"), exist_ok=True)
+            with open(f"{repo}/{name}", "w") as f:
+                f.write(text)
+
+        roadmap = "| Item | Status |\n|---|---|\n| Prices | 🚧 |\n| A long row about the basket that wraps | 🚧 built, to check |\n"
+        put("DOCS/ROADMAP.md", roadmap + "| Search | 🔲 |\n| Login | ✅ |\n")
+        put("DOCS/CHANGELOG.md", "# Log\n\n## 2026-12-28 — The basket\n\n## 2026-12-20 — First page\n")
+        put("DOCS/MODULE_MAP.md", "## `src/` — the shop\n\n## `tests/`\n")
+        for n, name in enumerate(("src/basket.rs", "src/price.rs", "tests/basket.py", "web/index.html", "web/a.css")):
+            put(name, "line\n" * (40 + 37 * n))
+            git("add", "-A")
+            git("commit", "-q", "-m", f"Add {name}", "--date", f"2026-12-{20 + n}T1{n}:00:00")
+        app = start()
+        time.sleep(3)
+        shot("widgets-roadmap")  # The roadmap on the right, all four agents beside it.
+        key("Alt_L+g")
+        time.sleep(0.6)
+        key("Alt_L+g")
+        write("echo again > again.txt\n")
+        time.sleep(0.4)
+        expect("Alt+G opens the graphs and closes them", os.path.exists(copy("alpha") + "/again.txt"))
+        key("Alt_L+g")
+        time.sleep(1.2)
+        shot("widgets-graphs")  # Nine graphs where the agents were.
+        key("1")
+        time.sleep(0.5)
+        shot("widgets-list")  # The list over the first graph, with (default) on the first line.
+        key("Down")
+        key("Down")
+        key("Return")
+        time.sleep(0.6)
+        first = remembered()
+        expect("1 opens the list, and Return puts Languages there and the old one in its place",
+               first[1:] == ["languages", "-", "size"] + ["-"] * 6)
+        key("9")
+        for _ in range(20):
+            key("Down")
+        time.sleep(0.4)
+        shot("widgets-list-end")  # Scrolled to the end.
+        key("Escape")
+        time.sleep(0.3)
+        expect("Escape closes only the list", remembered() == first)
+        with open(f"{home}/config/aide/graphs.toml") as f:
+            graphs = f.read()
+        own = "\n[[graph]]\nname = 'own'\ntitle = 'My own'\nform = 'bars'\ncolor = 'yellow'\nrun = \"echo 'tea 5'; echo 7 milk\"\nnote = 'mine'\n"
+        with open(f"{home}/config/aide/graphs.toml", "w") as f:
+            f.write(graphs.replace('default = ["size"', 'default = ["own"') + own)
+        time.sleep(1.6)
+        key("0")
+        time.sleep(0.6)
+        shot("widgets-own")  # A graph of the user's own, in place 1.
+        time.sleep(0.5)
+        expect("0 brings the first nine back", remembered() == ["panel"])
+        key("Left")
+        write("x")  # Back in the agent.
+        key("BackSpace")
+        write("echo back > back.txt\n")
+        time.sleep(0.4)
+        expect("Left goes back to the agent", os.path.exists(copy("alpha") + "/back.txt"))
+        put("DOCS/ROADMAP.md", roadmap + "| Brand new row | 🔲 |\n")
+        key("Alt_L+Up")
+        write("graphs")
+        key("Return")
+        time.sleep(1.2)
+        shot("widgets-changed")  # Opened from the prompt, with the new row in the roadmap and its graph.
+        key("Alt_L+2")
+        write("echo two > two.txt\n")
+        time.sleep(0.4)
+        expect("Alt+2 closes the graphs", os.path.exists(copy("bravo") + "/two.txt"))
+        shutil.rmtree(f"{repo}/DOCS")
+        time.sleep(1.2)
+        shot("widgets-no-docs")  # How to get docs, or hide this.
+        key("Alt_L+Up")
+        write("roadmap")
+        key("Return")
+        time.sleep(0.5)
+        expect("the roadmap closes and stays closed", remembered() == ["-"])
+        shot("widgets-closed")
+    elif WHAT == "scroll":
+        app = start()
+        time.sleep(2.5)
+        key("Alt_L+Up")
+        write("settings")
+        key("Return")
+        time.sleep(1)
+        move(640, 500)
+
+        def cpu():
+            with open(f"/proc/{app.pid}/stat") as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+            return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+        before = cpu()
+        for i in range(120):
+            way = 5 if i // 30 % 2 == 0 else 4
+            button(way, 1)
+            button(way, 0)
+            time.sleep(0.016)
+        time.sleep(0.3)
+        each = (cpu() - before) * 1000 / 120
+        print(f"     {each:.1f} ms of work for each step of the wheel")
+        expect("scrolling the settings is smooth", each < 5)
+        # Buttons fade when the mouse comes and goes, and then nothing moves any more.
+        # The three in the corner cannot be reached, so these are the agents at the top.
+        time.sleep(0.5)
+        before = cpu()
+        for i in range(40):
+            move(60 if i % 2 else 170, 18)
+            time.sleep(0.03)
+        each = (cpu() - before) * 1000 / 40
+        print(f"     {each:.1f} ms of work each time the mouse goes to another button")
+        expect("fading buttons cost little", each < 15)
+        time.sleep(0.5)
+        before = cpu()
+        time.sleep(3)
+        expect("and nothing at rest", cpu() - before < 0.02)
+    elif WHAT == "settings":
+        def click(x, y):
+            move(x, y)
+            time.sleep(0.1)
+            button(1, 1)
+            button(1, 0)
+            time.sleep(0.3)
+
+        def settings():
+            import tomllib
+            with open(f"{home}/config/aide/settings.toml", "rb") as f:
+                return tomllib.load(f)
+
+        os.makedirs(f"{home}/config/aide/styles")
+        with open("styles/ember.toml") as f:
+            ember = f.read()
+        with open(f"{home}/config/aide/styles/mine.toml", "w") as f:
+            f.write(ember.replace('name = "', 'name = "My '))
+        model["here"] = False
+        app = start()
+        time.sleep(2.5)
+        write("echo plain")
+        key("Alt_L+Up")
+        write("settings")
+        key("Return")
+        time.sleep(0.8)
+        shot("settings-open")
+        expect("nothing is written before something is chosen", settings() == {"style": "aide"})
+        click(120, 443)
+        write("builder")
+        time.sleep(0.6)
+        click(427, 443)
+        time.sleep(0.6)
+        expect("a name and a color for Alpha", settings().get("names") == {"alpha": "builder"} and "alpha" in settings().get("colors", {}))
+
+        def scroll(clicks):
+            move(640, 500)
+            for _ in range(clicks):
+                button(5, 1)
+                button(5, 0)
+            time.sleep(0.5)
+
+        scroll(5)
+        shot("settings-download")
+        click(592, 348)
+        time.sleep(0.7)
+        shot("settings-downloading")
+        time.sleep(1.8)
+        expect("the model is downloaded", model["here"])
+        shot("settings-downloaded")
+        click(140, 754)
+        write("ship it")
+        click(450, 754)
+        write("commit and tell me")
+        click(699, 754)
+        time.sleep(0.7)
+        expect("a command of one's own", settings().get("commands") == {"ship it": "commit and tell me"})
+        click(694, 507)  # Edit "review"
+        scroll(1)
+        shot("settings-edit")
+        click(450, 724)
+        write(" high\n")
+        time.sleep(0.7)
+        expect("our own command can send something else", settings().get("commands", {}).get("review") == "/code-review high")
+        shot("settings-edited")
+        click(370, 322)
+        time.sleep(0.6)
+        expect("a switch turns something off", settings().get("suggestions") is False)
+        shot("settings-commands")
+        scroll(8)
+        shot("settings-keys-list")
+        click(275, 523)
+        key("Alt_L+2")
+        time.sleep(0.4)
+        shot("settings-taken")  # Builder everywhere, and Alt+2 is taken.
+        expect("a key that does something else is refused", "keys" not in settings())
+        click(275, 523)
+        key("Alt_L+x")
+        time.sleep(0.7)
+        expect("a key of its own for Alpha", settings().get("keys") == {"alpha": "Alt+X"})
+        scroll(40)
+        # The list of fonts takes one line or two, depending on the system.
+        for lower in (0, 37):
+            click(335, 483 + lower)
+            time.sleep(0.6)
+            if settings().get("text") == 14:
+                break
+        click(224, 523 + lower)
+        time.sleep(0.6)
+        expect("a font and a text size", settings().get("font") and settings().get("text") == 14)
+        shot("settings-end")
+        # A style changes everything at once, also when its file is written by hand.
+        path = f"{home}/config/aide/settings.toml"
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write(text.replace('style = "aide"', 'style = "mine"'))
+        time.sleep(1.2)
+        shot("settings-mine")
+        key("Escape")
+        time.sleep(0.4)
+        shot("settings-agents")
+        with open(f"{home}/config/aide/styles/mine.toml", "w") as f:
+            f.write(ember.replace("#", "nothing", 1))
+        time.sleep(1)
+        shot("settings-broken")  # Says which file is wrong, and where.
+        with open(path) as f:
+            text = f.read()
+        with open(path, "w") as f:
+            f.write(text.replace('alpha = "Alt+X"', 'schema = "function"\ngraphs = "Ctrl+Alt+K"'))
+        time.sleep(1)
+        key("Control_L+F2")
+        write("echo two > two.txt\n")
+        time.sleep(0.5)
+        expect("another key schema works at once", os.path.exists(copy("bravo") + "/two.txt"))
+        key("Control_L+grave")
+        time.sleep(0.5)
+        shot("settings-keys")  # The cheatsheet with the new keys.
+    elif WHAT == "keys":
+        os.mkdir(f"{repo}/DOCS")
+        with open(f"{repo}/DOCS/ROADMAP.md", "w") as f:
+            f.write("| Item | Status |\n|---|---|\n| Prices | 🚧 |\n")
+        app = start("--agents", "3")
+        time.sleep(3)
+
+        def view():
+            with open(f"{home}/state/aide/view") as f:
+                return f.read().split()
+
+        def differs(a, b):
+            """How many pixels differ between two pictures."""
+            out = subprocess.run([*MAGICK, "compare", "-metric", "AE", f"target/check-{a}.png", f"target/check-{b}.png",
+                                  "null:"], capture_output=True, text=True).stderr
+            return float(out.split()[0])
+
+        shot("keys-before")
+        key("Control_L+Shift_L+grave")
+        time.sleep(0.4)
+        shot("keys-open")  # Every key over its part. Delta is not open, so it says OPEN DELTA.
+        expect("Ctrl+~ opens the keys", differs("keys-before", "keys-open") > 15000)
+        resize(1000, 700)
+        shot("keys-small")  # The same, smaller.
+        resize(860, 700)
+        key("Escape")
+        time.sleep(0.4)
+        shot("keys-narrow")  # Stop all is still there.
+        resize(1600, 1000)
+        time.sleep(0.4)
+        shot("keys-after")
+        expect("Escape closes them, and the window is as before", differs("keys-before", "keys-after") < 2000)
+        key("Control_L+grave")
+        key("Alt_L+r")
+        time.sleep(0.6)
+        expect("Alt+R hides the changelog", view() == ["-"])
+        key("Control_L+grave")
+        time.sleep(0.4)
+        shot("keys-hidden")  # SHOW CHANGELOG at the right edge.
+        write("echo typed > t.txt\n")  # Typing closes them and still arrives.
+        time.sleep(0.5)
+        expect("typing reaches the agent", os.path.exists(copy("alpha") + "/t.txt"))
+        key("Alt_L+r")
+        time.sleep(0.6)
+        expect("Alt+R shows it again", view() == ["panel"])
+        key("Alt_L+Up")
+        write("keys\n")
+        time.sleep(0.4)
+        key("Alt_L+4")
+        time.sleep(1.2)
+        write("echo four > d.txt\n")
+        time.sleep(0.4)
+        expect("a key on show works", os.path.exists(copy("delta") + "/d.txt"))
+
+        def open_now():
+            folder = f"{home}/data/aide/open"
+            with open(f"{folder}/{os.listdir(folder)[0]}") as f:
+                return f.read().split()
+
+        write("remembered=yes\n")
+        time.sleep(0.4)
+        for left in (3, 2, 1, 1):
+            key("Alt_L+minus")
+            time.sleep(0.5)
+            expect(f"Alt+Minus leaves {left}", len(open_now()) == left)
+        shot("keys-one")  # Alpha alone.
+        write("echo one > one.txt\n")
+        time.sleep(0.5)
+        expect("the keyboard goes on to an agent that is left", os.path.exists(copy("alpha") + "/one.txt"))
+        app.terminate()
+        app.wait()
+        time.sleep(0.5)
+        app = start()
+        time.sleep(2)
+        shot("keys-one-again")  # Still Alpha alone.
+        key("Alt_L+Shift_L+equal")
+        time.sleep(1)
+        expect("the next start has the same, and Alt+Plus adds one", open_now() == ["alpha", "bravo"])
+        status = f"{home}/run/aide/{os.listdir(f'{home}/data/aide/worktrees')[0]}-bravo.status"
+        with open(status, "w") as f:
+            f.write("working\n")
+        time.sleep(0.8)
+        key("Alt_L+minus")
+        time.sleep(0.5)
+        expect("one that is working stays", open_now() == ["alpha", "bravo"])
+        with open(status, "w") as f:
+            f.write("ready\n")
+        for _ in range(3):
+            key("Alt_L+equal")
+            time.sleep(1)
+        expect("and never more than four", len(open_now()) == 4)
+        key("Alt_L+4")
+        time.sleep(0.4)
+        write("echo $remembered > back.txt\n".replace("$", "$"))
+        time.sleep(0.6)
+        with open(copy("delta") + "/back.txt") as f:
+            expect("one that comes back is as it was", f.read() == "yes\n")
+    elif WHAT == "frame":
+        # There is no desktop here to move the window, so see what it is asked to do.
+        app = start("--agents", "2")
+        time.sleep(1)
+        hidden_screen.listen()
+        w, h = map(int, SIZE.split("x"))
+
+        def click(x, y, times=1):
+            move(x, y)
+            time.sleep(0.2)
+            for _ in range(times):
+                button(1, 1)
+                button(1, 0)
+            time.sleep(0.3)
+
+        def drag(x, y, by):
+            """Which way the desktop is asked to drag the window: 8 moves it, 0 to 7 resize it."""
+            move(x, y)
+            time.sleep(0.2)
+            button(1, 1)
+            for n in range(1, 6):
+                move(x + by * n // 5, y + by * n // 5)
+                time.sleep(0.03)
+            button(1, 0)
+            time.sleep(0.3)
+            return [data[2] for name, data in hidden_screen.asked() if name == "_NET_WM_MOVERESIZE" and data[2] < 9]
+
+        shot("frame")  # Agents on the left, the window's buttons on the right.
+        expect("the free part of the bar moves the window", drag(w - 400, 18, 40) == [8])
+        expect("an agent's button does not", drag(60, 18, 40) == [])
+        expect("a corner resizes it", drag(w - 3, h - 3, -40) == [4])
+        expect("the left edge resizes it", drag(2, h // 2, 40) == [7])
+        expect("a terminal does neither", drag(400, 300, 40) == [])
+        click(w - 400, 18, 2)
+        states = [name for name, _ in hidden_screen.asked()]
+        expect(f"a double click maximizes it {states}", "_NET_WM_STATE" in states)
+        click(w - 56, 18)
+        states = [name for name, _ in hidden_screen.asked()]
+        expect(f"so does its button {states}", "_NET_WM_STATE" in states)
+        click(w - 88, 18)
+        states = [name for name, _ in hidden_screen.asked()]
+        expect(f"the first button minimizes it {states}", "WM_CHANGE_STATE" in states)
+        click(w - 24, 18)
+        time.sleep(0.7)
+        expect("the x closes it", app.poll() is not None)
+        app = start("--agents", "2")
+        time.sleep(1)
+    elif WHAT == "clear":
+        # On a virtual KDE desktop, over a plain orange window.
+        settings = f"{home}/config/look.toml"
+        with open(settings, "w") as f:
+            f.write("[background]\ncolor = '#000000'\nopacity = 0.5\n[agent.bravo]\ncolor = '#0000ff'\n")
+        if os.path.exists("target/check-clear.png"):
+            os.remove("target/check-clear.png")
+        orange = ["../terminal-test/target/release/terminal-test", "--size", "1100x700", "bash", "-c",
+                  r"printf '\e[48;2;255;128;0m\e[2J\e[?25l'; sleep 60"]
+        ours = [PROGRAM, "--agents", "2", "--size", "900x500", "--settings", settings, repo, "--",
+                "bash", "--norc"]
+        subprocess.run(["../tools/capture.py", "target/check-clear.png", "1200x760", *orange, "+", *ours],
+                       env=env, check=True)
+    else:
+        subprocess.run([*(MAGICK or ["convert"]), "-size", "1600x900", "plasma:navy-orange", f"{home}/config/one.png"])
+        subprocess.run([*(MAGICK or ["convert"]), "-size", "600x900", "plasma:green-yellow", f"{home}/config/two.png"])
+        settings = f"{home}/config/look.toml"
+
+        def save(text):
+            with open(settings, "w") as f:
+                f.write(text)
+            time.sleep(1.5)
+
+        save("")
+        app = start("--agents", "4", "--settings", settings)
+        time.sleep(2.5)
+        write("ls -la --color=always\n")
+        whole = "[background]\nimage = 'one.png'\ndim = 0.5\n"
+        save(whole)
+        shot("look-app")
+        save(whole + "[workspace.blue]\ncolor = '#000000'\nopacity = 0.4\n[segment.bar]\ncolor = '#402060'\n"
+             "[agent.bravo]\nimage = 'two.png'\ndim = 0.6\n[agent.charlie]\ncolor = '#101010'\n")
+        shot("look-each")  # Bar purple, workspace darker, Bravo its own image, Charlie plain.
+        key("Alt_L+2")
+        key("Alt_L+2")
+        time.sleep(1)
+        shot("look-full")  # Bravo's image over everything but the bar.
+        key("Alt_L+2")
+        save("[background]\ncolour = 'red'\n")
+        shot("look-mistake")  # The bar names line 2, and the old look stays.
+    expect("still running", app is None or app.poll() is None)
+finally:
+    for p in filter(None, (app, server)):
+        p.terminate()
+        p.wait()
+    subprocess.run(["pkill", "-f", f"shpool .*{home}/run/aide/.* daemon"])
+    time.sleep(0.3)
+    shutil.rmtree(home)

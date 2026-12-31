@@ -1,0 +1,14 @@
+name = "Sunrise & Sunset"
+
+background = "#321626"
+text = "#ffeede"
+red = "#ff8a7a"
+green = "#b2dc86"
+yellow = "#ffc861"
+blue = "#a5b2ff"
+magenta = "#ff9fc4"
+cyan = "#8fdcd6"
+
+fill = "fade"
+raised = false
+outlines = false

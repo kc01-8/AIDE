@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <!-- A big A on the left; I, D and E from top to bottom on the right. Drawn by hand, no font. -->
+  <rect x="6" y="6" width="244" height="244" rx="34" fill="#0b0d16" stroke="#5b9dff" stroke-width="6"/>
+  <g fill="#e8ecf8">
+    <!-- A: thin left stroke, thick right stroke, flat top, slab feet. -->
+    <path d="M74 42 H112 L142 196 H106 L86 78 L60 196 H42 Z"/>
+    <path d="M62 142 H112 V158 H60 Z"/>
+    <path d="M28 196 H78 V214 H28 Z M94 196 H156 V214 H94 Z"/>
+  </g>
+  <g fill="#5b9dff">
+    <!-- I -->
+    <path d="M172 42 H228 V54 H211 V82 H228 V94 H172 V82 H189 V54 H172 Z"/>
+    <!-- D -->
+    <path fill-rule="evenodd" d="M172 102 H214 L228 114 V142 L214 154 H172 V142 H179 V114 H172 Z M199 114 V142 H206 L210 138 V118 L206 114 Z"/>
+    <!-- E -->
+    <path d="M172 162 H228 V182 H218 V174 H199 V182 H212 V194 H199 V202 H218 V194 H228 V214 H172 V202 H179 V174 H172 Z"/>
+  </g>
+</svg>

@@ -44,8 +44,28 @@ impl Engine {
             return;
         }
 
-        let clip_mask = (!physical_bounds.is_within_strict(&clip_bounds))
-            .then_some(clip_mask as &_);
+        // AIDE: boxes in one colour are drawn directly.
+        let radii = <[f32; 4]>::from(quad.border.radius);
+        if let Background::Color(fill) = background {
+            let scale = transformation.scale_factor();
+            crate::direct::draw_box(
+                physical_bounds,
+                radii.map(|r| r * scale),
+                *fill,
+                quad.border.color,
+                quad.border.width * scale,
+                pixels,
+                clip_bounds,
+            );
+            return;
+        }
+
+        let clip_mask = if physical_bounds.is_within_strict(&clip_bounds) {
+            None
+        } else {
+            adjust_clip_mask(clip_mask, clip_bounds);
+            Some(clip_mask as &_)
+        };
 
         let transform = into_transform(transformation);
 
@@ -337,7 +357,6 @@ impl Engine {
         text: &Text,
         transformation: Transformation,
         pixels: &mut tiny_skia::PixmapMut<'_>,
-        clip_mask: &mut tiny_skia::Mask,
         clip_bounds: Rectangle,
     ) {
         match text {
@@ -363,21 +382,12 @@ impl Engine {
                     return;
                 }
 
-                let clip_mask =
-                    match physical_bounds.is_within_strict(&clip_bounds) {
-                        true => None,
-                        false => {
-                            adjust_clip_mask(clip_mask, clip_bounds);
-                            Some(clip_mask as &_)
-                        }
-                    };
-
                 self.text_pipeline.draw_paragraph(
                     paragraph,
                     *position,
                     *color,
                     pixels,
-                    clip_mask,
+                    clip_bounds,
                     transformation,
                 );
             }
@@ -402,21 +412,12 @@ impl Engine {
                     return;
                 }
 
-                let clip_mask =
-                    match physical_bounds.is_within_strict(&clip_bounds) {
-                        true => None,
-                        false => {
-                            adjust_clip_mask(clip_mask, clip_bounds);
-                            Some(clip_mask as &_)
-                        }
-                    };
-
                 self.text_pipeline.draw_editor(
                     editor,
                     *position,
                     *color,
                     pixels,
-                    clip_mask,
+                    clip_bounds,
                     transformation,
                 );
             }
@@ -438,15 +439,6 @@ impl Engine {
                     return;
                 }
 
-                let clip_mask =
-                    match physical_bounds.is_within_strict(&clip_bounds) {
-                        true => None,
-                        false => {
-                            adjust_clip_mask(clip_mask, clip_bounds);
-                            Some(clip_mask as &_)
-                        }
-                    };
-
                 self.text_pipeline.draw_cached(
                     content,
                     *bounds,
@@ -458,7 +450,7 @@ impl Engine {
                     *align_y,
                     *shaping,
                     pixels,
-                    clip_mask,
+                    clip_bounds,
                     transformation,
                 );
             }
@@ -485,15 +477,12 @@ impl Engine {
                     return;
                 }
 
-                let clip_mask = (!physical_bounds.is_within(&clip_bounds))
-                    .then_some(clip_mask as &_);
-
                 self.text_pipeline.draw_raw(
                     &buffer,
                     raw.position,
                     raw.color,
                     pixels,
-                    clip_mask,
+                    clip_bounds,
                     transformation,
                 );
             }
@@ -587,8 +576,12 @@ impl Engine {
                     return;
                 }
 
-                let clip_mask = (!physical_bounds.is_within(&_clip_bounds))
-                    .then_some(_clip_mask as &_);
+                let clip_mask = if physical_bounds.is_within(&_clip_bounds) {
+                    None
+                } else {
+                    adjust_clip_mask(_clip_mask, _clip_bounds);
+                    Some(_clip_mask as &_)
+                };
 
                 let center = physical_bounds.center();
                 let radians = f32::from(image.rotation);
@@ -619,8 +612,12 @@ impl Engine {
                     return;
                 }
 
-                let clip_mask = (!physical_bounds.is_within(&_clip_bounds))
-                    .then_some(_clip_mask as &_);
+                let clip_mask = if physical_bounds.is_within(&_clip_bounds) {
+                    None
+                } else {
+                    adjust_clip_mask(_clip_mask, _clip_bounds);
+                    Some(_clip_mask as &_)
+                };
 
                 let center = physical_bounds.center();
                 let radians = f32::from(svg.rotation);
@@ -685,7 +682,7 @@ fn into_transform(transformation: Transformation) -> tiny_skia::Transform {
     }
 }
 
-fn rounded_rectangle(
+pub(crate) fn rounded_rectangle(
     bounds: Rectangle,
     border_radius: [f32; 4],
 ) -> tiny_skia::Path {

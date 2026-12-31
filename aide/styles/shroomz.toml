@@ -1,0 +1,14 @@
+name = "Shroomz"
+
+background = "#150c10"
+text = "#ffeedd"
+red = "#ff5147"
+green = "#7ee08a"
+yellow = "#ffc27a"
+blue = "#8fa2ff"
+magenta = "#e06bff"
+cyan = "#6fe0c8"
+
+fill = "mushrooms"
+raised = false
+outlines = false

@@ -1,0 +1,79 @@
+# Settings for AIDE. Changes show as soon as you save this file. Most of this is
+# also behind the Settings button.
+#
+# Backgrounds go on top of each other: the whole app, then the workspace, then
+# the bar or a single terminal. Each one can have:
+#
+#   image    a PNG, JPEG or WebP file. It is scaled and cropped to fill its place
+#   color    shown without an image, and laid over the image
+#   dim      how strongly the color covers the image, from 0 to 1 (0.7)
+#   opacity  how much it hides what is behind it, from 0 to 1 (1). Behind the
+#            whole app is your desktop, which needs Wayland
+#
+# To use one of these, remove the "#: " in front of its lines.
+
+# How everything looks. Yours go in the folder "styles" next to this file: see
+# aide.toml in AIDE's own styles for what is in one.
+style = "aide"
+
+# The font and the size of the text in the terminals.
+#: font = "JetBrains Mono"
+#: text = 13
+
+# Blur the desktop behind a see-through window, if your desktop can.
+#: blur = true
+
+# Use your desktop's title bar and edges. Shows the next time AIDE opens.
+#: system_frame = true
+
+# The local model that matches typos and other wordings to a command. It runs in Ollama
+# on this computer. "off" leaves it out.
+#: model = "d3:2b"
+
+# Suggest a command in the empty prompt now and then.
+#: suggestions = false
+
+# What you call the agents. One word each.
+#: [names]
+#: alpha = "Builder"
+#: bravo = "Tester"
+
+# Agents with a color of their own, instead of the style's.
+#: [colors]
+#: alpha = "#5cd6e8"
+
+# Keys. schema is alt, vim, function or ctrl-shift. The rest changes single
+# ones: alpha, bravo, charlie, delta, prompt, timeline, graphs, roadmap, stop,
+# add and remove (an agent), and keys, which shows them all.
+#: [keys]
+#: schema = "vim"
+#: graphs = "Alt+Shift+G"
+
+# Commands for the master prompt: what you type, and exactly what the agent gets.
+# One with the name of a command AIDE has changes what that one sends.
+#: [commands]
+#: "ship it" = "Commit your changes and tag a release."
+#: "review" = "/code-review high"
+
+# The whole app.
+#: [background]
+#: image = "~/Pictures/wallpaper.jpg"
+#: color = "#101216"
+#: dim = 0.7
+#: opacity = 0.9
+
+# The workspace: all agents together.
+#: [workspace.blue]
+#: color = "#0b1a30"
+#: opacity = 0.5
+
+# The bar at the top. The other parts are segment.prompt, segment.timeline,
+# segment.usage, segment.panel (the roadmap) and segment.graphs.
+#: [segment.bar]
+#: color = "#000000"
+#: opacity = 0.4
+
+# One terminal: alpha, bravo, charlie or delta.
+#: [agent.alpha]
+#: image = "~/Pictures/other.png"
+#: dim = 0.8

@@ -1,0 +1,14 @@
+name = "Vaporwave"
+
+background = "#1a0b2e"
+text = "#fdeaff"
+red = "#ff6f91"
+green = "#05ffa1"
+yellow = "#fffb96"
+blue = "#7f9dff"
+magenta = "#ff71ce"
+cyan = "#01cdfe"
+
+fill = "fade"
+raised = false
+outlines = true

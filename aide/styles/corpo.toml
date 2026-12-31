@@ -1,0 +1,14 @@
+name = "80s Corpo"
+
+background = "#04040c"
+text = "#ffffff"
+red = "#ff3b3b"
+green = "#00ff5f"
+yellow = "#ffe600"
+blue = "#4d7dff"
+magenta = "#ff3dff"
+cyan = "#00f0ff"
+
+fill = "flat"
+raised = false
+outlines = false

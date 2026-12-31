@@ -1,0 +1,14 @@
+name = "Matrix"
+
+background = "#000a02"
+text = "#c8ffd4"
+red = "#ff5f4d"
+green = "#00ff41"
+yellow = "#c6ff3d"
+blue = "#3fc48f"
+magenta = "#7dff9b"
+cyan = "#19e6a0"
+
+fill = "flat"
+raised = false
+outlines = true

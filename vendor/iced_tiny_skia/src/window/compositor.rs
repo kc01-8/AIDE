@@ -211,6 +211,21 @@ pub fn present(
             damage,
             Rectangle::with_size(viewport.logical_size()),
         );
+        // AIDE: everything in reach is drawn again for each of these, so many of them that are close
+        // together cost more than one around them all.
+        let damage = match damage
+            .iter()
+            .copied()
+            .reduce(|a, b| a.union(&b))
+        {
+            Some(all)
+                if damage.iter().map(Rectangle::area).sum::<f32>()
+                    > all.area() * 0.4 =>
+            {
+                vec![all]
+            }
+            _ => damage,
+        };
 
         let mut pixels = tiny_skia::PixmapMut::from_bytes(
             bytemuck::cast_slice_mut(&mut buffer),
