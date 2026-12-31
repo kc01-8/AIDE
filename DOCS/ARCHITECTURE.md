@@ -381,7 +381,8 @@ AIDE=/usr/bin/aide aide/check.py use       # one check on an installed AIDE
 - **To release:** set `version` in `aide/Cargo.toml`, put `<!-- released X.Y.Z -->` above the newest entry in `CHANGELOG.md`, commit, and
   push the tag `vX.Y.Z`. `release.yml` then runs every test, and publishes only if all pass: GitHub release, AUR, apt source on GitHub Pages.
 - **Secrets on GitHub:** `AUR_SSH_KEY` (a key used for nothing else) and `APT_GPG_KEY`, in the environment `release`, never as repository secrets.
-  Limit that environment to tags `v*` with a required reviewer. Without the keys a release stops before the tests.
+  Only tags `v*` can use that environment, and `github-pages`. Without the keys a release stops before the tests. The key that signs
+  the apt source cannot be replaced without every user noticing, so keep a copy of it outside GitHub.
 - **Actions are pinned to a commit,** jobs only read by default, and checkouts leave no token behind. Keep it that way when adding a step.
 - **Packages are called `aide-bin` and `aide-git`,** and conflict with `aide`, the intrusion detection tool, because both install `/usr/bin/aide`.
 - **The packaged shpool is in `lib/aide/`** next to `bin/`, and `keep::find` prefers it. `aide-git` uses the AUR's `shpool` instead.

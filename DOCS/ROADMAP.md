@@ -97,7 +97,7 @@ starting, claim what you take, and don't duplicate.
 ## Infra / dev
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | Packages and tests work in containers. Missing: the repository, its two keys, a first release |
+| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.0 is on its way |
 | Laptop test | 🔲 | — | `bench.sh` in `timeline-test/`, `terminal-test/` and `aide/` on a machine without a graphics card |
 | Offer the renderer patches to System76's Iced | 🧊 | — | Then `vendor/` can go |
 | Watch whether System76 moves to `vello_cpu` | 🧊 | — | Upstream Iced did (PR 3306). Run `bench.sh` and `check-input.py` before any Iced update |

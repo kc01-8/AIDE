@@ -13,6 +13,16 @@
 
 ---
 
+<!-- released 0.1.0 -->
+## 2026-12-31 — AIDE 0.1.0, the first release
+- **Up to four Claude Code agents side by side,** each with its own copy of your project, and one prompt for all of them.
+- **A live timeline** of commits, tests and docs, for your agents and everyone else on the project.
+- **You decide what gets in:** look at an agent's changes, then accept, send back or discard them, or open a pull request.
+- **Agents that work together:** agent 1 can plan and hand out work, and two agents never edit the same file at the same time.
+- **Your look:** 28 styles, live graphs, backgrounds and transparency.
+- For Linux on x86-64, on Wayland and X11. No graphics card needed. Packages for Arch, Ubuntu 24.04 and Debian 12 or newer.
+
+<!-- released 0.0.0 -->
 ## 2026-12-31 — Agents resume their conversation
 - **After Quit or a restart of the PC, each agent goes on with its last conversation.** Settings, Window: Resume on startup.
 
