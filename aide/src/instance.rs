@@ -11,6 +11,9 @@ use std::time::Duration;
 /// More than this is not a message.
 const MOST: u64 = 64 << 10;
 
+/// Begins the names that belong to a running AIDE and not to a project. No project's name has a dot in front.
+const PROCESS: &str = ".aide-";
+
 /// Asks a window to come up.
 pub const SHOW: &str = "show";
 
@@ -29,7 +32,28 @@ fn file_of(set: &str) -> Result<PathBuf, String> {
 
 /// Has the one that is open show itself. Returns whether there is one.
 pub fn show(project: &Project) -> bool {
-    let Some(mut there) = file(project).ok().and_then(|f| UnixStream::connect(f).ok()) else { return false };
+    file(project).is_ok_and(|f| show_at(&f))
+}
+
+/// Has any AIDE that is open show itself, whatever it has open. The newest one, if there are several.
+pub fn show_any() -> bool {
+    let folder = file_of("x").ok().and_then(|f| f.parent().map(PathBuf::from));
+    let files = folder.and_then(|f| std::fs::read_dir(f).ok()).into_iter().flatten().flatten();
+    let own = files.filter(|f| f.file_name().to_str().is_some_and(|n| n.starts_with(PROCESS) && n.ends_with(".window")));
+    let mut all: Vec<_> = own.map(|f| (f.metadata().and_then(|m| m.modified()).ok(), f.path())).collect();
+    all.sort();
+    all.iter().rev().any(|(_, f)| {
+        // One that ended left its file behind.
+        let gone = UnixStream::connect(f).is_err_and(|e| e.kind() == ErrorKind::ConnectionRefused);
+        if gone {
+            let _ = std::fs::remove_file(f);
+        }
+        !gone && show_at(f)
+    })
+}
+
+fn show_at(file: &std::path::Path) -> bool {
+    let Ok(mut there) = UnixStream::connect(file) else { return false };
     let _ = there.set_read_timeout(Some(Duration::from_secs(2)));
     let mut answer = [0; 2];
     there.write_all(SHOW.as_bytes()).is_ok() && there.shutdown(std::net::Shutdown::Write).is_ok() && there.read_exact(&mut answer).is_ok()
@@ -57,7 +81,15 @@ pub fn elsewhere(own: &[String]) -> Vec<String> {
 
 /// Marks the project as open here. None if that cannot be done, which only means that nobody finds it.
 pub fn open(project: &Project) -> Option<Door> {
-    let file = file(project).ok()?;
+    open_at(file(project).ok()?)
+}
+
+/// The same for this AIDE as a whole, also while it has no project.
+pub fn open_own() -> Option<Door> {
+    open_at(file_of(&format!("{PROCESS}{}", std::process::id())).ok()?)
+}
+
+fn open_at(file: PathBuf) -> Option<Door> {
     let listener = match UnixListener::bind(&file) {
         // Left behind, or `show` would have found it.
         Err(e) if e.kind() == ErrorKind::AddrInUse => {

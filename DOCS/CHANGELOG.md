@@ -13,6 +13,10 @@
 
 ---
 
+## 2026-12-31 — One tray icon
+- **Starting AIDE from the menu brings up the one that is open.** Before, each start made another empty window with an icon of its own.
+- Without a project there is no tray icon, and closing the window ends AIDE.
+
 ## 2026-12-31 — Agents commit as they go
 - **Every step is in the history:** agents are told to commit after each one, and what is left when they stop is committed for them.
 - Agents that are already open get this once they are closed and opened again.

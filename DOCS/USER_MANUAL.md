@@ -383,7 +383,8 @@ The Settings button is at the top right. Changes show at once and are written to
 
 #### Start AIDE
 Run `aide FOLDER` with any folder, with or without Git. `aide` by itself, or from the desktop's menu, shows the projects you had open before, by when
-that was. It needs Claude Code and shpool. `aide --install-icon`, once, gives a version you built yourself its icon in the taskbar.
+that was. If AIDE is open already, also in the tray, starting it from the menu brings up that window. For a second window, run `aide FOLDER`
+with another project. It needs Claude Code and shpool. `aide --install-icon`, once, gives a version you built yourself its icon in the taskbar.
 
 The first start asks for a project, how many agents you want and what they are called, a style, and shortcuts. It is all in Settings too.
 
@@ -401,7 +402,7 @@ lights beside Settings then show both, and a yellow one has an agent that needs 
 
 #### Closing the window, and the tray
 AIDE stays in the tray and the agents go on. Click the icon to show the window or put it away, or right-click it for the agents, Stop all and Quit.
-A yellow light on the icon means an agent needs you.
+A yellow light on the icon means an agent needs you. Without a project there is no icon, and closing the window ends AIDE.
 
 Quit ends every agent and closes AIDE. The next start opens the same agents, and `/resume` in Claude Code brings a conversation back, also after
 restarting the PC. To have the window's x end AIDE instead, turn off "Stay in the tray when closed" in Settings.

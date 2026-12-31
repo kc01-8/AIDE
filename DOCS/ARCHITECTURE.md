@@ -67,6 +67,8 @@ Rules for everything built here:
   because `FORCE_HYPERLINK` is in the settings it is started with, so one broken over two lines opens whole.
 - **AIDE can be without a window.** `App.window` is None in the tray, and nothing is painted then. `close_window` and `show_window` are the only
   places that close and open it. On Wayland a window cannot raise itself, so `show_window` replaces one that is behind others.
+- **A start without a project brings up an AIDE that is open.** Each one listens at `.aide-PID.window` in the runtime folder
+  (`instance::open_own`, `show_any`), besides the socket of each project. There is no tray icon while no project is open.
 - **The tray decides whether closing may hide the window** (`App.in_tray`): if the desktop's tray goes away, the window comes back.
 - **How see-through shapes and text are is one pair of numbers,** set by `style::see_through`. The renderer in `vendor/` applies them to boxes
   and letters as they are recorded. Whatever paints its own picture has to apply them itself and paint again when they change: terminal

@@ -135,7 +135,7 @@
 ### src/glow.rs — `Ring`, what glows, and `Rings`, which moves and draws them. `Lamp`, a light. `set`, `glows()`, `moves()`, `ease`, `FRAME`
 ### src/trust.rs — `given(root)`: whether Claude Code was told to trust a project. `file()`, where it keeps that
 ### src/tray.rs — `start(tell)` puts the icon in the tray and returns where to send its `Line`s. `Act`, what is done with it
-### src/instance.rs — `show(project)` asks a running AIDE for its window. `open(project)` returns the `Door` that waits for that. `elsewhere(own)` — the sets other windows have open. `ask(set, text)` — a question to one of them, answered in `Door::listen`
+### src/instance.rs — `show(project)` asks a running AIDE for its window, `show_any()` the newest one. `open_own()` is the `Door` of this AIDE as a whole. `open(project)` returns the `Door` that waits for that. `elsewhere(own)` — the sets other windows have open. `ask(set, text)` — a question to one of them, answered in `Door::listen`
 
 ### src/workspace.rs — `Space`, everything that belongs to one workspace. `NAMES`, `recent(place)`, `used(place, root)`
 `App::visit(place)` switches, and drops an unused one. `App::start_page()` asks for a project (`Start`), `App::choose_project(at, agent)` opens it.

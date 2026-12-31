@@ -2175,6 +2175,17 @@ exec bash --norc
                 parts = f.read().rsplit(")", 1)[1].split()
             return (int(parts[11]) + int(parts[12])) / os.sysconf("SC_CLK_TCK")
 
+        def menu():
+            """As the desktop's menu starts it: without a project, in the home folder."""
+            return subprocess.Popen([os.path.abspath(PROGRAM), "--size", SIZE], env=dict(env, HOME=home), cwd=home, stdout=subprocess.PIPE, text=True)
+
+        def ends(program):
+            try:
+                return program.wait(6) == 0
+            except subprocess.TimeoutExpired:
+                program.kill()
+                return False
+
         # Without a tray there would be no way back, so closing ends it.
         app = start("--agents", "2")
         time.sleep(1)
@@ -2182,6 +2193,14 @@ exec bash --norc
         expect("without a tray the x ends it", app.poll() is not None)
 
         tray.show()
+        app = menu()
+        time.sleep(1.5)
+        expect(f"no icon without a project {tray.items}", app.poll() is None and windows() == 1 and tray.items == [])
+        expect("starting it from the menu again brings up the same one", ends(menu()) and app.poll() is None and windows() == 1)
+        shot("tray-empty")
+        close()
+        time.sleep(0.5)
+        expect("and the x ends it", app.poll() is not None)
         app = start("--agents", "2")
         time.sleep(1.5)
         expect(f"the icon is there {tray.items}", len(tray.items) == 1)
@@ -2199,6 +2218,10 @@ exec bash --norc
         write(" echo late > late.txt\n")
         close()
         expect("with a tray the x puts the window away", app.poll() is None and windows() == 0)
+        same = ends(menu())
+        time.sleep(1)
+        expect("the menu brings that one back, with one icon", same and windows() == 1 and len(tray.items) == 1)
+        close()
         at = cpu()
         time.sleep(4)
         print(f"     {(cpu() - at) / 4 * 100:.1f}% of one core in the tray")

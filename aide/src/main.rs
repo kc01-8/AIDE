@@ -494,6 +494,17 @@ fn main() -> iced::Result {
         println!("{} is open already", project.name);
         return Ok(());
     }
+    // From a menu, that is what is already open, also in the tray.
+    if o.folder.is_none() && o.bench.is_none() {
+        let there = match here.start.current.as_ref().and_then(|f| Project::find(f).ok()) {
+            Some(project) => instance::show(&project),
+            None => instance::show_any(),
+        };
+        if there {
+            println!("AIDE is open already");
+            return Ok(());
+        }
+    }
 
     if project.is_none() {
         here.start.recent = workspace::recent();
@@ -837,7 +848,9 @@ impl App {
 
     /// Puts the icon in the tray or takes it out, and has it say what the agents are doing now.
     fn update_tray(&mut self) -> Task<Message> {
-        if !self.settings.tray || self.bench.is_some() {
+        // Without a project nothing runs, so there is nothing to come back to.
+        let empty = self.here.project.is_none() && self.other.as_ref().is_none_or(|s| s.project.is_none());
+        if !self.settings.tray || self.bench.is_some() || empty {
             self.tray = None;
             self.in_tray = false;
             return if self.window.is_none() { self.open_window() } else { Task::none() };
@@ -1002,6 +1015,20 @@ impl App {
         self.master = master::installed().then(|| master::start(move |news| drop(tx.unbounded_send(Message::Master(news)))));
         tasks.push(Task::run(rx, |m| m));
         tasks.push(away(remembered, |(extras, picks)| Message::Remembered(extras, picks)));
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        std::thread::spawn(move || {
+            let Some(door) = instance::open_own() else { return };
+            while !tx.is_closed() {
+                door.listen(|said| {
+                    (said == instance::SHOW).then(|| {
+                        let _ = tx.unbounded_send(Message::Tray(tray::Act::Show));
+                        "ok".into()
+                    })
+                });
+            }
+        });
+        tasks.push(Task::run(rx, |m| m));
+
         // Watches the settings, and writes what is changed on their page.
         let file = self.settings_file.clone();
         let (tx, rx) = iced::futures::channel::mpsc::unbounded();
