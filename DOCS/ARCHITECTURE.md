@@ -402,6 +402,7 @@ AIDE=/usr/bin/aide aide/check.py use       # one check on an installed AIDE
 
 - **To release:** set `version` in `aide/Cargo.toml`, put `<!-- released X.Y.Z -->` above the newest entry in `CHANGELOG.md`, commit, and
   push the tag `vX.Y.Z`. `release.yml` then runs every test, and publishes only if all pass: GitHub release, AUR, apt source on GitHub Pages.
+- **If a system cannot wait,** put its tested package into a prerelease of the same tag by hand. `release.yml` replaces the files and finishes it.
 - **The two AUR packages are published by separate jobs,** so one that is refused does not hold up the other. Files of a former package under the same name are removed.
 - **Secrets on GitHub:** `AUR_SSH_KEY` (a key used for nothing else) and `APT_GPG_KEY`, in the environment `release`, never as repository secrets.
   Only tags `v*` can use that environment; `github-pages` also takes `main`, for the website. Without the keys a release stops before the tests. The key that signs

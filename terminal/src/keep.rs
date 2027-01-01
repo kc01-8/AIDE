@@ -469,7 +469,7 @@ mod tests {
     #[test]
     fn refuses_names_shpool_would_change() {
         for name in ["", "a b", "{x}", "../a"] {
-            assert!(command(name, Vec::new(), None, None, None, &[], None).is_err(), "{name}");
+            assert!(command(name, Vec::new(), None, None, None, &[], None, None).is_err(), "{name}");
         }
     }
 

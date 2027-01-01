@@ -13,7 +13,7 @@
 
 ---
 
-<!-- released 0.1.2 -->
+<!-- released 0.1.3 -->
 
 ## 2027-01-01 — Fisheye effect, and window opacity on X11
 
@@ -31,8 +31,6 @@
 - docs-system 1.3.0 knows `DOCS/reference/`.
 - Checks type underscores. Folders with one in their name failed by chance.
 - Code: `images.rs`, `images_page.rs`, `dialog::{images, paths}`, `Order::Images`, `Space.outcome`, `check.py images`. `keep::command` has `reads`.
-
-<!-- released 0.1.1 -->
 
 ## 2027-01-01 — New users no longer get stuck on the first start
 

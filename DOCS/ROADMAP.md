@@ -43,7 +43,7 @@ starting, claim what you take, and don't duplicate.
 | Two workspaces | 🚧 to check | kc / main | Load when used, unload if left without an agent |
 | Tray | 🚧 to check | kc / main | Closing the window sends it to the tray. Starting from the menu brings it back, with one icon |
 | First start: only asks for the project | ✅ | kc / main | The setup screen is gone. Bold text was missing on Ubuntu |
-| Own agent names in notifications, commits and the timeline | 🚧 to check | kc / main | Goes out with 0.1.1 |
+| Own agent names in notifications, commits and the timeline | 🚧 to check | kc / main | Goes out with 0.1.3 |
 | Reference images: a window on Alt+I with categories, and sending one to an agent | 🚧 to check | kc / main | `DOCS/reference/CATEGORY/NAME.png`. Missing: dropping images into the window |
 | Window opacity on X11, and Blur background says where it does not work | 🚧 to check | kc / main | On the friend's Ubuntu |
 | Fisheye effect for the window, as a switch | 🚧 to check | kc / main | X11 and Wayland |
@@ -67,7 +67,7 @@ starting, claim what you take, and don't duplicate.
 | README with logo, subtitle and one GIF of everything | 🚧 to check | kc / main | Agents at work, adding and removing them, live graphs, styles |
 | Matrix style: graph effects of its own; more styles in the clip | 🚧 to check | kc / main | Clip: five loud styles over the graphs, calm ones over the agents |
 | First page: projects by when they were last open | 🚧 to check | kc / main | Today, yesterday, last week and so on; empty ones hidden |
-| Claude Code's trust question once, not in each agent | 🚧 to check | kc / main | The others open after the answer. Came up in all four if a folder above was trusted: fixed, goes out with 0.1.1 |
+| Claude Code's trust question once, not in each agent | 🚧 to check | kc / main | The others open after the answer. Came up in all four if a folder above was trusted: fixed, goes out with 0.1.3 |
 | Glow and motion | 🚧 to check | kc / main | Focus glow that glides, a yellow one that closes in, dots that pop in. Off switches in Settings |
 | Open files in the default editor: Ctrl+click a path, `open FILE` in the master prompt | 🚧 to check | kc / main | From the right agent's copy. AIDE has no text editor of its own |
 | Alt+E opens the agent's active file in the editor, Alt+Shift+E its folder | 🚧 to check | kc / main | |
@@ -102,7 +102,7 @@ starting, claim what you take, and don't duplicate.
 ## Infra / dev
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.0 is on GitHub and in our apt source, 0.1.1 and 0.1.2 are on their way. AUR: `aide-bin` is restored and waits for a Package Maintainer to approve the adoption; `aide-git` goes up with 0.1.1 |
+| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.0 is on GitHub and in our apt source, 0.1.3 is on its way, with everything of 0.1.1 and 0.1.2, which were never published. AUR: `aide-bin` is restored and waits for a Package Maintainer to approve the adoption; `aide-git` goes up with 0.1.1 |
 | Landing page at kc01-8.github.io/AIDE | 🚧 online, to check | kc / main | https://kc01-8.github.io/AIDE/ |
 | Laptop test | 🔲 | — | `bench.sh` in `timeline-test/`, `terminal-test/` and `aide/` on a machine without a graphics card |
 | Offer the renderer patches to System76's Iced | 🧊 | — | Then `vendor/` can go |
