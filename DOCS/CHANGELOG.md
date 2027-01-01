@@ -13,6 +13,13 @@
 
 ---
 
+<!-- released 0.1.5 -->
+
+## 2027-01-01 — The apt source gets updates again
+
+- `apt` still had 0.1.0. The release emptied the website's own folder, `site/`, before it copied from it. It now uses `public/`, and `apt.sh`
+  refuses `site/`.
+
 <!-- released 0.1.4 -->
 
 ## 2027-01-01 — Scanlines

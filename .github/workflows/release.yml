@@ -83,10 +83,10 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -qqy apt-utils
       - env:
           APT_GPG_KEY: ${{ secrets.APT_GPG_KEY }}
-        run: packaging/apt.sh site
-      - run: packaging/apt-check.sh site
+        run: packaging/apt.sh public
+      - run: packaging/apt-check.sh public
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
-        with: { path: site }
+        with: { path: public }
 
   # Apart from the signing, so that no job has both the key and the right to change the site.
   pages:

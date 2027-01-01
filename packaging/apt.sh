@@ -3,6 +3,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 site=$1
+# The folder is emptied first, and the website's own files are in site/.
+[ "$(realpath -m "$site")" != "$PWD/site" ] || { echo "$site has the website's source: choose another folder" >&2; exit 1; }
 GNUPGHOME=$(mktemp -d)
 export GNUPGHOME
 trap 'rm -rf "$GNUPGHOME"' EXIT
