@@ -314,15 +314,21 @@ try:
         key("Alt_L+1")
         write("clear\n")
         write("echo see http://localhost/some/page.\n")
-        time.sleep(0.4)
+        time.sleep(1.2)
         click(120, 128)
         expect("a click alone opens nothing", not os.path.exists(f"{home}/opened"))
         hidden_screen.hold("Control_L", True)
+        time.sleep(0.3)
         move(122, 128)
+        time.sleep(0.3)
         shot("use-link")  # Underlined.
         click(120, 128)
+        for _ in range(30):
+            if os.path.exists(f"{home}/opened"):
+                break
+            time.sleep(0.1)
         hidden_screen.hold("Control_L", False)
-        time.sleep(0.4)
+        time.sleep(0.2)
         opened = open(f"{home}/opened").read() if os.path.exists(f"{home}/opened") else ""
         expect(f"Ctrl and a click open the link ({opened.strip()})", opened == "http://localhost/some/page\n")
     elif WHAT == "scenes":
@@ -365,6 +371,22 @@ try:
         time.sleep(8)
         cost = (cpu() - before) / 8 * 100
         expect(f"it takes little of one core ({cost:.1f}%)", cost < 15)
+        hidden_screen.focus_away()
+        time.sleep(0.5)
+        first = seen("scenes-behind")
+        time.sleep(1)
+        expect("it goes on without the keyboard", seen("scenes-behind-later") != first)
+        style("matrix")
+        time.sleep(2)
+        first = seen("scenes-matrix")
+        time.sleep(1)
+        expect("the code falls while nothing happens", seen("scenes-matrix-later") != first)
+        before = cpu()
+        time.sleep(6)
+        cost = (cpu() - before) / 6 * 100
+        expect(f"and takes little of one core ({cost:.1f}%)", cost < 25)
+        hidden_screen.focus_back()
+        time.sleep(0.5)
         key("Alt_L+g")
         time.sleep(1)
         before = cpu()

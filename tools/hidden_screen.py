@@ -110,6 +110,15 @@ def button(n, down):
     sync(0.05)
 
 
+def focus_back():
+    """Gives the keyboard to the windows again."""
+    root, parent, kids, n = U(), U(), C.POINTER(U)(), C.c_uint()
+    X.XQueryTree(d, X.XDefaultRootWindow(d), *map(C.byref, (root, parent, kids, n)))
+    for i in range(n.value):
+        X.XSetInputFocus(d, kids[i], 1, 0)
+    sync(0.3)
+
+
 def focus_away():
     """The user is in another window."""
     X.XSetInputFocus(d, X.XDefaultRootWindow(d), 1, 0)

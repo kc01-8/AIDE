@@ -13,6 +13,13 @@
 
 ---
 
+## 2027-01-01 — Animated graphs always move
+
+- **Matrix, Growing World and Test Weather keep moving** for as long as the graphs are open. Matrix's code only fell when the project changed, and
+  the other two stood still while you were in another window. Motion in Settings turns it off.
+- Matrix is painted twice as fast.
+- Code: `charts::Wanted.step`, `charts::lay`, `hidden_screen.focus_back`.
+
 ## 2027-01-01 — Releases come out sooner
 
 - GitHub runs three checks at a time instead of one (`packaging/test.sh`, `JOBS`).

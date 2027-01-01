@@ -1673,6 +1673,7 @@ impl App {
                 self.painting_sheet = false;
                 self.sheet = Some(page);
                 self.sheets += 1;
+                return self.blow();
             }
             Message::Scenery(wanted, picture) => {
                 self.painting_scene = false;
@@ -2159,10 +2160,11 @@ impl App {
         })
     }
 
-    /// Has the scene move on in a moment. Only while it can be seen and the window is in use.
+    /// Has the falling code or the scene move on in a moment, for as long as the graphs are open.
     fn blow(&mut self) -> Task<Message> {
-        let shown = self.extras.page == Some(Page::Graphs) && self.scenery.is_some() && self.dpi.is_some();
-        if !shown || !self.focused || !glow::moves() || self.breeze.1 {
+        let alive = self.look.fill == style::Fill::Code || self.scenery.is_some();
+        let shown = self.extras.page == Some(Page::Graphs) && alive && self.dpi.is_some();
+        if !shown || !glow::moves() || self.breeze.1 {
             return Task::none();
         }
         self.breeze.1 = true;
@@ -3114,8 +3116,12 @@ impl App {
                 charts::Card { title: g.title.clone(), form: g.form, hue: g.color, graph }
             };
             let cards = self.nine().iter().map(|g| g.map(card)).collect();
-            let wanted = charts::Wanted { size: places.page.size(), dpi, look: scene::lit(&self.look, self.weather), clear: self.settings.ui_opacity, cards };
-            if self.sheet.as_ref().is_none_or(|sheet| sheet.wanted != wanted) {
+            // Nothing else in them moves.
+            let step = if self.look.fill == style::Fill::Code { self.breeze.0 } else { 0 };
+            let wanted = charts::Wanted { size: places.page.size(), dpi, look: scene::lit(&self.look, self.weather), clear: self.settings.ui_opacity, step, cards };
+            if self.sheet.as_ref().is_some_and(|sheet| sheet.wanted == wanted) {
+                tasks.push(self.blow());
+            } else {
                 self.painting_sheet = true;
                 tasks.push(away(move || Arc::new(charts::paint(wanted)), Message::Sheet));
             }

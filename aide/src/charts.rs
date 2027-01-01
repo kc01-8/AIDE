@@ -6,7 +6,6 @@ use crate::facts::{Form, Graph, short};
 use crate::style::{Fill, Hue, Look, Rgb8, mix};
 use iced::advanced::image::Handle;
 use iced::{Rectangle, Size};
-use std::sync::atomic::{AtomicU32, Ordering};
 use tiny_skia::*;
 
 pub const GAP: f32 = 6.0;
@@ -46,6 +45,8 @@ pub struct Wanted {
     pub look: Look,
     /// How much of the shapes shows.
     pub clear: f32,
+    /// How far the falling code is.
+    pub step: u32,
     pub cards: Vec<Option<Card>>,
 }
 
@@ -82,8 +83,7 @@ pub fn paint(wanted: Wanted) -> Page {
         look,
         waves: None,
         dots: None,
-        // The rain falls on when a graph changes, and only then: nothing is painted for its sake.
-        step: (STEP.fetch_add(1, Ordering::Relaxed) % 100_000) as i32,
+        step: (wanted.step % 100_000) as i32,
         words: Vec::new(),
     };
     for (n, card) in wanted.cards.iter().enumerate() {
@@ -100,8 +100,6 @@ pub fn paint(wanted: Wanted) -> Page {
     let words = p.words;
     Page { picture, words, wanted }
 }
-
-static STEP: AtomicU32 = AtomicU32::new(0);
 
 struct Painter<'a> {
     map: Pixmap,
@@ -148,6 +146,21 @@ fn path(build: impl FnOnce(&mut PathBuilder)) -> Option<Path> {
     let mut p = PathBuilder::new();
     build(&mut p);
     p.finish()
+}
+
+/// Lays a colour over whole pixels. For thousands of tiny pieces, many times faster than a path.
+fn lay(map: &mut Pixmap, (x, y): (i32, i32), (w, h): (i32, i32), color: PremultipliedColorU8) {
+    let (wide, tall) = (map.width() as i32, map.height() as i32);
+    let (from, to) = (x.clamp(0, wide) as usize, (x + w).clamp(0, wide) as usize);
+    let left = 255 - u32::from(color.alpha());
+    let over = |new: u8, old: u8| (u32::from(new) + (u32::from(old) * left + 127) / 255).min(255) as u8;
+    for row in y.clamp(0, tall)..(y + h).clamp(0, tall) {
+        for pixel in &mut map.pixels_mut()[row as usize * wide as usize..][from..to] {
+            let a = over(color.alpha(), pixel.alpha());
+            let [r, g, b] = [(color.red(), pixel.red()), (color.green(), pixel.green()), (color.blue(), pixel.blue())].map(|(new, old)| over(new, old).min(a));
+            *pixel = PremultipliedColorU8::from_rgba(r, g, b, a).unwrap_or(*pixel);
+        }
+    }
 }
 
 /// Corners in the order top left, top right, bottom right, bottom left.
@@ -340,7 +353,7 @@ impl Painter<'_> {
     fn code(&mut self, area: Rectangle, shift: (f32, f32), hue: Rgb8, bright: f32, inside: impl Fn(Rectangle) -> bool) {
         let dpi = self.scale.sx;
         // Dots are whole pixels, or the letters blur.
-        let dot = dpi.round().max(1.0);
+        let dot = dpi.round().max(1.0) as i32;
         let head = mix(hue, [255; 3], 0.72);
         let (w, h) = CELL;
         // Cells are counted from the page's corner, so that streams run on from one shape to the next.
@@ -354,13 +367,10 @@ impl Painter<'_> {
                     continue;
                 }
                 let light = code_rain::light(column, row, self.step);
-                let paint = Paint { anti_alias: false, ..solid(if light == 1.0 { head } else { hue }, (0.16 + 0.84 * light) * bright) };
-                let (x, y) = (((cell.x + 1.0) * dpi).round(), ((cell.y + 1.0) * dpi).round());
+                let color = at((if light == 1.0 { head } else { hue }, (0.16 + 0.84 * light) * bright)).premultiply().to_color_u8();
+                let (x, y) = (((cell.x + 1.0) * dpi).round() as i32, ((cell.y + 1.0) * dpi).round() as i32);
                 for (dx, dy, long) in code_rain::dots(column, row, self.step) {
-                    let run = Rect::from_xywh(x + f32::from(dx) * dot, y + f32::from(dy) * dot, f32::from(long) * dot, dot);
-                    if let Some(run) = run {
-                        self.map.fill_rect(run, &paint, Transform::identity(), None);
-                    }
+                    lay(&mut self.map, (x + i32::from(dx) * dot, y + i32::from(dy) * dot), (i32::from(long) * dot, dot), color);
                 }
             }
         }
@@ -903,7 +913,7 @@ mod tests {
         for key in ["midnight", "slate", "vaporwave", "nyan", "doge", "lsd", "shroomz", "matrix"] {
             let look = looks.iter().find(|l| l.key == key).unwrap().clone();
             for size in [Size::new(900.0, 600.0), Size::new(60.0, 40.0)] {
-                let page = paint(Wanted { size, dpi: 1.25, look: look.clone(), clear: 1.0, cards: cards.clone() });
+                let page = paint(Wanted { size, dpi: 1.25, look: look.clone(), clear: 1.0, step: 0, cards: cards.clone() });
                 assert!(page.words.iter().all(|w| w.x.is_finite() && w.y.is_finite()), "{key}");
             }
         }
@@ -925,7 +935,7 @@ mod tests {
         for look in looks.iter().filter(|l| ["aide", "matrix", "shroomz", "lsd"].contains(&l.key.as_str())) {
             let start = std::time::Instant::now();
             for _ in 0..10 {
-                paint(Wanted { size: Size::new(1500.0, 800.0), dpi: 1.0, look: look.clone(), clear: 1.0, cards: cards.clone() });
+                paint(Wanted { size: Size::new(1500.0, 800.0), dpi: 1.0, look: look.clone(), clear: 1.0, step: 0, cards: cards.clone() });
             }
             println!("{:8} {:.1} ms", look.key, start.elapsed().as_secs_f64() * 100.0);
         }

@@ -582,7 +582,8 @@ A style changes the whole app, its terminals and its graphs. There are 28:
 Abyss, AIDE, Blackout, Campfire, Catppuccin, 80s Corpo, Disco, Doge, Dracula, Ember, Forest, Growing World, Gruvbox, Hot Dog Stand, Lava Lamp,
 LSD, Matrix, Midnight, Nord, Nyan Cat, Orchid, Quote Box, Shroomz, Slate, Sunrise & Sunset, Test Weather, Tokyo Night, Vaporwave.
 
-Two styles are alive. The pictures are behind the graphs (Alt+G):
+Three styles are alive while the graphs (Alt+G) are open. Settings, Window, Motion stops them:
+- **Matrix:** falling code in and behind the graphs.
 - **Growing World:** a forest that grows with your commits and finished roadmap items, from bare soil to trees, a deer and a hut.
 - **Test Weather:** a storm while an agent's tests fail, a rainbow when they pass again, and sun after that. The app's colors change with it.
 
