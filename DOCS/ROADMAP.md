@@ -104,6 +104,7 @@ starting, claim what you take, and don't duplicate.
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
 | Animated graphs always move | 🚧 to check | kc / main | |
+| No resume questions from Claude Code when agents start again | 🚧 to check | kc / main | |
 | Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.5 is on GitHub, in our apt source and on the AUR as `aide-git`. `aide-bin` on the AUR waits for a Package Maintainer to approve the adoption |
 | Landing page at kc01-8.github.io/AIDE | 🚧 online, to check | kc / main | https://kc01-8.github.io/AIDE/ |
 | Laptop test | 🔲 | — | `bench.sh` in `timeline-test/`, `terminal-test/` and `aide/` on a machine without a graphics card |

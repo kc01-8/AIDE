@@ -141,3 +141,38 @@ impl Work {
         parts.into_iter().flatten().collect::<Vec<_>>().join(", ")
     }
 }
+
+/// The key that goes on with the whole conversation, while Claude Code asks about that and nothing else. Takes the
+/// screen without its spaces. The question is the last thing on it, so talk about the question is none. A small
+/// terminal shows only the first choice.
+pub fn resume_key(letters: &str) -> Option<&'static str> {
+    let asks = |end: &str, choice: &str| {
+        let Some(above) = letters.strip_suffix(end) else { return false };
+        above.rfind(choice).is_some_and(|at| above[at..].chars().count() < 250)
+    };
+    if asks("entertoconfirm·esctoresume", "1.Resume") {
+        Some("1")
+    } else if asks("entertoconfirm·esctocancel", "1.Resumefromsummary") {
+        Some("2")
+    } else {
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_resume_question_gets_an_answer() {
+        let ask = "Resumethisconversation?Thisconversationhasbeeninactivefor2h.❯1.Resume2.StartanewconversationClaudecanlookthisoneupentertoconfirm·esctoresume";
+        let long = "Resumingfromasummaryusesless.❯1.Resumefromsummary(instant,recommended)2.Resumefullsessionas-is3.Don'taskagainentertoconfirm·esctocancel";
+        assert_eq!((resume_key(ask), resume_key(long)), (Some("1"), Some("2")));
+        let small = ["❯1.Resume↑1morelineentertoconfirm·esctoresume", "❯1.Resumefromsummary(instant,recommended)↑1morelineentertoconfirm·esctocancel"];
+        assert_eq!(small.map(resume_key), [Some("1"), Some("2")]);
+        // Said in a conversation, and another question with the same last line.
+        assert_eq!(resume_key(&format!("{ask}❯automodeon")), None);
+        assert_eq!(resume_key("Trustthisfolder?1.Yes2.Noentertoconfirm·esctocancel"), None);
+        assert_eq!(resume_key(&format!("{long}{}1.Yes2.Noentertoconfirm·esctocancel", "x".repeat(300))), None);
+    }
+}

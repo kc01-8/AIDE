@@ -456,7 +456,8 @@ AIDE stays in the tray and the agents go on. Click the icon to show the window o
 A yellow light on the icon means an agent needs you. Without a project there is no icon, and closing the window ends AIDE.
 
 Quit ends every agent and closes AIDE. The next start opens the same agents, and each goes on with its last conversation, also after
-restarting the PC. `/clear` begins a new one, and Settings, Window turns this off with "Resume on startup". To have the window's x end AIDE instead, turn off "Close to tray" in Settings.
+restarting the PC. Claude Code's question whether to resume a long conversation is
+answered for you. `/clear` begins a new one, and Settings, Window turns this off with "Resume on startup". To have the window's x end AIDE instead, turn off "Close to tray" in Settings.
 
 #### Notifications
 While you are in another window, your desktop tells you when an agent needs you or has finished. Click the message to go to that agent. For work

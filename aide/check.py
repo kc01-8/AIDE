@@ -163,6 +163,16 @@ try:
         app = start()
         time.sleep(1.5)
         shot("again")  # The same four, and Alpha finished counting.
+        # Stand-ins for the two questions Claude Code asks when it goes on with a long conversation.
+        for n, name, choices, end in ((3, "long", "1. Resume\n  2. Start a new conversation", "resume"),
+                                      (4, "summary", "1. Resume from summary\n  2. Resume full session as-is\n  3. Don't ask again", "cancel")):
+            with open(f"{home}/{name}.sh", "w") as f:
+                f.write(f"clear\ncat <<'E'\n> {choices}\n\nE\nprintf 'enter to confirm · esc to {end}'\nread -rsn1 -t 6 k\necho \"$k\" > {home}/{name}.key\n")
+            key(f"Alt_L+{n}")
+            write(f"bash {home}/{name}.sh\n")
+        time.sleep(1.5)
+        keys = [open(f"{home}/{n}.key").read().strip() if os.path.exists(f"{home}/{n}.key") else None for n in ("long", "summary")]
+        expect(f"questions about resuming are answered {keys}", keys == ["1", "2"])
         key("Alt_L+2")
         write("exit\n")
         time.sleep(0.6)

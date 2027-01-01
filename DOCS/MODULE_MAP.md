@@ -116,7 +116,7 @@
 ### src/graphs.rs — `Sheet { page, dpi, version }` puts a painted page on the window; `Picker { place, at }` is the list (`.view(...)`, `.scroll(...)`)
 
 ### src/agent.rs — `name(i)`, `name_in(place, i)`, `within(place, work)`, `visit(place)`, `rename(place, names)`, `named(word)`, `bad_name(name)`, `color(i)`, `State { Unknown, Ready, Working, Waiting, Finished }` (`::read(word)`, `.words()`, `.busy()`)
-- `Work { commits, files }` (`.any()`, `.words()`).
+- `Work { commits, files }` (`.any()`, `.words()`). `resume_key(letters)`: what to press when Claude Code asks whether to resume.
 
 ### src/scene.rs — what is behind the graphs in some styles: `Scene { World, Weather }`, `Weather`, `weather(steps)`, `lit(look, weather)`
 - `Wanted { scene, size, growth, weather, step, ... }`, `paint(&Wanted) -> Handle`, `FRAME`.

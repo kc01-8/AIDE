@@ -77,7 +77,7 @@ use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use terminal::editor;
 use terminal::measure::{self, Stats};
 use terminal::session::Event;
@@ -135,6 +135,8 @@ enum Corner {
         session: Box<Session>,
         title: String,
         run: u32,
+        /// When, until it can no longer be asking whether to resume. None if it is not to be answered.
+        opened: Option<Instant>,
     },
 }
 
@@ -298,6 +300,8 @@ enum Message {
     KeepComment,
     SendComments(Option<usize>),
     Deliver(Delivery),
+    /// Agent, run and how often it was answered.
+    Resume(usize, u32, u8),
     States([State; 4]),
     Usage(Box<Usage>),
     Plan(Plan),
@@ -745,7 +749,7 @@ impl Message {
     fn within(self, serial: u32) -> Self {
         use Message::*;
         match self {
-            Found(..) | Trusted | Ready(..) | Terminal(..) | Accepted(..) | Discarded(..) | Changes(..) | Fresh(..) | Using(..) | GitHub(..) | Pulled(..) | Deliver(..) | States(..) | Usage(..)
+            Found(..) | Trusted | Ready(..) | Terminal(..) | Resume(..) | Accepted(..) | Discarded(..) | Changes(..) | Fresh(..) | Using(..) | GitHub(..) | Pulled(..) | Deliver(..) | States(..) | Usage(..)
             | Board(..) | Steps(..) | Counted(..) | Moved | History(..) | Look(..) | Work(..) | Chosen(..) | Crew(..) | Offered(..) | Moving(..) => In(serial, Box::new(self)),
             other => other,
         }
@@ -1287,7 +1291,8 @@ impl App {
         let (session, events) = Session::new(name, command, None);
         self.runs += 1;
         let run = self.runs;
-        self.here.corners[i] = Corner::Open { session: session.into(), title: String::new(), run };
+        let opened = self.settings.resume.then(Instant::now);
+        self.here.corners[i] = Corner::Open { session: session.into(), title: String::new(), run, opened };
         Task::run(events, move |e| Message::Terminal(i, run, e))
     }
 
@@ -1446,6 +1451,7 @@ impl App {
                 self.settle();
             }
             Message::Terminal(i, run, event) => return self.terminal(i, run, event),
+            Message::Resume(i, run, tries) => return self.resume(i, run, tries),
             Message::Focus(i) => {
                 self.here.focus = i;
                 return self.go(Spot::Agent);
@@ -2995,15 +3001,23 @@ impl App {
     }
 
     fn terminal(&mut self, i: usize, run: u32, event: Event) -> Task<Message> {
-        let Corner::Open { session, title, run: now } = &mut self.here.corners[i] else {
+        let Corner::Open { session, title, run: now, opened } = &mut self.here.corners[i] else {
             return Task::none();
         };
         // While quitting, which agents were open stays remembered for the next start.
         if *now != run || self.quitting {
             return Task::none();
         }
+        let mut answer = Task::none();
         match session.handle(event) {
-            Reply::Nothing => {}
+            Reply::Nothing => {
+                // The question comes soon after the start, or not at all.
+                *opened = opened.filter(|o| o.elapsed() < Duration::from_secs(60));
+                if opened.is_some() && agent::resume_key(&session.letters()).is_some() {
+                    *opened = None;
+                    answer = later(Duration::from_millis(300), Message::Resume(i, run, 0));
+                }
+            }
             Reply::Title(new) => *title = new,
             Reply::Copy(text) => return clipboard::write(text),
             Reply::CopySelected(text) => return clipboard::write_primary(text),
@@ -3030,7 +3044,19 @@ impl App {
             }
         }
         // It did something, so its files may have changed.
-        self.look(i)
+        Task::batch([answer, self.look(i)])
+    }
+
+    /// Has Claude Code go on with the whole conversation if it asks whether to. Resume on startup already says so.
+    fn resume(&mut self, i: usize, run: u32, tries: u8) -> Task<Message> {
+        let Corner::Open { session, run: now, .. } = &self.here.corners[i] else { return Task::none() };
+        match agent::resume_key(&session.letters()) {
+            Some(key) if *now == run && tries < 5 => {
+                session.send(key.as_bytes());
+                later(Duration::from_millis(800), Message::Resume(i, run, tries + 1))
+            }
+            _ => Task::none(),
+        }
     }
 
     /// Takes the last agent out of the window. Its session stays, so it comes back as it was.

@@ -13,6 +13,12 @@
 
 ---
 
+## 2027-01-01 — No resume questions at the start
+
+- **Agents go straight on with their last conversation.** Claude Code asked "Resume this conversation?" or offered a summary in each of them after a
+  long break. With Resume on startup on, AIDE answers for the whole conversation.
+- Code: `agent::resume_key`.
+
 ## 2027-01-01 — Animated graphs always move
 
 - **Matrix, Growing World and Test Weather keep moving** for as long as the graphs are open. Matrix's code only fell when the project changed, and
