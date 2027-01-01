@@ -126,7 +126,7 @@
 ### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `.coming() -> Coming` (running, queued), `ahead(steps, coming, Due { tests, docs, git, claimed, unsaved, lead }) -> Vec<Ahead>` (what comes next, never empty), `Step { time, words, act }`, `tested(steps) -> Tested`
 - `Act { Task, Tool, Passed, Failed, Docs, Edit }`, `Act::COLORED`. Ignored test `real_record` counts them in a real record (`AIDE_RECORD`).
 
-### src/claim.rs — roadmap claims: `Claim { title, owner, agent, mine, done }`, `Mode { Shared, Local, Off }`
+### src/claim.rs — roadmap claims, `settle(project, mode)` closes those whose work is in: `Claim { title, owner, agent, mine, done }`, `Mode { Shared, Local, Off }`
 `all(project)` — cheap, no network. `sync(project)` — with the Git server, slow. `accepted`, `discarded`. `run(args)` — `--claim TITLE`,
 `--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `lend(project, i, text)`: a job from agent 1, `cannot_lend(folder)`. `MESSAGE` begins its commits.
 
@@ -182,6 +182,7 @@
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
 - Slow, run git: `.work(i)`, `.changes(i) -> Result<diff>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`, `.save_turn(i)` (commits after a turn), `.save_loose(i, about)`, `.renew(i, claims)`.
 - `AGENTS`, `branch(i)`, `accepted(title, by, second)` (whose work a merge brought in), `retitled(title, i, name)`, `TRAILER`. `hash` names folders on disk and must never change.
+- `copy_of(agent)`: the folder of an agent's copy, by the last part of its branch
 
 ### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, layout, team, names, colors, actions, keys, master, suggestions, background, ... }`
 - `change(file, &[Change])` — writes settings and keeps the user's comments. `Change::new(path, value)`, `::none(path)`.

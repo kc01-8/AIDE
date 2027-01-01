@@ -123,6 +123,8 @@ Rules for everything built here:
   without files or parents: pushing the agent's commit would push the user's unpushed work with it.
 - **Refs of claims:** `claims/` made here, `shared/` what the server had, `accepted/` the merge that brought the work in. A claim stays
   until the server has that merge, or others would begin again. `.git/aide-place` tells this clone's claims from others'.
+- **A claim is done once its work is in the project, not once its agent was accepted:** agent 1 merges the others' work. `claim::settle` closes those whose
+  first commit and branch are both in HEAD, if the row is finished or the agent is not busy. It runs before a row is refused, and with each sync.
 - **Everything about claims that uses the network is in `claim::net`:** it asks for no password, gives up after 25 s, and skips the
   project's own hooks.
 - **Everything about GitHub goes through the program `gh`** (`github.rs`), so AIDE holds no login. One thread per project asks every 60 s, or
@@ -353,7 +355,8 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
   that is working or asking something cannot be removed, because nobody would see it.
 - **A session started before its hooks existed shows as "open"** and gets no light until it is started again.
 - **Claude Code's `Stop` hook does not run on Escape;** the `Interrupt` hook does. Both are needed for a correct light.
-- **What is right of NOW is drawn beside the canvas**, as text and small boxes after each line's name, for as long as there is room. It is not part of
+- **What is right of NOW is drawn beside the canvas**, as text and small boxes from the dot on, for as long as there is
+  room before the names, which sit at the right edge and leave it with Now. It is not part of
   the history, so the camera still ends at Now. `steps::ahead` only says "tests" or "docs" is due after an edit, if the project has them, and "build" only if
   the agent built before. Messages that wait come from `queue-operation` lines of the session's record.
 - **Agents sign as `NAME:AGENT`** through `GIT_AUTHOR_NAME` in their session (`Project::signed`), so only sessions opened since then do. The committer and the

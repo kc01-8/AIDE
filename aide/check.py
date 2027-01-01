@@ -668,6 +668,45 @@ try:
         expect(f"after the push it is given back {left}", "Tea" not in left and "Honey" not in left and "Coffee" in left)
         aide(theirs, "--claim", "--release", env=sams)
         expect("an agent can give back its own", "Coffee" not in on_server())
+        # Agent 1 merges Bravo's finished work and is accepted. Bravo itself never is, and nothing is pushed.
+        with open(f"{repo}/DOCS/ROADMAP.md", "a") as f:
+            f.write('| Cups | 🔲 | — | |\n| Plates | 🔲 | — | After: "Cups" |\n')
+        git("commit", "-q", "-am", "More rows")
+        for where in (alpha, bravo, charlie):
+            aide(where, "--claim", "--release")
+            git("-C", where, "reset", "-q", "--hard", git("rev-parse", "HEAD").strip())
+        aide(bravo, "--claim", "Cups")
+        with open(f"{bravo}/DOCS/ROADMAP.md") as f:
+            text = f.read()
+        with open(f"{bravo}/DOCS/ROADMAP.md", "w") as f:
+            f.write(text.replace("| Cups | 🚧", "| Cups | ✅"))
+        with open(f"{home}/run/aide/{folder}-bravo.status", "w") as f:
+            f.write("waiting\n")
+        git("-C", bravo, "commit", "-q", "-am", "Cups are done")
+        git("-C", alpha, "merge", "-q", "aide/bravo")
+        code, said = aide(charlie, "--claim", "Plates")
+        expect(f"a row waits for the one before it: {said}", code == 1 and "has not been accepted" in said)
+        time.sleep(3)
+        key("Alt_L+Up")
+        write("accept alpha")
+        time.sleep(0.3)
+        key("Return")
+        time.sleep(2)
+        code, said = aide(charlie, "--claim", "Plates")
+        expect(f"once it came in through Alpha, the next one is free: {said}", code == 0 and "✅" in git("show", "HEAD:DOCS/ROADMAP.md"))
+        expect("and Bravo no longer holds it", guard(bravo, "Edit")[0] == 2)
+        # As an AIDE before this left it: the claim is open, though the work is in.
+        key_of = [l.split() for l in git("for-each-ref", "--format=%(refname) %(contents:subject)", "refs/aide/claims").splitlines()]
+        for ref in (w[0] for w in key_of if w[-1] == "Cups"):
+            git("update-ref", "-d", ref.replace("claims", "accepted"))
+        aide(charlie, "--claim", "--release")
+        git("-C", charlie, "reset", "-q", "--hard", git("rev-parse", "HEAD").strip())
+        code, said = aide(charlie, "--claim", "Plates")
+        expect(f"a claim that was stuck already comes loose: {said}", code == 0)
+        # Work that only began stays claimed.
+        aide(alpha, "--claim", "--new", "Spoons")
+        aide(bravo, "--claim", "Nothing like it")
+        expect("a claim that was just made stays", guard(alpha, "Edit")[0] == 0)
         os.makedirs(f"{home}/config/aide", exist_ok=True)
         with open(f"{home}/config/aide/settings.toml", "w") as f:
             f.write('claims = "off"\n')

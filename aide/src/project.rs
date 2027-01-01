@@ -173,6 +173,11 @@ impl Project {
         copy.file_name().filter(|_| same).map(|n| n.to_string_lossy().into_owned())
     }
 
+    /// The copy of an agent, by the last part of its branch.
+    pub fn copy_of(&self, agent: &str) -> Option<PathBuf> {
+        Some(data().ok()?.join("worktrees").join(&self.id).join(agent))
+    }
+
     /// Git in the project itself.
     pub fn git(&self, args: &[&str]) -> Result<String, String> {
         git(&self.root, args)

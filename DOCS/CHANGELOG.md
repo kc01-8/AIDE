@@ -13,6 +13,17 @@
 
 ---
 
+## 2027-01-01 — Agents no longer wait for work that is already in
+
+- **Claims close when the work is in the project, whichever way it got there.** When agent 1 merged the others' work and you accepted agent 1, the
+  others' claims stayed open. Every row after theirs was refused, and the agents stopped to ask you. Claims that are stuck now come loose by themselves.
+- **A refused claim says what it waits for.** "Not in the project yet" made agents think you had to push.
+- Code: `claim::settle`, `Project::copy_of`.
+
+## 2027-01-01 — Timeline: names at the right edge
+
+- **What comes next starts right at the dot of its line,** and the names are at the right edge of the timeline.
+
 ## 2027-01-01 — No resume questions at the start
 
 - **Agents go straight on with their last conversation.** Claude Code asked "Resume this conversation?" or offered a summary in each of them after a

@@ -6,6 +6,7 @@
 //! or agents never get the same row. What is shared holds the title and the name of who has it, and
 //! none of the project's own commits.
 
+use crate::agent::State;
 use crate::project::{AGENTS, Project};
 use serde_json::Value;
 use std::collections::HashMap;
@@ -450,9 +451,16 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
     if let Some(who) = elsewhere.iter().find_map(|text| taken(text, &title, &me)) {
         return Err(format!("\"{title}\" is taken: the roadmap says {who} has it. Pick another row, or ask the user."));
     }
+    settle(project, mode);
     let line = row.and_then(|r| text.lines().nth(r.line)).unwrap_or_default();
-    if let Some(first) = blocked(line, &elsewhere[0], &all(project)) {
-        return Err(format!("\"{title}\" waits for \"{first}\", which is not in the project yet. Pick another row, or ask the user."));
+    let claims = all(project);
+    if let Some(first) = blocked(line, &elsewhere[0], &claims) {
+        let why = match claims.iter().find(|c| c.is(&first) && !c.done) {
+            Some(c) if c.mine => format!("{}'s work on it has not been accepted in AIDE yet. Pushing makes no difference", c.agent),
+            Some(c) => format!("{} / {} still has it", c.owner, c.agent),
+            None => "its row in the project's roadmap is not finished".into(),
+        };
+        return Err(format!("\"{title}\" waits for \"{first}\": {why}. Pick another row, or ask the user."));
     }
     let own = |c: &Claim| c.is_of(agent);
     let holder = |key: &str| all(project).into_iter().find(|c| c.key == key);
@@ -543,14 +551,48 @@ pub fn discarded(project: &Project, agent: &str, mode: Mode) {
 /// Agent's work is in the project now. Others need to know that somebody did it until the server has
 /// it too, or they would begin again.
 pub fn accepted(project: &Project, agent: &str, mode: Mode) {
-    let shares = mode == Mode::Shared && Server::of(project).is_some();
     for c in all(project).iter().filter(|c| c.is_of(agent)) {
-        let _ = match shares {
-            true => project.git(&["update-ref", &format!("{DONE}{}", c.key), "HEAD"]).map(drop),
-            false => drop_here(project, c),
-        };
+        done(project, c, mode);
     }
     note(project, agent);
+    settle(project, mode);
+}
+
+fn done(project: &Project, c: &Claim, mode: Mode) {
+    let _ = match mode == Mode::Shared && Server::of(project).is_some() {
+        true => project.git(&["update-ref", &format!("{DONE}{}", c.key), "HEAD"]).map(drop),
+        false => drop_here(project, c),
+    };
+}
+
+/// Closes the claims whose work came into the project without the agent being accepted itself: agent 1 merged it
+/// and was accepted, or someone merged the branch by hand. Otherwise the rows after it would stay locked.
+pub fn settle(project: &Project, mode: Mode) {
+    let open: Vec<Claim> = all(project).into_iter().filter(|c| c.mine && !c.done).collect();
+    if open.is_empty() {
+        return;
+    }
+    let roadmap = project.git(&["show", &format!("HEAD:{ROADMAP}")]).unwrap_or_default();
+    let rows = rows(&roadmap).0;
+    for c in open.iter().filter(|c| is_in(project, c)) {
+        // Before its row is finished the agent may still be at it.
+        let ready = rows.iter().any(|r| key(&r.title) == c.key && finished(&r.status));
+        let busy = || terminal::keep::status_file(&project.session_of(&c.agent)).ok().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| State::read(&s).busy());
+        if ready || !busy() {
+            done(project, c, mode);
+            note(project, &c.agent);
+        }
+    }
+}
+
+/// Whether all the agent did since it made this claim is in the project.
+fn is_in(project: &Project, c: &Claim) -> bool {
+    // A claim begins with a commit of its name, so one that was only just made is not in.
+    let name = format!("{MESSAGE}{}", c.title);
+    let begun = project.git(&["log", "-F", &format!("--grep={name}"), &format!("--since={}", c.time - 1), "--format=%s", "HEAD"]);
+    let in_head = || project.git(&["merge-base", "--is-ancestor", &format!("refs/heads/aide/{}", c.agent), "HEAD"]).is_ok();
+    let clean = || project.copy_of(&c.agent).is_some_and(|copy| !copy.is_dir() || Project::git_in(&copy, &["status", "--porcelain"]).is_ok_and(|s| s.is_empty()));
+    begun.is_ok_and(|log| log.lines().any(|l| l == name)) && in_head() && clean()
 }
 
 /// Tells the server what is new here and the other way round. Returns what the user should know.

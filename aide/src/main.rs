@@ -729,7 +729,9 @@ fn watch(project: &Project, on: impl Fn() -> bool, tell: impl Fn(Message)) {
 fn keep_shared(project: &Project, asked: &std::sync::mpsc::Receiver<()>, tell: impl Fn(String) -> bool) {
     let mut last = None;
     loop {
-        let result = if claim::mode() == claim::Mode::Shared { claim::sync(project) } else { Ok(None) };
+        let mode = claim::mode();
+        claim::settle(project, mode);
+        let result = if mode == claim::Mode::Shared { claim::sync(project) } else { Ok(None) };
         let wait = if result.is_ok() { 60 } else { 600 };
         let news = result.unwrap_or_else(|why| Some(format!("Roadmap claims are not shared: {why}")));
         if news != last && news.as_ref().is_some_and(|words| !tell(words.clone())) {

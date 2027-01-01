@@ -201,7 +201,7 @@ in the roadmap they have.
 <summary>When a claim ends</summary>
 <blockquote>
 
-A claim ends when you discard the work, or accept it and push. An agent can also give it back if you tell it to. Settings, Roadmap claims can
+A claim ends when you discard the work, or accept it and push. Accepting agent 1 is enough for work it merged from the others. An agent can also give it back if you tell it to. Settings, Roadmap claims can
 keep claims on this PC or turn them off.
 
 </blockquote>
@@ -429,7 +429,7 @@ Drag or use the arrows to move, the wheel or `+` and `-` to zoom, and End to com
 <summary>What comes next</summary>
 <blockquote>
 
-Faint and dotted, to the right of Now, is what comes next. For a working agent that is a build or tests it is running, then edits, a build, tests,
+Faint and dotted, from the dot at Now on, is what comes next. The names are at the right edge. For a working agent that is a build or tests it is running, then edits, a build, tests,
 docs and a commit, as far as they are still due, and the messages that wait for it. An agent that works for agent 1 ends with its report. For your
 project it is what the roadmap has next.
 

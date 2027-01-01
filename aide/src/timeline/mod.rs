@@ -56,6 +56,8 @@ const DOTS: f32 = 32.0;
 /// Where Now rests, along the width. The room after it is for what is going on.
 const ANCHOR: f32 = 0.74;
 const MOST: f64 = 240.0;
+/// For words that stay where they are put.
+const FREE: (f32, f32) = (f32::MIN, f32::MAX);
 
 fn focus(full: bool) -> f32 {
     if full { FOCUS_FULL } else { FOCUS }
@@ -365,14 +367,15 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
         };
         let mut words = s.words.borrow_mut();
         words.next_frame(s.animating);
-        // Gives the places it starts and ends at. What would go past `end` moves to the left, or is left out.
-        let mut fit = |r: &mut Renderer, content: &str, x: f32, y: f32, end: f32, may_move: bool, color, alpha: f32| {
+        // Gives the places it starts and ends at. What would go past `end` moves to the left, as far as `least`, or is
+        // left out.
+        let mut fit = |r: &mut Renderer, content: &str, x: f32, y: f32, (least, end): (f32, f32), may_move: bool, color, alpha: f32| {
             let mut p = words.get(content, LABEL * self.dpi, color, alpha)?;
             let most = end - (p.x + p.w) as f32 / self.dpi;
             if x > most && !may_move {
                 return None;
             }
-            let x = x.min(most);
+            let x = x.min(most).max(least);
             p.x += ((x - bounds.x) * self.dpi).round() as i64;
             p.y += ((y - bounds.y) * self.dpi).round() as i64;
             let to = x + (p.w as f32) / self.dpi;
@@ -449,7 +452,7 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                     let x = (start + if b.fork.is_some() { 27.0 } else { 0.0 }).max(bounds.x + 10.0);
                     let color = scene::tint(h, b.who.unwrap_or(0), agent);
                     if names.iter().all(|&(from, to)| x > to + 8.0 || x + 40.0 < from)
-                        && let Some(at) = fit(r, &name, x, lane_y + 8.0, now - 8.0, false, color, 1.0)
+                        && let Some(at) = fit(r, &name, x, lane_y + 8.0, (f32::MIN, now - 8.0), false, color, 1.0)
                     {
                         names.push(at);
                     }
@@ -462,7 +465,7 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                     let c = &h.commits[c];
                     let a = if c.level == Level::Commit { 0.6 } else { 0.95 };
                     let y = lane_y - 22.0 - up as f32 * ROW;
-                    if let Some((x, _)) = fit(r, &c.label, x_of(c.x) - 3.0, y, end[up], i == 0, main, a) {
+                    if let Some((x, _)) = fit(r, &c.label, x_of(c.x) - 3.0, y, (f32::MIN, end[up]), i == 0, main, a) {
                         end[up] = x - 8.0;
                         if up > 0 {
                             // From the name down to its dot.
@@ -472,9 +475,6 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                 }
             }
 
-            let mut write = |r: &mut Renderer, content: &str, x: f32, y: f32, color, alpha: f32| {
-                fit(r, content, x, y, f32::INFINITY, false, color, alpha).map(|(_, to)| to)
-            };
             // A bar from one agent to the other, where both are now.
             let at = |i: usize| h.branches.iter().find(|b| b.agent == Some(i)).map(|b| focus + ((b.lane as f64 - top) * row) as f32);
             for (n, o) in self.overlaps.iter().enumerate() {
@@ -501,7 +501,9 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                     Some(i) => (self.notes[i].as_str(), colors.agents[i]),
                     None => ("Your project", main),
                 };
-                let Some(mut x) = write(r, words, x_of(last.x) + 16.0, y - LABEL * 0.7, color, 1.0) else { continue };
+                // At the right edge, or beyond it while Now is that far to the right.
+                let node = x_of(last.x);
+                let Some((mut end, _)) = fit(r, words, f32::MAX, y - LABEL * 0.7, (node + 16.0, bounds.x + bounds.width - 12.0), true, color, 1.0) else { continue };
                 for o in &self.overlaps {
                     let other = match b.agent {
                         Some(i) if i == o.agents.0 => o.agents.1,
@@ -513,22 +515,26 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                         more => format!("{} files", more.len()),
                     };
                     let words = format!("{files}: {} too", agent::name(other));
-                    let Some(to) = write(r, &words, x + 17.0, y - LABEL * 0.7, colors.attention, 1.0) else { break };
-                    let area = Rectangle { x: x + 10.0, y: y - LABEL * 0.7 - 2.0, width: to - x - 3.0, height: LABEL * 1.4 + 4.0 };
+                    if end - 17.0 - words.chars().count() as f32 * LABEL * 0.62 < node + 16.0 {
+                        break;
+                    }
+                    let Some((from, to)) = fit(r, &words, f32::MAX, y - LABEL * 0.7, (node, end - 17.0), true, colors.attention, 1.0) else { break };
+                    let area = Rectangle { x: from - 7.0, y: y - LABEL * 0.7 - 2.0, width: to - from + 14.0, height: LABEL * 1.4 + 4.0 };
                     if let Some(area) = area.intersection(&bounds) {
                         let border = iced::Border { color: style::color(colors.attention), width: 1.0, radius: 5.0.into() };
                         r.fill_quad(renderer::Quad { bounds: area, border, ..Default::default() }, Color { a: 0.18, ..style::color(colors.attention) });
                     }
-                    x = to + 7.0;
+                    end = from - 7.0;
                 }
-                // What is still to come, for as long as there is room.
+                // What is still to come, from the dot on, for as long as there is room.
+                let mut x = node;
                 let next = self.next.iter().map(|words| (words.as_str(), false));
                 let ahead = b.agent.map(|i| self.ahead[i].iter().map(|a| (a.words.as_str(), a.begun)));
                 let all: Vec<_> = ahead.map_or_else(|| next.collect(), Iterator::collect);
                 for (words, begun) in all {
                     let words = history::shorten(words);
                     let room = words.chars().count() as f32 * LABEL * 0.62 + DOTS + 16.0;
-                    if x + room > bounds.x + bounds.width - 8.0 {
+                    if x + room > end - 8.0 {
                         break;
                     }
                     let alpha = if begun { 0.75 } else { 0.42 };
@@ -544,7 +550,7 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
                         let inside = if begun { tint } else { Color::TRANSPARENT };
                         r.fill_quad(renderer::Quad { bounds: ring, border, ..Default::default() }, inside);
                     }
-                    let Some(to) = write(r, &words, x + DOTS + 11.0, y - LABEL * 0.7, color, alpha) else { break };
+                    let Some((_, to)) = fit(r, &words, x + DOTS + 11.0, y - LABEL * 0.7, FREE, false, color, alpha) else { break };
                     x = to;
                 }
             }
@@ -557,10 +563,10 @@ impl<M> Widget<M, Theme, Renderer> for Timeline<'_> {
             // Not over the word that marks Now.
             while unit <= (s.cam.x + after).min(h.end - 90.0 / s.cam.scale) {
                 let c = h.commits.partition_point(|c| c.x < unit).min(h.commits.len() - 1);
-                write(r, &h.commits[c].date, x_of(unit), bounds.y + 5.0, main, 0.4);
+                fit(r, &h.commits[c].date, x_of(unit), bounds.y + 5.0, FREE, false, main, 0.4);
                 unit += step;
             }
-            write(r, "NOW", x_of(h.end) + 7.0, bounds.y + 5.0, main, 0.8);
+            fit(r, "NOW", x_of(h.end) + 7.0, bounds.y + 5.0, FREE, false, main, 0.8);
         });
     }
 
