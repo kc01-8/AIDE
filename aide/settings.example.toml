@@ -8,7 +8,7 @@
 #   color    shown without an image, and laid over the image
 #   dim      how strongly the color covers the image, from 0 to 1 (0.7)
 #   opacity  how much it hides what is behind it, from 0 to 1 (1). Behind the
-#            whole app is your desktop, which needs Wayland
+#            whole app is your desktop
 #
 # To use one of these, remove the "#: " in front of its lines.
 
@@ -30,6 +30,9 @@ style = "aide"
 
 # Use your desktop's title bar and edges. Shows the next time AIDE opens.
 #: system_frame = true
+
+# Bends the whole window a little, like a fisheye lens.
+#: fisheye = true
 
 # The glow around what has the keys and around an agent that needs you, and whether
 # it glides from one to the next. New dots on the timeline pop in too.

@@ -13,6 +13,25 @@
 
 ---
 
+<!-- released 0.1.2 -->
+
+## 2027-01-01 — Fisheye effect, and window opacity on X11
+
+- **Fisheye effect** in Settings, Window: the whole window bulges a little. Off by default, and the same on X11 and Wayland.
+- **Window opacity works on X11 too.** The slider and Blur background were missing there without a word.
+- Blur background always shows. Where the desktop has no blur, as on GNOME, it says so.
+- Code: `lens.rs` in the renderer, `check.py fisheye`, `vendor/softbuffer`, `no_blur`. `Settings::make_solid` is gone. `tools/capture.py` can run an X11 program (`CAPTURE_X11=1`).
+
+## 2027-01-01 — Reference images, and Accept says what it did
+
+- **Reference images on Alt+I.** Categories, a grid that follows the size of the window, full size with a click, names, and a question before
+  deleting. Enter on a full-size image sends it to an agent, with a message if you like. Agents and the master prompt know all of them.
+- Add images with the file dialog or Ctrl+V, or put them into `DOCS/reference/CATEGORY/`.
+- **After Accept, the agent's title bar says what was merged,** or why it was not. Before, the buttons only went away.
+- docs-system 1.3.0 knows `DOCS/reference/`.
+- Checks type underscores. Folders with one in their name failed by chance.
+- Code: `images.rs`, `images_page.rs`, `dialog::{images, paths}`, `Order::Images`, `Space.outcome`, `check.py images`. `keep::command` has `reads`.
+
 <!-- released 0.1.1 -->
 
 ## 2027-01-01 — New users no longer get stuck on the first start

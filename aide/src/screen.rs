@@ -12,6 +12,7 @@ use iced::keyboard::{
     key::{Code, Physical},
 };
 use iced::advanced::{Clipboard, Layout, Renderer as _, Shell, layout, mouse, overlay, renderer};
+use iced_tiny_skia::lens;
 use iced::{Border, Color, Element, Event, Length, Point, Rectangle, Renderer, Size, Theme, Vector, window};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,12 +29,16 @@ pub enum Spot {
     Start,
     /// The settings, waiting for a key to be pressed.
     Capture,
+    /// The reference images, who gets one, and another question about them.
+    Images,
+    Sending,
+    Asking,
 }
 
 impl Spot {
     /// On the page that lies over the agents.
     fn on_page(self) -> bool {
-        matches!(self, Self::Graphs | Self::Picker | Self::Settings | Self::Start | Self::Capture)
+        matches!(self, Self::Graphs | Self::Picker | Self::Settings | Self::Start | Self::Capture | Self::Images | Self::Sending | Self::Asking)
     }
 }
 
@@ -89,11 +94,20 @@ impl<M> Screen<'_, M> {
     fn has_keys(&self, child: usize) -> bool {
         match self.spot {
             Spot::Agent | Spot::Review => child == FIRST + self.focus,
-            Spot::Graphs | Spot::Picker | Spot::Capture => false,
-            Spot::Settings | Spot::Start => child == FIRST - 1,
+            Spot::Graphs | Spot::Picker | Spot::Capture | Spot::Images => false,
+            Spot::Settings | Spot::Start | Spot::Sending | Spot::Asking => child == FIRST - 1,
             Spot::Prompt => child == 1,
             Spot::Timeline => child == 2,
         }
+    }
+}
+
+/// Where the pointer is on the picture before the lens bends it.
+fn behind_lens(cursor: mouse::Cursor, window: Rectangle) -> mouse::Cursor {
+    match cursor {
+        mouse::Cursor::Available(p) => mouse::Cursor::Available(lens::at(p, window.size())),
+        mouse::Cursor::Levitating(p) => mouse::Cursor::Levitating(lens::at(p, window.size())),
+        mouse::Cursor::Unavailable => cursor,
     }
 }
 
@@ -151,6 +165,14 @@ impl<M> Widget<M, Theme, Renderer> for Screen<'_, M> {
         shell: &mut Shell<'_, M>,
         viewport: &Rectangle,
     ) {
+        let cursor = behind_lens(cursor, layout.bounds());
+        let moved = match event {
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                Some(Event::Mouse(mouse::Event::CursorMoved { position: lens::at(*position, layout.bounds().size()) }))
+            }
+            _ => None,
+        };
+        let event = moved.as_ref().unwrap_or(event);
         let overlay = self.overlay.is_some();
         match event {
             Event::Window(window::Event::RedrawRequested(now)) => {
@@ -172,6 +194,7 @@ impl<M> Widget<M, Theme, Renderer> for Screen<'_, M> {
                     let on = match self.spot {
                         Spot::Picker | Spot::Start => moves,
                         Spot::Review => moves || pages,
+                        Spot::Images => moves || matches!(physical_key, Physical::Code(Code::ArrowLeft | Code::ArrowRight)),
                         _ => false,
                     };
                     if !repeat || on && modifiers.is_empty() {
@@ -240,6 +263,7 @@ impl<M> Widget<M, Theme, Renderer> for Screen<'_, M> {
         viewport: &Rectangle,
         r: &Renderer,
     ) -> mouse::Interaction {
+        let cursor = behind_lens(cursor, layout.bounds());
         let children = self.children.iter().zip(&tree.children).zip(layout.children()).enumerate();
         children
             .filter(|(i, _)| self.shows(*i))
@@ -259,6 +283,7 @@ impl<M> Widget<M, Theme, Renderer> for Screen<'_, M> {
         viewport: &Rectangle,
     ) {
         let bounds = layout.bounds();
+        let cursor = behind_lens(cursor, bounds);
         for level in self.backdrops.iter().filter(|l| !l.is_empty()) {
             // Each level needs its own layer, or the renderer may put it above the next one.
             r.with_layer(bounds, |r| {

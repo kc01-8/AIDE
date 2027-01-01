@@ -182,6 +182,14 @@ Rules for everything built here:
 
 ---
 
+- **Reference images are only files,** `DOCS/reference/CATEGORY/NAME.png` in the project's own folder, also for agents in a worktree: they get full
+  paths, and a rule in their settings lets Claude Code read that folder without asking (`reads` of `keep::command`). Committing them is left to the
+  user, because they may be somebody else's pictures and the project may be public.
+- **Pictures are read two at a time off the drawing thread,** at exactly the size they are shown in (`App::load_images`). Small ones are kept while
+  AIDE runs.
+- **What a button did shows where it was clicked.** Accept once only said so in the prompt line, and it looked as if nothing had happened
+  (`Space.outcome`).
+
 ## 4. Conventions
 
 - **Red and green mean failing and passing only.** Never use them as decoration or branch colours.
@@ -296,8 +304,14 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
   garbles it.
 - **Left on an empty Claude Code prompt opens the list of all agents** and moves the session to the background, in any
   terminal. `disableAgentView: true` in a `--settings` file prevents it. It also turns off `claude attach`.
-- **A see-through window stops the app at once on X11:** the renderer refuses that pixel format. So `wayland()` decides, and
-  on X11 the app background is made solid.
+- **See-through windows on X11 need our copy of softbuffer** (`vendor/softbuffer`): the original refuses a window with an alpha channel, and the
+  app stops at once. `check.py clear` tries both X11 and Wayland.
+- **The fisheye effect bends finished pixels** (`lens.rs` in the renderer), so nothing that draws knows of it. The flat picture is kept, and only
+  what changed is bent again. `Screen` passes the pointer through `lens::at`, so a menu drawn outside of `Screen` (an Iced overlay) would need that too.
+  Edges stay in place, which keeps resizing at the window's edge right. Four agents redrawing all the time at 1920x1080 on two cores: about 50 frames
+  a second with it, 215 without (`bench.sh tui fisheye`).
+- **Only some desktops blur what is behind a window.** GNOME does not, and on X11 the window library cannot ask for it. `no_blur()` has the reason,
+  and Settings shows it in place of the switch.
 - **Each level of backgrounds is its own Iced layer,** because within a layer images always cover plain areas.
 - **A new worktree of a trusted project opens without Claude Code's trust question.** In an untrusted one every agent would ask, so only the first
   opens, and the others (`Space.held`) once the answer is in Claude Code's own file or the first agent reports something. AIDE never writes there.
@@ -360,8 +374,8 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
 cd aide
 cargo build --release && cargo test && cargo clippy
 target/release/aide PROJECT                # opens all four agents; --agents 1 only one
-./check.py use                             # or: commands, widgets, settings, scroll, keys, frame, agents, look, setup, first, anywhere, clear. Real keys and mouse, saves screenshots
-taskset -c 0-1 ./bench.sh agent images     # or: tui, flood, typing; plain or images
+./check.py use                             # or: commands, widgets, settings, scroll, keys, frame, agents, look, setup, first, anywhere, images, fisheye, clear. Real keys and mouse, saves screenshots
+taskset -c 0-1 ./bench.sh agent images     # or: tui, flood, typing; plain, images or fisheye
 
 cd terminal && cargo test                  # the library both programs use
 

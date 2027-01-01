@@ -98,7 +98,7 @@ fn enabled(list: &str) -> Vec<String> {
 /// The user's files stay as they are, and so do their sessions elsewhere.
 ///
 /// Left on an empty prompt would otherwise open the list of all agents, and move this one there.
-fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Option<&Asks>) -> String {
+fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Option<&Asks>, reads: Option<&Path>) -> String {
     let mut hooks: serde_json::Map<_, _> = EVENTS
         .iter()
         .map(|(event, only, word)| {
@@ -126,7 +126,8 @@ fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Opti
         add("Stop", "", json!({"type": "command", "command": asks.at_end, "timeout": 60}));
         let scripts: Vec<String> = [claim_script(), crew_script(), show_script()].into_iter().flatten().map(|s| text(&s)).collect();
         // Also without anything after it.
-        let may = scripts.iter().flat_map(|s| [format!("Bash({s})"), format!("Bash({s} *)")]).collect::<Vec<_>>();
+        let read = reads.map(|folder| format!("Read(/{}/**)", text(folder)));
+        let may = scripts.iter().flat_map(|s| [format!("Bash({s})"), format!("Bash({s} *)")]).chain(read).collect::<Vec<_>>();
         rules = json!({"allow": may});
         outside = json!({"excludedCommands": scripts.iter().flat_map(|s| [s.clone(), format!("{s} *")]).collect::<Vec<_>>()});
     }
@@ -368,7 +369,8 @@ fn other_end(socket: &std::os::unix::net::UnixStream) -> Option<i32> {
 /// `program`, or Claude Code if that is empty.
 ///
 /// `ours` is a plugin by name and folder, which goes along when the user does not have it. `first` is
-/// a shell script that runs in the session before the program, and gets that as its arguments.
+/// a shell script that runs in the session before the program, and gets that as its arguments. `reads` is a
+/// folder that Claude Code may read without asking.
 pub fn command(
     name: &str,
     program: Vec<String>,
@@ -377,6 +379,7 @@ pub fn command(
     first: Option<&Path>,
     vars: &[(&str, String)],
     resume: Option<&str>,
+    reads: Option<&Path>,
 ) -> Result<Vec<String>, String> {
     let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     if name.is_empty() || !name.chars().all(plain) {
@@ -410,7 +413,7 @@ pub fn command(
                 (Some(_), Some(copy)) => Some(claims(name, copy, &app()?)?),
                 _ => None,
             };
-            write(&settings, &claude_settings(&status_file(name)?, &usage, off, claims.as_ref()))?;
+            write(&settings, &claude_settings(&status_file(name)?, &usage, off, claims.as_ref(), reads))?;
         }
         if path::find("claude").is_none() {
             return Err("Claude Code was not found. Install it from code.claude.com, then open the agent again".into());
@@ -472,7 +475,7 @@ mod tests {
 
     #[test]
     fn claude_settings_cover_every_event() {
-        let made = claude_settings(Path::new("/run/a b/it's.status"), &["sh".into(), "a b".into()], &["x@y".into()], None);
+        let made = claude_settings(Path::new("/run/a b/it's.status"), &["sh".into(), "a b".into()], &["x@y".into()], None, None);
         let made: serde_json::Value = serde_json::from_str(&made).unwrap();
         let command = &made["hooks"]["PermissionRequest"][0]["hooks"][0]["command"];
         assert_eq!(command, r"echo waiting > '/run/a b/it'\''s.status'");

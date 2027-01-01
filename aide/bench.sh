@@ -1,6 +1,6 @@
 #!/bin/sh
 # Measures four agents on a private virtual display.
-# Usage: ./bench.sh [agent|tui|flood|typing] [plain|images] [options]
+# Usage: ./bench.sh [agent|tui|flood|typing] [plain|images|fisheye] [options]
 cd "$(dirname "$0")" || exit
 name=${1:-agent}
 look=${2:-plain}
@@ -8,6 +8,7 @@ look=${2:-plain}
 [ $# -gt 0 ] && shift
 dir=$(mktemp -d)
 : > "$dir/look.toml"
+[ "$look" != fisheye ] || echo "fisheye = true" > "$dir/look.toml"
 if [ "$look" = images ]; then
     magick -size 1920x1080 plasma:navy-orange "$dir/one.png"
     magick -size 960x540 plasma:green-yellow "$dir/two.png"

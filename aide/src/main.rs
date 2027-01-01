@@ -17,6 +17,8 @@ mod graphs;
 mod hotkeys;
 mod glow;
 mod icon;
+mod images;
+mod images_page;
 mod in_use;
 mod instance;
 mod keys;
@@ -35,6 +37,7 @@ mod settings_page;
 mod workspace;
 
 use glow::Ring;
+use images_page::Gallery;
 mod steps;
 mod style;
 mod team;
@@ -184,6 +187,7 @@ struct App {
     spot: Spot,
     plan: Plan,
     extras: Extras,
+    gallery: Gallery,
     specs: Arc<Specs>,
     sheet: Option<Arc<charts::Page>>,
     /// What is behind the graphs, and whether the next one is on its way.
@@ -333,6 +337,7 @@ enum Message {
     FolderPicked(Result<Option<PathBuf>, String>),
     /// The screen's size, if it is known yet, and how often that was asked.
     Screen(Option<Size>, u32),
+    Images(images_page::Act),
     PickImage,
     ImagePicked(Area, Result<Option<PathBuf>, String>),
     /// A slider moves, and is let go.
@@ -542,6 +547,7 @@ fn main() -> iced::Result {
         spot: if asks { Spot::Start } else { Spot::Agent },
         plan: Plan::default(),
         extras: Extras::default(),
+        gallery: Gallery::default(),
         specs: Arc::default(),
         sheet: None,
         sheets: 0,
@@ -613,12 +619,20 @@ fn main() -> iced::Result {
     .run()
 }
 
-/// Whether the window can be see-through. On X11 the renderer refuses such a window and stops.
-/// This is how the window library picks between the two.
+/// Whether the desktop runs on Wayland, not X11. This is how the window library picks between the two.
 fn wayland() -> bool {
     ["WAYLAND_DISPLAY", "WAYLAND_SOCKET"]
         .iter()
         .any(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+}
+
+/// Why the desktop cannot blur what is behind the window.
+fn no_blur() -> Option<&'static str> {
+    match std::env::var("XDG_CURRENT_DESKTOP") {
+        Ok(desktop) if desktop.to_uppercase().contains("GNOME") => Some("Not supported by GNOME"),
+        _ if !wayland() => Some("Not supported on X11"),
+        _ => None,
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -633,13 +647,10 @@ struct Loaded {
 impl Loaded {
     fn from(file: &Path) -> Self {
         let folder = file.parent().unwrap_or(Path::new(""));
-        let mut settings = Settings::load(file);
+        let settings = Settings::load(file);
         let (looks, mut wrong) = style::load(&folder.join("styles"));
         let (teams, bad) = team::load(&folder.join("agents"));
         wrong.extend(bad);
-        if !wayland() && settings.as_mut().is_ok_and(Settings::make_solid) {
-            wrong.push("A see-through window needs Wayland, so this one is solid.".into());
-        }
         let specs = match std::fs::read_to_string(folder.join("graphs.toml")) {
             Ok(text) => Specs::parse(&text),
             Err(_) => Ok(Specs::default()),
@@ -800,6 +811,9 @@ fn app_key(spot: Spot, key: &Physical, mods: Modifiers) -> Option<Message> {
     if spot == Spot::Review && *key == ENTER && mods == Modifiers::CTRL {
         return Some(Message::SendComments(None));
     }
+    if spot == Spot::Images && *key == Physical::Code(Code::KeyV) && mods == Modifiers::CTRL {
+        return Some(Message::Images(images_page::Act::Paste));
+    }
     if !mods.is_empty() {
         return None;
     }
@@ -814,6 +828,9 @@ fn app_key(spot: Spot, key: &Physical, mods: Modifiers) -> Option<Message> {
         Spot::Start => matches!(*key, ESCAPE | UP | DOWN),
         Spot::Prompt => matches!(*key, ESCAPE | TAB | UP),
         Spot::Timeline | Spot::Settings => *key == ESCAPE,
+        Spot::Images => matches!(*key, ESCAPE | UP | DOWN | LEFT | ENTER | Physical::Code(Code::ArrowRight | Code::Delete | Code::Backspace | Code::NumpadEnter)),
+        Spot::Sending => matches!(*key, ESCAPE | UP | DOWN | LEFT | ENTER | Physical::Code(Code::ArrowRight | Code::NumpadEnter)),
+        Spot::Asking => matches!(*key, ESCAPE | TAB | ENTER | Physical::Code(Code::NumpadEnter)),
     };
     takes.then_some(Message::Key(*key))
 }
@@ -841,7 +858,7 @@ impl App {
             maximized: self.maximized,
             decorations: !self.own_frame,
             // Always, so that opacity can be changed while it is open.
-            transparent: wayland(),
+            transparent: true,
             blur: self.settings.blur,
             icon: icon::icon(),
             platform_specific: window::settings::PlatformSpecific {
@@ -1484,10 +1501,11 @@ impl App {
                     self.look_up();
                     self.tell_lead(format!("The person accepted {}. It is in the project now.", theirs(i)));
                 }
-                self.here.notice = Some(match result {
-                    Ok(()) => format!("{} accepted", agent::name(i)),
-                    Err(why) => format!("{} not accepted: {why}", agent::name(i)),
+                self.here.outcome[i] = Some(match result {
+                    Ok(()) => (format!("Merged into your project: {}", self.here.work[i].words()), true),
+                    Err(why) => (format!("Not merged: {why}"), false),
                 });
+                self.here.notice = None;
                 return self.look(i);
             }
             Message::Discarded(i, result) => {
@@ -1554,6 +1572,9 @@ impl App {
                 let changed: Vec<_> = (0..4).filter(|&i| new[i] != self.here.states[i]).collect();
                 for &i in changed.iter().filter(|&&i| new[i] == State::Finished) {
                     self.here.finished[i] += 1;
+                }
+                for &i in changed.iter().filter(|&&i| new[i] == State::Working) {
+                    self.here.outcome[i] = None;
                 }
                 let before = std::mem::replace(&mut self.here.states, new);
                 let mut tasks: Vec<_> = changed.iter().map(|&i| self.look(i)).collect();
@@ -1627,7 +1648,7 @@ impl App {
             }
             Message::Board(board) => {
                 self.here.board = board;
-                return self.count();
+                return Task::batch([self.count(), self.renew_images()]);
             }
             Message::Remembered(extras, picks) => {
                 self.extras = Extras { layout: self.settings.layout, ..extras };
@@ -1752,6 +1773,7 @@ impl App {
                     self.change(vec![Change::new(&[self.ground(), vec!["color"]].concat(), style::hex(color.0))]);
                 }
             }
+            Message::Images(what) => return self.images(what),
             Message::PickImage => {
                 self.end_capture();
                 let area = self.draft.area;
@@ -1951,6 +1973,7 @@ impl App {
                 Task::none()
             }
             (Spot::Start, _) => self.visit(0),
+            (Spot::Images | Spot::Sending | Spot::Asking, key) => self.image_key(&key),
             _ => Task::batch([self.go(Spot::Agent), self.paint()]),
         }
     }
@@ -1970,6 +1993,7 @@ impl App {
         }
         let there = match act {
             Act::Graphs => return self.give(Order::Graphs),
+            Act::Images => return self.give(Order::Images),
             Act::Roadmap => return self.give(Order::Roadmap),
             Act::Keys => return self.give(Order::Keys),
             Act::StopAll => return self.stop_all(),
@@ -2063,6 +2087,7 @@ impl App {
             }
         }
         self.dress();
+        iced_tiny_skia::lens::set(self.settings.fisheye);
         style::see_through(self.settings.ui_opacity, self.settings.text_opacity);
         self.extras.layout = self.settings.layout;
         match keys::Keys::new(&self.settings.keys) {
@@ -2392,6 +2417,7 @@ impl App {
                     let shown = match order {
                         Order::Graphs => self.extras.page == Some(Page::Graphs),
                         Order::Settings => self.extras.page == Some(Page::Settings),
+                        Order::Images => self.extras.page == Some(Page::Images),
                         Order::Roadmap => self.extras.panel,
                         Order::Keys => self.keys,
                         _ => false,
@@ -2520,6 +2546,7 @@ impl App {
         // A click on the page means whichever is open.
         let spot = match self.extras.page {
             Some(Page::Settings) if spot == Spot::Graphs => Spot::Settings,
+            Some(Page::Images) if spot == Spot::Graphs => Spot::Images,
             // Nothing else has anything in it yet.
             _ if self.asks_project() && !matches!(spot, Spot::Settings | Spot::Capture | Spot::Prompt) => Spot::Start,
             _ if spot == Spot::Agent && self.here.reviews[self.here.focus].open && self.is_open(self.here.focus) => Spot::Review,
@@ -2738,6 +2765,8 @@ impl App {
                 // Takes the cursor out of the prompt.
                 return Task::batch([operation::focus(Id::new("nothing")), self.go(Spot::Settings), self.paint()]);
             }
+            Order::Images if self.extras.page == Some(Page::Images) => return self.go(Spot::Agent),
+            Order::Images => return self.open_images(),
             Order::Roadmap => {
                 self.extras.panel = !self.extras.panel;
                 self.remember();
@@ -2780,6 +2809,7 @@ impl App {
                     self.extras.timeline = false;
                 } else if let Some(project) = self.here.project.clone() {
                     self.here.moving[i] = true;
+                    self.here.outcome[i] = None;
                     let (about, claims) = (self.about(i), self.settings.claims);
                     let merged = self.here.github.pulls[i].clone().filter(|p| p.merged);
                     let accept = move || match merged.filter(|p| github::has_all(&project, i, p)) {
@@ -3071,6 +3101,7 @@ impl App {
             let paint = move || (wanted.0.paint(wanted.1, round), wanted);
             tasks.push(away(paint, move |(r, wanted)| Message::Painted(area, wanted, r)));
         }
+        tasks.push(self.load_images());
         if self.extras.page == Some(Page::Graphs) && !self.painting_sheet {
             let card = |i: usize| {
                 let g = &self.specs.all[i];
@@ -3159,6 +3190,7 @@ impl App {
         let page = match self.extras.page {
             Some(Page::Graphs) => self.graphs_page(dpi),
             Some(Page::Settings) => self.settings_page(),
+            Some(Page::Images) => self.images_page(dpi),
             _ if self.asks_project() => self.start_page(),
             _ => space().into(),
         };
@@ -3502,7 +3534,13 @@ impl App {
             if !matches!(plain, "" | "Claude Code") {
                 about = about.push(quiet(plain.to_owned()));
             }
-            strip = strip.push(container(about).clip(true).width(Length::Fill));
+            strip = match &self.here.outcome[i] {
+                Some((words, merged)) => {
+                    let color = if *merged { style::ink() } else { style::attention() };
+                    strip.push(container(text(words.as_str()).size(12).color(color).wrapping(text::Wrapping::None)).clip(true).width(Length::Fill))
+                }
+                None => strip.push(container(about).clip(true).width(Length::Fill)),
+            };
             if self.here.work[i].any() || review.is_some() {
                 // A narrow window has no room for all of it, and the buttons matter most.
                 let narrow = self.places().corners[i].width < 620.0;
@@ -3545,7 +3583,7 @@ impl App {
                 }
                 strip = strip
                     .push(ui::button_in(label, color, if review.is_some() { Kind::On } else { Kind::Bare }).padding([2, 9]).on_press(look))
-                    .push(press("Accept", color, Kind::Main).on_press_maybe(may(Message::Give(Order::Accept(i)))))
+                    .push(press(if self.here.moving[i] { "Merging…" } else { "Accept" }, color, Kind::Main).on_press_maybe(may(Message::Give(Order::Accept(i)))))
                     .push(match self.here.reviews[i].count() {
                         0 => press("Send back", style::ink(), Kind::Plain).on_press(Message::SendBack(i)),
                         1 => press("Send 1 comment", style::accent(), Kind::Main).on_press(Message::SendComments(Some(i))),

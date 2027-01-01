@@ -42,6 +42,8 @@ pub struct Space {
     /// A look at an agent's work is coming up, so later news need not ask for one.
     pub looking: [bool; 4],
     pub moving: [bool; 4],
+    /// What became of an Accept, shown on the agent until it works again. False if it did not go through.
+    pub outcome: [Option<(String, bool)>; 4],
     pub confirm: Option<usize>,
     pub usage: usage::Usage,
     pub board: board::Board,
@@ -131,6 +133,7 @@ impl Space {
             work: Default::default(),
             looking: [false; 4],
             moving: [false; 4],
+            outcome: Default::default(),
             confirm: None,
             usage: usage::Usage::default(),
             // Until it has been read, nothing is said about it missing.

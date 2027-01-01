@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Stands in for the desktop's file dialog and runs a command: first it finds a file, then the user cancels, then it fails.
 
-Asked for a folder, it always finds the one in PORTAL_FOLDER.
+Asked for a folder, it always finds the one in PORTAL_FOLDER, and asked for several files, those in PORTAL_FILES, one on each line.
 
 Usage: dbus-run-session tools/portal.py COMMAND...     Needs dbus-python and PyGObject.
 """
@@ -29,6 +29,11 @@ class Dialogs(dbus.service.Object):
         if options.get("directory"):
             request = Request(bus, place)
             found = {"uris": dbus.Array(["file://" + os.environ["PORTAL_FOLDER"]], signature="s")}
+            GLib.timeout_add(50, lambda: request.Response(0, found))
+            return place
+        if options.get("multiple"):
+            request = Request(bus, place)
+            found = {"uris": dbus.Array(["file://" + f.replace(" ", "%20") for f in os.environ["PORTAL_FILES"].split("\n")], signature="s")}
             GLib.timeout_add(50, lambda: request.Response(0, found))
             return place
         asked.append(options)

@@ -67,6 +67,8 @@ pub fn slot(size: Size, gap: f32, [column, row, columns, rows]: Slot) -> Rectang
 pub enum Page {
     Graphs,
     Settings,
+    /// Reference images, with the timeline's place too.
+    Images,
     /// Asks for a project.
     Start,
 }
@@ -151,6 +153,11 @@ pub fn arrange(size: Size, open: [bool; 4], full: Option<usize>, extras: Extras)
         true => Rectangle::new(Point::new(left, top), Size::new(width, height)),
         false => Rectangle::default(),
     };
+    if extras.page == Some(Page::Images) {
+        let all = Rectangle::new(Point::new(left, top), Size::new(inner, (size.height - top - GAP).max(1.0)));
+        let none = Rectangle::default();
+        return Places { bar, prompt, timeline: none, usage: none, panel: none, page: all, workspace, corners, full, tall: false };
+    }
     let tall = extras.timeline && extras.page.is_none() && !small;
     let (mut timeline, mut usage) = (timeline, usage);
     if tall {

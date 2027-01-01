@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|crew|widgets|settings|scroll|keys|frame|look|claims|files|review|github|spaces|tray|setup|glow|anywhere|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|crew|widgets|settings|scroll|keys|frame|look|claims|files|review|github|spaces|tray|setup|glow|anywhere|images|fisheye|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
 """
-import json, os, shlex, shutil, subprocess, sys, tempfile, time, tomllib
+import json, os, re, shlex, shutil, subprocess, sys, tempfile, time, tomllib
 
 os.chdir(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, "../tools")
@@ -17,7 +17,7 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "github": ":74", "spaces": ":82", "tray": ":81", "setup": ":80", "first": ":72", "glow": ":79", "anywhere": ":78", "crew": ":77", "scenes": ":73"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "github": ":74", "spaces": ":82", "tray": ":81", "setup": ":80", "first": ":72", "glow": ":79", "anywhere": ":78", "crew": ":77", "scenes": ":73", "images": ":71", "fisheye": ":70"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
 SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "files", "review", "github", "spaces", "scenes") else "1200x760"
 if WHAT == "settings":
@@ -25,6 +25,7 @@ if WHAT == "settings":
 if WHAT == "first":
     SIZE = "1366x768"  # A laptop's.
 OPEN, BROWSE = (819, 198), (895, 198)  # In the check `first`.
+ADD = (985, 102)  # In the check `images`, inside a category.
 server, env = display(SCREEN, SIZE)
 home = tempfile.mkdtemp(prefix="aide-check-")
 for name, folder in (("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
@@ -263,6 +264,7 @@ try:
         write("accept alpha")
         key("Return")
         time.sleep(2.5)
+        shot("use-accepted")  # Alpha says what was merged.
         expect("Accept brings Alpha's file into the project", os.path.exists(f"{repo}/a.txt"))
         expect("with a commit of its own", "Accept Alpha" in git("log", "-1", "--format=%s"))
         write("accept bravo")
@@ -1793,20 +1795,20 @@ while True:
             time.sleep(0.8)
             return held
 
-        held = drag(440, 340, 447)
+        held = drag(440, 340, 481)
         ui = settings().get("ui_opacity", 1)
         expect(f"a slider for the UI elements, written when it is let go: {ui}", 0.4 < ui < 0.6 and "ui_opacity" not in held)
-        drag(440, 200, 481)
+        drag(440, 200, 515)
         expect("one for text, which stays readable", settings().get("text_opacity") == 0.2)
-        drag(247, 420, 481)
+        drag(247, 420, 515)
         shot("settings-faint")  # Fainter boxes and lines, and letters almost as before.
-        click(796, 524)  # On Alpha in both Noto Sans and DejaVu Sans.
-        click(400, 559)
+        click(796, 592)  # On Alpha in both Noto Sans and DejaVu Sans.
+        click(400, 627)
         write("wall.png\n")
         time.sleep(1)
-        click(309, 595)
+        click(309, 663)
         time.sleep(1)
-        drag(440, 400, 665)
+        drag(440, 400, 733)
         own = settings().get("agent", {}).get("alpha", {})
         expect(f"an image, a color and an opacity for one agent: {own}", own.get("image") == "wall.png" and "color" in own and own.get("opacity", 1) < 1)
         shot("settings-ground")
@@ -1820,38 +1822,38 @@ while True:
         write("settings\n")
         time.sleep(0.6)
         move(640, 500)
-        for _ in range(4):  # As high as that section, so that the rest is where it was.
+        for _ in range(5):  # As high as that section, so that the rest is where it was.
             button(5, 1)
             button(5, 0)
         time.sleep(0.5)
-        click(331, 445)
+        click(331, 453)
         click(860, 500)
         time.sleep(0.6)
         shot("settings-violet")
         expect("agents of the violet workspace have their own style", settings().get("violet") == {"team": "stars"} and "team" not in settings())
-        click(271, 445)
-        click(120, 555)
+        click(271, 453)
+        click(120, 563)
         write("builder")
         time.sleep(0.6)
-        click(296, 555)
+        click(296, 563)
         time.sleep(0.6)
         expect("a name and a color for Alpha", settings().get("names") == {"alpha": "builder"} and "alpha" in settings().get("colors", {}))
         shot("settings-changed")  # An undo button in Alpha's row.
-        click(120, 708)
+        click(120, 716)
         write("my crew")
-        click(231, 708)
+        click(231, 716)
         time.sleep(1)
         now = settings()
         expect("saved as an agent style, which is then in use", now.get("team") == "my-crew" and not now.get("names") and not now.get("colors"))
         with open(f"{home}/config/aide/agents/my-crew.toml") as f:
             expect("with the name in it", '"builder", "Bravo"' in f.read())
         # The new card takes one more line.
-        click(120, 654)
+        click(120, 662)
         write("other")
         time.sleep(0.6)
         changed = settings().get("names") == {"bravo": "other"}
         shot("settings-crew")
-        click(531, 654)
+        click(531, 662)
         time.sleep(0.6)
         expect("undo goes back to what was saved", changed and not settings().get("names"))
 
@@ -1865,41 +1867,41 @@ while True:
         scroll(5)
         shot("settings-layout")
         # One more line of agent styles than at the start.
-        click(430, 673)
+        click(430, 681)
         time.sleep(0.6)
-        click(430, 709)
+        click(430, 717)
         time.sleep(0.6)
         expect("a layout for two and three agents", settings().get("layout") == {"two": "landscape", "three": "landscape"})
         scroll(7)
         shot("settings-master")
-        click(276, 487)
+        click(276, 495)
         time.sleep(0.6)
         expect("a color for docs on the timeline", "docs" in settings().get("actions", {}))
-        click(448, 649)
+        click(448, 657)
         time.sleep(0.6)
         expect("another model for the master prompt", settings().get("master") == "haiku")
-        click(370, 683)
+        click(370, 691)
         time.sleep(0.6)
         expect("a switch turns something off", settings().get("suggestions") is False)
         scroll(5)
         shot("settings-keys-list")
-        click(275, 721)
+        click(275, 729)
         key("Alt_L+2")
         time.sleep(0.4)
         shot("settings-taken")  # Builder everywhere, and Alt+2 is taken.
         expect("a key that does something else is refused", "keys" not in settings())
-        click(275, 721)
+        click(275, 729)
         key("Alt_L+x")
         time.sleep(0.7)
         expect("a key of its own for Alpha", settings().get("keys") == {"alpha": "Alt+X"})
         scroll(40)
         # The list of fonts takes one line or two, depending on the system.
         for lower in (0, 37):
-            click(335, 270 + lower)
+            click(335, 236 + lower)
             time.sleep(0.6)
             if settings().get("text") == 14:
                 break
-        click(224, 310 + lower)
+        click(224, 276 + lower)
         time.sleep(0.6)
         expect("a font and a text size", settings().get("font") and settings().get("text") == 14)
         shot("settings-end")
@@ -2321,6 +2323,92 @@ while True:
         expect("a folder typed into the master prompt opens it", "bakery" in agents())
         dialogs.terminate()
         bus.terminate()
+    elif WHAT == "images":
+        place = f"{repo}/DOCS/reference"
+        colors = ("teal", "orchid", "orange", "slateblue", "olive", "firebrick", "gold", "seagreen", "navy", "sienna", "plum", "gray")
+
+        def picture(path, n, size):
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            subprocess.run([*(MAGICK or ["convert"]), "-size", size, f"gradient:{colors[n % 12]}-{colors[(n + 5) % 12]}", path], check=True)
+
+        for n in range(30):
+            picture(f"{place}/ui/screen {n + 1:02}.png", n, ("800x500", "400x700", "640x640")[n % 3])
+        for n, name in enumerate(("castle", "swamp", "robot")):
+            picture(f"{place}/concept art/{name}.jpg", n + 3, "900x600")
+        picture(f"{place}/logo.png", 7, "300x300")
+        new = f"{home}/new header.png"
+        picture(new, 2, "1200x300")
+        env |= {"PORTAL_FILES": new, "DBUS_SESSION_BUS_ADDRESS": f"unix:path={home}/bus"}
+        bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", f"--address={env['DBUS_SESSION_BUS_ADDRESS']}"])
+        time.sleep(0.4)
+        dialogs = subprocess.Popen(["../tools/portal.py", "sleep", "60"], env=env)
+
+        def click(x, y):
+            move(x, y)
+            time.sleep(0.2)
+            button(1, 1)
+            button(1, 0)
+            time.sleep(0.6)
+
+        app = start("--agents", "3")
+        time.sleep(2)
+        key("Alt_L+i")
+        time.sleep(1.5)
+        shot("images")  # Two categories and the logo.
+        key("Right")
+        key("Return")
+        time.sleep(2.5)
+        shot("images-category")  # 30 images.
+        key("Down")
+        key("Return")
+        time.sleep(0.8)
+        shot("images-full")
+        key("Return")
+        time.sleep(0.5)
+        key("Right")
+        write("echo got > sent.txt")
+        shot("images-send")  # To Bravo.
+        key("Return")
+        time.sleep(1.5)
+        got = [a for a in ("alpha", "bravo", "charlie") if os.path.exists(f"{copy(a)}/sent.txt")]
+        expect(f"the fourth Enter sends it to the agent that was picked: {got}", got == ["bravo"])
+        shot("images-sent")
+        key("Escape")
+        key("Delete")
+        time.sleep(0.3)
+        shot("images-delete")
+        count = lambda: len(os.listdir(f"{place}/ui"))
+        expect("Delete asks first", count() == 30)
+        key("Return")
+        time.sleep(0.8)
+        expect("and then deletes one", count() == 29)
+        click(*ADD)
+        time.sleep(1)
+        shot("images-added")
+        expect("an added image goes into the open category", os.path.exists(f"{place}/ui/new header.png"))
+        write("header")
+        key("Tab")
+        write("top")
+        key("Return")
+        time.sleep(1)
+        shot("images-moved")  # In the new category "top".
+        expect("and gets its name and category", os.path.exists(f"{place}/top/header.png") and not os.path.exists(f"{place}/ui/new header.png"))
+        key("Escape")
+        picture(f"{place}/top/from outside.png", 4, "300x200")
+        time.sleep(1.5)
+        shot("images-outside")
+        hook = lambda what: subprocess.run([os.path.abspath(PROGRAM), what, copy("alpha")], cwd=copy("alpha"), input='{"hook_event_name": "PreToolUse"}', capture_output=True, text=True,
+                                           env=dict(env, SHPOOL_SESSION_NAME=os.path.basename(os.path.dirname(copy("alpha"))) + "-alpha")).stdout
+        said = hook("--hello")
+        expect("agents are told of them", place in said and "top/header.png" in said)
+        picture(f"{place}/top/late.png", 5, "300x200")
+        said = hook("--news")
+        expect(f"and of new ones: {said[-160:]!r}", "top/late.png" in said and "header" not in said and "late" not in hook("--news"))
+        key("Alt_L+i")
+        time.sleep(0.5)
+        shot("images-closed")
+        dialogs.terminate()
+        bus.terminate()
     elif WHAT == "anywhere":
         program = os.path.abspath(PROGRAM)
 
@@ -2585,19 +2673,83 @@ exec bash --norc
         close()
         expect("and the x ends it", app.poll() is not None)
         app = None
+    elif WHAT == "fisheye":
+        settings = f"{home}/config/lens.toml"
+
+        def lens(on, more=""):
+            with open(settings, "w") as f:
+                f.write(f"fisheye = {'true' if on else 'false'}\n" + more)
+            time.sleep(1.2)
+
+        lens(False)
+        app = start("--agents", "1", "--settings", settings)
+        time.sleep(1.5)
+        for name, text in (("mouse", "printf '\\033[?1003h\\033[?1006h'; cat -v > mouse.txt"), ("more", "printf '\\033[?1003l\\033[?1006l'; seq 300; echo some more words")):
+            with open(f"{copy('alpha')}/{name}.sh", "w") as f:
+                f.write(text + "\n")
+        write("sh mouse.sh")
+        key("Return")
+        time.sleep(0.5)
+        width, height = (int(n) for n in SIZE.split("x"))
+
+
+        def cell(x, y):
+            move(x + 30, y)
+            move(x, y)
+            time.sleep(0.3)
+            # `cat` gets a line only once there is a line break.
+            key("Return")
+            time.sleep(0.3)
+            with open(f"{copy('alpha')}/mouse.txt") as f:
+                seen = re.findall(r"\[<\d+;(\d+);(\d+)[mM]", f.read())
+            return tuple(int(n) for n in seen[-1])
+
+        shown = [(200, 150), (350, 420), (800, 300), (700, 180)]
+        bare = []
+        for x, y in shown:
+            u, v = x / width * 2 - 1, y / height * 2 - 1
+            by = 1 - 0.08 * (1 - u * u) * (1 - v * v)
+            bare.append(cell(round((u * by + 1) / 2 * width), round((v * by + 1) / 2 * height)))
+        shot("fisheye-off")
+        lens(True)
+        bent = [cell(x, y) for x, y in shown]
+        expect(f"the pointer is on what it shows: {bare} {bent}", all(abs(a - c) <= 1 and abs(b - d) <= 1 for (a, b), (c, d) in zip(bare, bent)))
+        key("Control_L+c")
+        write("sh more.sh")
+        key("Return")
+        move(600, 755)
+        time.sleep(1.5)
+        shot("fisheye")
+        lens(False)
+        lens(True)
+        shot("fisheye-again")
+        differ = subprocess.run([*(["magick", "compare"] if MAGICK else ["compare"]), "-metric", "AE", "target/check-fisheye.png", "target/check-fisheye-again.png", "null:"], capture_output=True, text=True).stderr
+        expect(f"drawing only what changed gives the same picture: {differ} pixels differ", float(differ.split()[0]) < 50)
+        app.terminate()
+        app.wait()
+        app = None
+        if shutil.which("kwin_wayland"):
+            lens(True, "[background]\nopacity = 0.7\n")
+            ours = [PROGRAM, "--agents", "3", "--size", "1180x740", "--settings", settings, repo, "--", "bash", "--norc"]
+            for name, on in (("wayland", {}), ("x11", {"CAPTURE_X11": "1"})):
+                subprocess.run(["../tools/capture.py", f"target/check-fisheye-{name}.png", "1200x760", *ours], env=env | on, check=True)
     elif WHAT == "clear":
         # On a virtual KDE desktop, over a plain orange window.
         settings = f"{home}/config/look.toml"
         with open(settings, "w") as f:
             f.write("[background]\ncolor = '#000000'\nopacity = 0.5\n[agent.bravo]\ncolor = '#0000ff'\n")
-        if os.path.exists("target/check-clear.png"):
-            os.remove("target/check-clear.png")
         orange = ["../terminal-test/target/release/terminal-test", "--size", "1100x700", "bash", "-c",
                   r"printf '\e[48;2;255;128;0m\e[2J\e[?25l'; sleep 60"]
         ours = [PROGRAM, "--agents", "2", "--size", "900x500", "--settings", settings, repo, "--",
                 "bash", "--norc"]
-        subprocess.run(["../tools/capture.py", "target/check-clear.png", "1200x760", *orange, "+", *ours],
-                       env=env, check=True)
+        for name, on in (("clear", {}), ("clear-x11", {"CAPTURE_X11": "1"})):
+            picture = f"target/check-{name}.png"
+            if os.path.exists(picture):
+                os.remove(picture)
+            subprocess.run(["../tools/capture.py", picture, "1200x760", *orange, "+", *ours], env=env | on, check=True)
+            at = subprocess.run([*(MAGICK or ["convert"]), picture, "-crop", "1x1+300+450", "-format", "%[fx:int(255*r)] %[fx:int(255*g)] %[fx:int(255*b)]", "info:"],
+                                capture_output=True, text=True).stdout
+            expect(f"half see-through on {'X11' if on else 'Wayland'}: {at}", at == "127 64 0")
     else:
         subprocess.run([*(MAGICK or ["convert"]), "-size", "1600x900", "plasma:navy-orange", f"{home}/config/one.png"])
         subprocess.run([*(MAGICK or ["convert"]), "-size", "600x900", "plasma:green-yellow", f"{home}/config/two.png"])

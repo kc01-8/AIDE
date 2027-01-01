@@ -309,7 +309,7 @@ impl Project {
         let docs = docs::plugin(&data()?)?;
         let mut vars = self.signed(i);
         vars.push(("AIDE_PORT", self.port(i, self.second).to_string()));
-        keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)), Some(script.as_path()).filter(|s| s.exists()), &vars, self.conversation(i).filter(|_| resume).as_deref())
+        keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)), Some(script.as_path()).filter(|s| s.exists()), &vars, self.conversation(i).filter(|_| resume).as_deref(), Some(&crate::images::folder(&self.root)))
     }
 
     /// Has what agent `i` commits say so, as in "Sam:Alpha". The address stays the user's.
@@ -344,10 +344,10 @@ impl Project {
         })
     }
 
-    /// Changes when the roadmap or the change log is saved. Cheap.
-    pub fn documents(&self) -> [Option<std::time::SystemTime>; 2] {
+    /// Changes when the roadmap or the change log is saved, or a reference image comes or goes. Cheap.
+    pub fn documents(&self) -> [Option<std::time::SystemTime>; 3] {
         let time = |name| std::fs::metadata(board::file(&self.root, name)).and_then(|m| m.modified()).ok();
-        ["ROADMAP.md", "CHANGELOG.md"].map(time)
+        [time("ROADMAP.md"), time("CHANGELOG.md"), crate::images::stamp(&self.root)]
     }
 
     /// What is used of the account and of each agent's context. Cheap: reads five small files.

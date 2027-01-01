@@ -295,6 +295,9 @@ fn now(project: &Project, seen: &[Seen; 4]) -> String {
     if !claims.is_empty() {
         text += &format!("Roadmap items somebody has: {}\n", claims.join(", "));
     }
+    if let Some(images) = crate::images::briefing(project.root()) {
+        text += &format!("Reference images {images}\n");
+    }
     let running = running(project);
     text + &match running.is_empty() {
         true => "Running: nothing\n".to_owned(),
@@ -426,6 +429,7 @@ fn one(part: &Value, line: &str, all: &mut Vec<Said>) -> Result<(), String> {
         "show" => all.push(Said::Do(match part["page"].as_str() {
             Some("graphs") => Order::Graphs,
             Some("settings") => Order::Settings,
+            Some("images") => Order::Images,
             Some("roadmap") => Order::Roadmap,
             Some("keys") => Order::Keys,
             _ => return Err("There is no such page".into()),

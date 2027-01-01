@@ -3,7 +3,7 @@ use crate::graphics::compositor::{self, Information};
 use crate::graphics::damage;
 use crate::graphics::error::{self, Error};
 use crate::graphics::{self, Shell, Viewport};
-use crate::{Layer, Renderer, Settings};
+use crate::{Layer, Renderer, Settings, lens};
 
 use std::collections::VecDeque;
 use std::num::NonZeroU32;
@@ -22,6 +22,8 @@ pub struct Surface {
     layer_stack: VecDeque<Vec<Layer>>,
     background_color: Color,
     max_age: u8,
+    /// AIDE: the picture before the lens bends it. Empty without one.
+    flat: Vec<u32>,
 }
 
 impl crate::graphics::Compositor for Compositor {
@@ -73,6 +75,7 @@ impl crate::graphics::Compositor for Compositor {
             layer_stack: VecDeque::new(),
             background_color: Color::TRANSPARENT,
             max_age: 0,
+            flat: Vec::new(),
         };
 
         if width > 0 && height > 0 {
@@ -173,10 +176,18 @@ pub fn present(
         return Err(compositor::SurfaceError::Outdated);
     }
 
+    // AIDE: with the lens everything is drawn into a flat picture of our own first.
+    let bent = lens::on();
+    if bent != !surface.flat.is_empty() || bent && surface.flat.len() != expected_len {
+        surface.layer_stack.clear();
+        surface.flat = if bent { vec![0; expected_len] } else { Vec::new() };
+    }
+
     let last_layers = {
         let age = buffer.age();
 
-        surface.max_age = surface.max_age.max(age);
+        // AIDE: the flat picture always has the last frame.
+        surface.max_age = surface.max_age.max(age).max(u8::from(bent));
         surface.layer_stack.truncate(surface.max_age as usize);
 
         if age > 0 {
@@ -186,18 +197,34 @@ pub fn present(
         }
     };
 
-    let damage = last_layers
-        .and_then(|last_layers| {
-            (surface.background_color == background_color).then(|| {
-                damage::diff(
-                    last_layers,
-                    renderer.layers(),
-                    |layer| vec![layer.bounds],
-                    Layer::damage,
-                )
+    let mut since = |last_layers: Option<&Vec<Layer>>| {
+        last_layers
+            .and_then(|last_layers| {
+                (surface.background_color == background_color).then(|| {
+                    damage::diff(
+                        last_layers,
+                        renderer.layers(),
+                        |layer| vec![layer.bounds],
+                        Layer::damage,
+                    )
+                })
             })
-        })
-        .unwrap_or_else(|| vec![Rectangle::with_size(viewport.logical_size())]);
+            .unwrap_or_else(|| {
+                vec![Rectangle::with_size(viewport.logical_size())]
+            })
+    };
+    let damage = since(last_layers);
+    // AIDE: the flat picture is one frame old, the window's pixels can be older.
+    let (damage, old) = if bent {
+        (since(surface.layer_stack.front()), damage)
+    } else {
+        (damage, Vec::new())
+    };
+    let last_layers = if bent {
+        surface.layer_stack.front()
+    } else {
+        last_layers
+    };
 
     if damage.is_empty() {
         if let Some(last_layers) = last_layers {
@@ -228,7 +255,11 @@ pub fn present(
         };
 
         let mut pixels = tiny_skia::PixmapMut::from_bytes(
-            bytemuck::cast_slice_mut(&mut buffer),
+            bytemuck::cast_slice_mut(if bent {
+                &mut surface.flat
+            } else {
+                &mut buffer
+            }),
             physical_size.width,
             physical_size.height,
         )
@@ -241,6 +272,16 @@ pub fn present(
             &damage,
             background_color,
         );
+    }
+
+    if bent && !old.is_empty() {
+        let size =
+            (physical_size.width as usize, physical_size.height as usize);
+        let whole = Rectangle::with_size(viewport.logical_size());
+        for part in damage::group(old, whole) {
+            let area = lens::reach(part * viewport.scale_factor() as f32, size);
+            lens::bend(&surface.flat, &mut buffer, size, area);
+        }
     }
 
     on_pre_present();

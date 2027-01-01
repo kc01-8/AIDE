@@ -60,10 +60,10 @@
 - `Loaded { settings, looks, teams, specs, wrong }`: `::from(file)`, `::stamp(file)`; `.wear(loaded)` takes it over. `.change(changes)` sends
   changes to the watcher thread, which writes them. `new_key`, `open_file(path)`, `theme()`.
 - `.type_in(line)`, `.submit()`, `.order()` (None if Claude has to say), `.asks()`, `.seen(i)`, `.heard(news)`, `.next_check()`, `.suggestion()`, `Hint` — the prompt.
-- `wayland()`, `away(work, done)` — runs slow work off the drawing thread.
+- `wayland()`, `no_blur()` (why the desktop cannot blur), `away(work, done)` — runs slow work off the drawing thread.
 - `.count()`, `.nine()`, `.usual(n)`, `.choose(i)`, `.remember()` — the graphs. `usage_line`, `panel`, `gauge` — the widgets around the agents. `.switch()` — context in tokens or percent.
 
-### src/places.rs — `arrange(size, open, full, Extras { panel, page, timeline, layout }) -> Places`, `Page { Graphs, Settings }`, `.shows(corner)`, `.fixed()` (all but the agents)
+### src/places.rs — `arrange(size, open, full, Extras { panel, page, timeline, layout }) -> Places`, `Page { Graphs, Settings, Images, Start }`, `.shows(corner)`, `.fixed()` (all but the agents)
 - `Layout { two, three }`, `Shape { Portrait, Landscape }`, `.slots(agents) -> &[Slot]`, `slot(size, gap, Slot) -> Rectangle`. The icons in the settings use them too.
 
 ### src/usage.rs — account limits and context, from Claude Code's status line JSON
@@ -150,7 +150,11 @@
 
 ### src/fonts.rs — `load()`: gives the interface its font, which comes with AIDE, and terminals the system's. Before anything is drawn
 
-### src/dialog.rs — `image()`, `folder() -> Result<Option<PathBuf>, String>`: the desktop's file dialog, through its portal. Waits for the user
+### src/images.rs — the reference images in `DOCS/reference`: `Library::load(root)`, `.files()`, `folder`, `stamp`, `briefing(root)` (for agents and the master prompt), `add`, `keep` (from the clipboard), `rename`, `category`, `delete`, `load(file, size)`
+
+### src/images_page.rs — their window: `Gallery` (its state), `Act` (its messages), `grid(size)`, `App::{open_images, images, image_key, load_images, images_page}`
+
+### src/dialog.rs — `image()`, `folder() -> Result<Option<PathBuf>, String>`, `images() -> Result<Vec<PathBuf>, String>`, `paths(copied)`: the desktop's file dialog, through its portal. Waits for the user
 
 ### src/code_rain.rs — the falling letters of the `code` fill: `CELL`, `dots(column, row, step)`, `light(column, row, step)`, `sparse(column)`
 
@@ -181,7 +185,7 @@
 
 ### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, layout, team, names, colors, actions, keys, master, suggestions, background, ... }`
 - `change(file, &[Change])` — writes settings and keeps the user's comments. `Change::new(path, value)`, `::none(path)`.
-- `Settings::load(path)`, `.at(Area) -> Option<&Backdrop>`, `.clear()`, `.make_solid()`. `Area::{App, Workspace, Bar, Prompt, Timeline, Usage, Panel, Graphs, Agent(i)}`.
+- `Settings::load(path)`, `.at(Area) -> Option<&Backdrop>`, `.clear()`. `Area::{App, Workspace, Bar, Prompt, Timeline, Usage, Panel, Graphs, Agent(i)}`.
 - `Backdrop::colored()` (with the style's colour), `::paint((w, h), round) -> Result<Handle, String>` — finished picture at real size (slow). `EXAMPLE`.
 
 ### src/screen.rs — `Screen { places, dpi, spot, focus, backdrops, frames, children, overlay, on_close, on_key, on_press }` widget
@@ -275,8 +279,8 @@
 ### site_styles.py — `[--check]`: makes `site/styles.js` from `aide/styles/`
 ### demo.py — `[CLIP.gif|CLIP.mp4]`: records the README's clip, or the website's on a hidden display. Run it again after a visible change
 ### demo_agent.py — the scripted agent in it. Writes the status, usage and session record that AIDE reads from a real one
-### portal.py — `COMMAND...`: stands in for the desktop's file dialog, for the test `asks_the_portal` and `check.py first`. Finds the folder in `PORTAL_FOLDER`
-### capture.py — `PICTURE WxH COMMAND... [+ COMMAND...]`: a picture of programs on a virtual KDE Wayland desktop
+### portal.py — `COMMAND...`: stands in for the desktop's file dialog, for the test `asks_the_portal` and `check.py first`. Finds the folder in `PORTAL_FOLDER`, and several files in `PORTAL_FILES`
+### capture.py — `PICTURE WxH COMMAND... [+ COMMAND...]`: a picture of programs on a virtual KDE Wayland desktop. `CAPTURE_X11=1`: the last one as an X11 program
 
 ## session-test/
 
@@ -298,4 +302,6 @@
 
 ## vendor/
 
-### iced_tiny_skia/ — patched copy; our changes are marked `AIDE`. `src/direct.rs` is ours: `draw_box` (a radius for each corner), `draw_letter`
+### iced_tiny_skia/ — patched copy; our changes are marked `AIDE`. `src/lens.rs` is ours: the fisheye effect, `lens::{set, on, at(point, size)}`. `src/direct.rs` is ours: `draw_box` (a radius for each corner), `draw_letter`
+
+### softbuffer/ — patched copy, so that windows on X11 can be see-through

@@ -16,6 +16,7 @@ pub enum Order {
     Discard(usize),
     Graphs,
     Settings,
+    Images,
     Roadmap,
     Keys,
     Which(&'static str),
@@ -203,13 +204,14 @@ fn file(line: &str) -> Option<Order> {
 }
 
 fn page_word(word: &str) -> bool {
-    matches!(word, "graphs" | "settings" | "roadmap" | "changelog" | "keys" | "shortcuts")
+    matches!(word, "graphs" | "settings" | "images" | "roadmap" | "changelog" | "keys" | "shortcuts")
 }
 
 fn app(word: &str, who: Option<Vec<usize>>) -> Option<Order> {
     let page = match word {
         "graphs" => Some(Order::Graphs),
         "settings" => Some(Order::Settings),
+        "images" => Some(Order::Images),
         "roadmap" | "changelog" => Some(Order::Roadmap),
         "keys" | "shortcuts" => Some(Order::Keys),
         _ => None,
@@ -283,6 +285,7 @@ impl Order {
             Self::Discard(_) => "discard",
             Self::Graphs => "graphs",
             Self::Settings => "settings",
+            Self::Images => "images",
             Self::Keys => "keys",
             Self::Roadmap => "roadmap",
             Self::Which(what) => what,
@@ -300,7 +303,7 @@ impl Order {
             Self::File(who, _) | Self::FixChecks(who) => who.as_slice(),
             Self::Pull(i) => std::slice::from_ref(i),
             Self::Lead(_) => &[crate::crew::LEAD],
-            Self::Graphs | Self::Settings | Self::Keys | Self::Roadmap | Self::Which(_) => &[],
+            Self::Graphs | Self::Settings | Self::Images | Self::Keys | Self::Roadmap | Self::Which(_) => &[],
         }
     }
 

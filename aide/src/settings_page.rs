@@ -12,7 +12,7 @@ use crate::master;
 use crate::team::Team;
 use crate::ui::{self, Kind, field, push, swatch, switch, words};
 use crate::places::{self, Layout, Shape, Slot};
-use crate::{App, MIDDLE, Message, agent, wayland};
+use crate::{App, MIDDLE, Message, agent, no_blur};
 use iced::widget::{canvas, column, container, row, space, text};
 use iced::{Color, Element, Length, Rectangle, Renderer, Size, Theme, mouse};
 
@@ -197,15 +197,14 @@ impl App {
             ui::percent(least * 100.0, (now * 100.0).round(), move |v| Message::Slide(what, v / 100.0), Message::Slid(what))
         };
         let mut all = column![].spacing(4);
-        if wayland() {
-            all = all.push(line("Window opacity", LABEL - 12.0, slide(Slide::Window, 0.0, s.background.opacity)).height(30));
-        }
+        all = all.push(line("Window opacity", LABEL - 12.0, slide(Slide::Window, 0.0, s.background.opacity)).height(30));
         all = all.push(line("UI elements opacity", LABEL - 12.0, slide(Slide::Shapes, 0.0, s.ui_opacity)).height(30));
         all = all.push(line("Text opacity", LABEL - 12.0, slide(Slide::Text, FAINTEST, s.text_opacity)).height(30));
-        if wayland() {
-            let blur = switch(s.blur, |on| Message::Change(vec![Change::new(&["blur"], on)]));
-            all = all.push(line("Blur background", LABEL, blur).height(30));
-        }
+        let blur = match no_blur() {
+            Some(why) => words(why).color(style::quiet()).into(),
+            None => switch(s.blur, |on| Message::Change(vec![Change::new(&["blur"], on)])),
+        };
+        all = all.push(line("Blur background", LABEL, blur).height(30));
         let area = self.draft.area;
         let parts = Area::ALL.map(|a| {
             let name = match a {
@@ -459,9 +458,10 @@ impl App {
         let tray = turn("Close to tray", "tray", self.settings.tray);
         let resume = turn("Resume on startup", "resume", self.settings.resume);
         let notes = turn("Notifications", "notifications", self.settings.notifications);
+        let fisheye = turn("Fisheye effect", "fisheye", self.settings.fisheye);
         let glow = turn("Glow", "glow", self.settings.glow);
         let motion = turn("Motion", "motion", self.settings.motion);
-        column![title, resume, tray, notes, glow, motion].spacing(4).into()
+        column![title, resume, tray, notes, fisheye, glow, motion].spacing(4).into()
     }
 
     fn github(&self) -> Element<'_, Message> {

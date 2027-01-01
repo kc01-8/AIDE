@@ -110,7 +110,7 @@ dependencies = [
 
 [[package]]
 name = "aide"
-version = "0.1.1"
+version = "0.1.2"
 dependencies = [
  "iced",
  "iced_tiny_skia",
@@ -2936,7 +2936,6 @@ dependencies = [
 [[package]]
 name = "softbuffer"
 version = "0.4.1"
-source = "git+https://github.com/pop-os/softbuffer?tag=cosmic-4.0#c2b2c19ddb38ff17495643699f97cb1f2064a1be"
 dependencies = [
  "as-raw-xcb-connection",
  "bytemuck",

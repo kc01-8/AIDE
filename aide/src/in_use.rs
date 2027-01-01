@@ -7,7 +7,7 @@
 
 use crate::agent::{self, State};
 use crate::project::{AGENTS, Project};
-use crate::{claim, look, settings_path, team};
+use crate::{claim, images, look, settings_path, team};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::io::Read;
@@ -296,16 +296,31 @@ fn whose(copy: &Path) -> Option<(Project, String, usize)> {
 fn hello(project: &Project, me: &str, i: usize) -> String {
     let copy = if project.git { format!(" You work in your own copy of it, on the branch aide/{me}. Commit there after each finished step, without being asked, with a message that says what changed. Use that history to look back or undo.") } else { String::new() };
     let port = project.port(i, me.ends_with("-2"));
+    let images = images::briefing(project.root()).map(|i| format!("\n- The person saved reference images {i}. Look at those that fit your task.")).unwrap_or_default();
     let show = keep::show_script().map(|f| f.display().to_string()).unwrap_or_default();
     format!(
         "You are {}, one of up to four agents that work on this project for one person, in AIDE.{copy}\n\
          - Servers: use the ports {port} to {} and no others, because the other agents run theirs too. $AIDE_PORT is the first.\n\
          - To show the person a file in their own editor: {show} FILE:LINE\n\
          - AIDE checks each edit, and refuses files that another agent is working on.\n\
-         - Before and after everything you do, AIDE tells you what changed with the other agents.",
+         - Before and after everything you do, AIDE tells you what changed with the other agents.{images}",
         agent::name(i),
         port + 4
     )
+}
+
+/// Reference images that came since the agent last heard of them.
+fn new_images(project: &Project, me: &str) -> Option<String> {
+    let file = keep::using_file(&project.session_of(me)).ok()?.with_extension("images");
+    let now = images::Library::load(project.root()).files();
+    let before = std::fs::read_to_string(&file).ok();
+    let list = now.join("\n");
+    if before.as_ref() != Some(&list) {
+        let _ = std::fs::write(&file, &list);
+    }
+    let before = before?;
+    let new: Vec<_> = now.into_iter().filter(|n| !before.lines().any(|b| b == n)).take(20).collect();
+    (!new.is_empty()).then(|| format!("New reference images from the person in {}: {}\n", images::folder(project.root()).display(), new.join(", ")))
 }
 
 /// For an agent whose name is not the one it was told.
@@ -359,11 +374,11 @@ pub fn run(args: &[String]) -> Option<i32> {
             // Its helpers have no use for it.
             if call["agent_id"].is_null() && let Some((project, me, i)) = whose(Path::new(copy)) {
                 names(project.workspace);
-                let name = renamed(&project, &me, i);
+                let other = [renamed(&project, &me, i), new_images(&project, &me)].into_iter().flatten().collect::<String>();
                 let news = news(&project, &me, false);
                 let news = news.map(|n| format!("News from the other agents. Keep out of what they are changing, and build on what they finished:\n{n}"));
-                if name.is_some() || news.is_some() {
-                    let news = name.unwrap_or_default() + &news.unwrap_or_default();
+                if !other.is_empty() || news.is_some() {
+                    let news = other + &news.unwrap_or_default();
                     println!("{}", json!({"hookSpecificOutput": {"hookEventName": call["hook_event_name"], "additionalContext": news}}));
                 }
             }
@@ -372,7 +387,7 @@ pub fn run(args: &[String]) -> Option<i32> {
         ["--hello", copy] => {
             if let Some((project, me, i)) = whose(Path::new(copy)) {
                 names(project.workspace);
-                let _ = renamed(&project, &me, i);
+                let _ = (renamed(&project, &me, i), new_images(&project, &me));
                 println!("{}", hello(&project, &me, i));
             }
             Some(0)

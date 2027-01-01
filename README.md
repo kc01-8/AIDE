@@ -129,7 +129,7 @@ An agent with new work shows these once it has stopped working:
 
 - **The tests:** passed, failed, not tested, or changed since they ran.
 - **The count,** such as "2 commits, 1 changed file", shows the changes line by line.
-- **Accept** saves the work and merges it into the branch your project is on. It does not push. If the work conflicts with newer
+- **Accept** saves the work and merges it into the branch your project is on. The agent's title bar then says what was merged, or why it was not. It does not push. If the work conflicts with newer
   work in your project, nothing changes and AIDE tells you.
 - **Send back** starts a message to that agent.
 - **Discard** asks first, then puts the copy back to where your project is. Files that Git ignores stay.
@@ -450,6 +450,61 @@ it, other people included. Your agents have their own colors, and everyone else 
 </details>
 
 <details>
+<summary><b>Reference images</b></summary>
+<blockquote>
+
+<details>
+<summary>The window</summary>
+<blockquote>
+
+Alt+I shows the pictures you want your agents to go by: screenshots, designs, concept art. They are sorted into categories, in a grid of 12 by 12 on
+a large screen and down to 7 by 7 on a small one. Typing `images` in the master prompt opens it too.
+
+| Key | In the grid | On one image |
+|---|---|---|
+| Arrows | Move | Previous and next image |
+| Enter, or a click | Open the category or the image | Enter: send it to an agent. Click: back to the grid |
+| Escape | One level up | Back to the grid |
+| Delete | Delete, after a question | The same |
+| Ctrl+V | Add the image, or the image files, you copied | The same |
+
+</blockquote>
+</details>
+
+<details>
+<summary>Add, name and sort</summary>
+<blockquote>
+
+**Add images…** opens the file dialog. New images go into the category that is open, and you can name one right away. **Rename** changes the name or
+the category, and a category that does not exist yet is made. PNG, JPEG and WebP work.
+
+</blockquote>
+</details>
+
+<details>
+<summary>Send one to an agent</summary>
+<blockquote>
+
+Press Enter on an image at full size, pick the agent with the arrows or a click, and press Enter again. You can write a message to go with it.
+Without one, the agent is told to look at the image and use it for its work.
+
+</blockquote>
+</details>
+
+<details>
+<summary>What agents know</summary>
+<blockquote>
+
+Agents hear which images there are when they start, and about new ones while they work. The master prompt knows them too: `have bravo build the
+menu like the header image`. The files are in your project, in `DOCS/reference/CATEGORY/NAME.png`. AIDE does not commit them, so that is up to you.
+
+</blockquote>
+</details>
+
+</blockquote>
+</details>
+
+<details>
 <summary><b>Graphs, usage and roadmap</b></summary>
 <blockquote>
 
@@ -566,7 +621,7 @@ A name is one word. The master prompt then knows the new name and the first one,
 <summary>Backgrounds and transparency</summary>
 <blockquote>
 
-Three sliders change the opacity of the window, the UI elements and the text. The window's lets your desktop show through, and needs Wayland, as does blur.
+Three sliders change the opacity of the window, the UI elements and the text. The window's lets your desktop show through. Blur works on desktops that offer it, such as KDE on Wayland. GNOME does not.
 
 Below them, choose a part of the window and give it an image, a color and an opacity of its own: the whole app, all agents, one agent, the
 top bar, the master prompt, the timeline, the usage line, the roadmap or the graphs.
@@ -602,6 +657,16 @@ The part of the window that takes your keys glows. A yellow glow is an agent tha
 </blockquote>
 </details>
 
+<details>
+<summary>Fisheye effect</summary>
+<blockquote>
+
+Settings, Window has a switch that bends the whole window a little, like a fisheye lens. Letters get slightly softer, and drawing takes more of the
+processor while something moves.
+
+</blockquote>
+</details>
+
 </blockquote>
 </details>
 
@@ -622,6 +687,7 @@ of your choice: click it in Settings, then press the new one.
 | Master prompt | Alt+Up | Alt+K | Ctrl+F5 | Ctrl+Shift+Up |
 | Timeline | Alt+Down | Alt+J | Ctrl+F6 | Ctrl+Shift+Down |
 | Graphs | Alt+G | Alt+G | Ctrl+F7 | Ctrl+Shift+G |
+| Reference images | Alt+I | Alt+I | Ctrl+Shift+F7 | Ctrl+Shift+I |
 | Roadmap and changelog | Alt+R | Alt+R | Ctrl+F8 | Ctrl+Shift+R |
 | Stop all agents | Alt+Backspace | Alt+Backspace | Ctrl+F12 | Ctrl+Shift+Backspace |
 | Show all shortcuts | Ctrl+~ | Ctrl+~ | Ctrl+~ | Ctrl+~ |

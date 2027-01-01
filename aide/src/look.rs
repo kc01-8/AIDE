@@ -29,6 +29,8 @@ pub struct Settings {
     pub resume: bool,
     /// Has an icon there, where the app stays when the window closes.
     pub tray: bool,
+    /// The window bulges a little, as seen through a lens.
+    pub fisheye: bool,
     /// Around what has the keys, and what needs the user.
     pub glow: bool,
     /// Whether that and new dots on the timeline move.
@@ -77,6 +79,7 @@ impl Default for Settings {
             system_frame: false,
             resume: true,
             tray: true,
+            fisheye: false,
             glow: true,
             motion: true,
             layout: Default::default(),
@@ -336,11 +339,6 @@ impl Settings {
             &mut agents.delta,
         ];
         special.into_iter().flatten().chain([&mut self.background])
-    }
-
-    /// Lets nothing show through the window. Returns whether that changed anything.
-    pub fn make_solid(&mut self) -> bool {
-        std::mem::replace(&mut self.background.opacity, 1.0) < 1.0
     }
 
     /// What has to be painted there. The app's plain colour is not: the window is cleared to it.

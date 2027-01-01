@@ -30,7 +30,7 @@ Answer only with JSON, one object per line, and one line for each thing to do:
 {"do":"discard","to":["{first}"]}   throw an agent's work away
 {"do":"pull","to":["{first}"]}   put an agent's work on GitHub as a pull request, or add its new work to that
 {"do":"checks","to":["{first}"]}   have an agent fix what GitHub's checks found; leave out "to" if nobody was named
-{"do":"show","page":"graphs"}   a page of the app: graphs, settings, roadmap or keys
+{"do":"show","page":"graphs"}   a page of the app: graphs, settings, images, roadmap or keys
 {"do":"say","text":"..."}   tell the person something, in one short sentence
 
 "to" can also be ["all"].
@@ -54,6 +54,7 @@ Answer only with JSON, one object per line, and one line for each thing to do:
   would not see it.
 - Answer questions about the agents yourself, if what you were told below is enough. Questions about the code
   go to an agent.
+- Reference images are pictures the person saved to show what they mean. If a line is about one of them, give the agent its full path.
 - The app asks before it accepts, discards or clears, so do not ask about those. Ask only if you cannot
   tell what is meant and a wrong guess would lose work.
 - Earlier lines are done. Use them only if a line refers back to them.
