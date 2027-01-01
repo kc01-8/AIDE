@@ -29,8 +29,11 @@ pub struct Settings {
     pub resume: bool,
     /// Has an icon there, where the app stays when the window closes.
     pub tray: bool,
-    /// The window bulges a little, as seen through a lens.
-    pub fisheye: bool,
+    /// How much the window bulges, as seen through a lens, from 0 to 1.
+    #[serde(deserialize_with = "amount")]
+    pub fisheye: f32,
+    /// How dark its scanlines are, from 0 to 1.
+    pub scanlines: f32,
     /// Around what has the keys, and what needs the user.
     pub glow: bool,
     /// Whether that and new dots on the timeline move.
@@ -79,7 +82,8 @@ impl Default for Settings {
             system_frame: false,
             resume: true,
             tray: true,
-            fisheye: false,
+            fisheye: 0.0,
+            scanlines: 0.0,
             glow: true,
             motion: true,
             layout: Default::default(),
@@ -130,7 +134,26 @@ pub struct Violet {
     pub colors: Colors,
 }
 
+/// 0.1.3 only had fisheye on and off.
+fn amount<'de, D: serde::Deserializer<'de>>(from: D) -> Result<f32, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Amount {
+        On(bool),
+        Much(f32),
+    }
+    Ok(match Amount::deserialize(from)? {
+        Amount::On(on) => f32::from(u8::from(on)) * 0.4,
+        Amount::Much(much) => much,
+    })
+}
+
 impl Settings {
+    /// Has the renderer use the fisheye effect and the scanlines.
+    pub fn show_lens(&self) {
+        iced_tiny_skia::lens::set(iced_tiny_skia::lens::Lens { fisheye: self.fisheye, scanlines: self.scanlines });
+    }
+
     /// The agent style of a workspace, and the names and colours that go before those in it.
     pub fn agents_of(&self, place: usize) -> (&str, &Names, &Colors) {
         if place == 0 {
@@ -307,6 +330,9 @@ impl Settings {
         }
         if !(0.0..=1.0).contains(&s.ui_opacity) || !(FAINTEST..=1.0).contains(&s.text_opacity) {
             return Err(format!("settings: ui_opacity goes from 0 to 1, and text_opacity from {FAINTEST} to 1"));
+        }
+        if !(0.0..=1.0).contains(&s.fisheye) || !(0.0..=1.0).contains(&s.scanlines) {
+            return Err("settings: fisheye and scanlines go from 0 to 1".into());
         }
         for b in s.backdrops() {
             if !(0.0..=1.0).contains(&b.opacity) || !(0.0..=1.0).contains(&b.dim) {
@@ -551,6 +577,7 @@ mod tests {
             ("[agent.zulu]\n", "line 1: unknown field"),
             ("[background]\ncolour = 'red'", "line 2: unknown field"),
             ("[background]\nopacity = 1.5", "from 0 to 1"),
+            ("scanlines = 2", "from 0 to 1"),
         ] {
             let why = parse(text).unwrap_err();
             assert!(why.contains(says), "{why}");
@@ -578,6 +605,9 @@ mod tests {
         // Everything on offer can still be switched on, above the new table.
         let more = parse(&new.replace("#: blur", "blur").replace("#: text", "text")).unwrap();
         assert!(more.blur && more.text.is_some());
+        // As 0.1.3 wrote it.
+        assert_eq!(parse("fisheye = true").unwrap().fisheye, 0.4);
+        assert_eq!(parse("fisheye = 1").unwrap().fisheye, 1.0);
 
         let own = "# mine\nstyle = \"ember\" # warm\n\n[names] # who\nalpha = \"Ann\"\nbravo = \"Bo\"\n# end\n";
         let new = set(own, &[Change::new(&["style"], "nord"), Change::none(&["names", "alpha"]), Change::none(&["keys"])]);

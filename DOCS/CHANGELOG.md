@@ -13,6 +13,13 @@
 
 ---
 
+<!-- released 0.1.4 -->
+
+## 2027-01-01 — Scanlines
+
+- **Scanlines** like those of an old screen, with a slider in Settings, Window. They follow the curve of the fisheye effect.
+- **The fisheye effect has a slider** in place of the switch. If it was on, it is at 40% now, which looks the same.
+
 <!-- released 0.1.3 -->
 
 ## 2027-01-01 — Fisheye effect, and window opacity on X11

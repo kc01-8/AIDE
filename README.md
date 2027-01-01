@@ -658,11 +658,11 @@ The part of the window that takes your keys glows. A yellow glow is an agent tha
 </details>
 
 <details>
-<summary>Fisheye effect</summary>
+<summary>Fisheye effect and scanlines</summary>
 <blockquote>
 
-Settings, Window has a switch that bends the whole window a little, like a fisheye lens. Letters get slightly softer, and drawing takes more of the
-processor while something moves.
+Settings, Window has a slider for each, and 0% is off. The fisheye effect bends the whole window like a lens, which makes letters slightly softer.
+Scanlines are those of an old screen, and follow the curve. Both take more of the processor while something moves.
 
 </blockquote>
 </details>

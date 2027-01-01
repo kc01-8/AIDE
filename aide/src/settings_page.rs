@@ -51,6 +51,8 @@ pub enum Slide {
     /// Of the part that is on show.
     Opacity,
     Dim,
+    Fisheye,
+    Scanlines,
 }
 
 const COLOR_KEYS: [&str; 4] = ["alpha", "bravo", "charlie", "delta"];
@@ -458,10 +460,15 @@ impl App {
         let tray = turn("Close to tray", "tray", self.settings.tray);
         let resume = turn("Resume on startup", "resume", self.settings.resume);
         let notes = turn("Notifications", "notifications", self.settings.notifications);
-        let fisheye = turn("Fisheye effect", "fisheye", self.settings.fisheye);
+        let slide = |words, what: Slide, now: f32| {
+            let bar = ui::percent(0.0, (now * 100.0).round(), move |v| Message::Slide(what, v / 100.0), Message::Slid(what));
+            line(words, LONG - 12.0, bar).height(30)
+        };
+        let fisheye = slide("Fisheye effect", Slide::Fisheye, self.settings.fisheye);
+        let scanlines = slide("Scanlines", Slide::Scanlines, self.settings.scanlines);
         let glow = turn("Glow", "glow", self.settings.glow);
         let motion = turn("Motion", "motion", self.settings.motion);
-        column![title, resume, tray, notes, fisheye, glow, motion].spacing(4).into()
+        column![title, resume, tray, notes, glow, motion, fisheye, scanlines].spacing(4).into()
     }
 
     fn github(&self) -> Element<'_, Message> {

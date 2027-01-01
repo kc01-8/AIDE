@@ -1794,7 +1794,10 @@ impl App {
                     Slide::Text => self.settings.text_opacity = to,
                     Slide::Opacity => self.settings.own(area, place).opacity = to,
                     Slide::Dim => self.settings.own(area, place).dim = to,
+                    Slide::Fisheye => self.settings.fisheye = to,
+                    Slide::Scanlines => self.settings.scanlines = to,
                 }
+                self.settings.show_lens();
                 style::see_through(self.settings.ui_opacity, self.settings.text_opacity);
                 return self.paint();
             }
@@ -1808,6 +1811,8 @@ impl App {
                     Slide::Text => (vec!["text_opacity"], self.settings.text_opacity),
                     Slide::Opacity => (ground("opacity"), own.map_or(1.0, |b| b.opacity)),
                     Slide::Dim => (ground("dim"), own.map_or(1.0, |b| b.dim)),
+                    Slide::Fisheye => (vec!["fisheye"], self.settings.fisheye),
+                    Slide::Scanlines => (vec!["scanlines"], self.settings.scanlines),
                 };
                 self.change(vec![Change::new(&path, (f64::from(now) * 100.0).round() / 100.0)]);
             }
@@ -2087,7 +2092,7 @@ impl App {
             }
         }
         self.dress();
-        iced_tiny_skia::lens::set(self.settings.fisheye);
+        self.settings.show_lens();
         style::see_through(self.settings.ui_opacity, self.settings.text_opacity);
         self.extras.layout = self.settings.layout;
         match keys::Keys::new(&self.settings.keys) {

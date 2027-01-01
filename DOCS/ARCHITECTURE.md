@@ -306,7 +306,7 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
   terminal. `disableAgentView: true` in a `--settings` file prevents it. It also turns off `claude attach`.
 - **See-through windows on X11 need our copy of softbuffer** (`vendor/softbuffer`): the original refuses a window with an alpha channel, and the
   app stops at once. `check.py clear` tries both X11 and Wayland.
-- **The fisheye effect bends finished pixels** (`lens.rs` in the renderer), so nothing that draws knows of it. The flat picture is kept, and only
+- **The fisheye effect and scanlines change finished pixels** (`lens.rs` in the renderer), so nothing that draws knows of it. The flat picture is kept, and only
   what changed is bent again. `Screen` passes the pointer through `lens::at`, so a menu drawn outside of `Screen` (an Iced overlay) would need that too.
   Edges stay in place, which keeps resizing at the window's edge right. Four agents redrawing all the time at 1920x1080 on two cores: about 50 frames
   a second with it, 215 without (`bench.sh tui fisheye`).

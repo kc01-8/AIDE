@@ -185,7 +185,7 @@
 
 ### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, layout, team, names, colors, actions, keys, master, suggestions, background, ... }`
 - `change(file, &[Change])` — writes settings and keeps the user's comments. `Change::new(path, value)`, `::none(path)`.
-- `Settings::load(path)`, `.at(Area) -> Option<&Backdrop>`, `.clear()`. `Area::{App, Workspace, Bar, Prompt, Timeline, Usage, Panel, Graphs, Agent(i)}`.
+- `Settings::load(path)`, `.show_lens()`, `.at(Area) -> Option<&Backdrop>`, `.clear()`. `Area::{App, Workspace, Bar, Prompt, Timeline, Usage, Panel, Graphs, Agent(i)}`.
 - `Backdrop::colored()` (with the style's colour), `::paint((w, h), round) -> Result<Handle, String>` — finished picture at real size (slow). `EXAMPLE`.
 
 ### src/screen.rs — `Screen { places, dpi, spot, focus, backdrops, frames, children, overlay, on_close, on_key, on_press }` widget
@@ -302,6 +302,6 @@
 
 ## vendor/
 
-### iced_tiny_skia/ — patched copy; our changes are marked `AIDE`. `src/lens.rs` is ours: the fisheye effect, `lens::{set, on, at(point, size)}`. `src/direct.rs` is ours: `draw_box` (a radius for each corner), `draw_letter`
+### iced_tiny_skia/ — patched copy; our changes are marked `AIDE`. `src/lens.rs` is ours: the fisheye effect and scanlines, `lens::{Lens, set, now, at(point, size)}`. `src/direct.rs` is ours: `draw_box` (a radius for each corner), `draw_letter`
 
 ### softbuffer/ — patched copy, so that windows on X11 can be see-through

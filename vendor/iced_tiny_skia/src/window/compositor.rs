@@ -24,6 +24,7 @@ pub struct Surface {
     max_age: u8,
     /// AIDE: the picture before the lens bends it. Empty without one.
     flat: Vec<u32>,
+    lens: lens::Lens,
 }
 
 impl crate::graphics::Compositor for Compositor {
@@ -76,6 +77,7 @@ impl crate::graphics::Compositor for Compositor {
             background_color: Color::TRANSPARENT,
             max_age: 0,
             flat: Vec::new(),
+            lens: lens::Lens::default(),
         };
 
         if width > 0 && height > 0 {
@@ -177,9 +179,11 @@ pub fn present(
     }
 
     // AIDE: with the lens everything is drawn into a flat picture of our own first.
-    let bent = lens::on();
-    if bent != !surface.flat.is_empty() || bent && surface.flat.len() != expected_len {
+    let lens = lens::now();
+    let bent = lens != lens::Lens::default();
+    if lens != surface.lens || bent && surface.flat.len() != expected_len {
         surface.layer_stack.clear();
+        surface.lens = lens;
         surface.flat = if bent { vec![0; expected_len] } else { Vec::new() };
     }
 
@@ -279,8 +283,9 @@ pub fn present(
             (physical_size.width as usize, physical_size.height as usize);
         let whole = Rectangle::with_size(viewport.logical_size());
         for part in damage::group(old, whole) {
-            let area = lens::reach(part * viewport.scale_factor() as f32, size);
-            lens::bend(&surface.flat, &mut buffer, size, area);
+            let scale = viewport.scale_factor() as f32;
+            let area = lens::reach(lens, part * scale, size);
+            lens::show(lens, scale, &surface.flat, &mut buffer, size, area);
         }
     }
 

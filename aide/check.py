@@ -1897,14 +1897,19 @@ while True:
         scroll(40)
         # The list of fonts takes one line or two, depending on the system.
         for lower in (0, 37):
-            click(335, 236 + lower)
+            click(335, 202 + lower)
             time.sleep(0.6)
             if settings().get("text") == 14:
                 break
-        click(224, 276 + lower)
+        click(224, 242 + lower)
         time.sleep(0.6)
         expect("a font and a text size", settings().get("font") and settings().get("text") == 14)
         shot("settings-end")
+        drag(347, 420, 607)
+        drag(347, 420, 573)
+        now = settings()
+        expect(f"sliders for scanlines and the fisheye effect: {now.get('scanlines')} {now.get('fisheye')}", all(0.2 < now.get(k, 0) < 0.6 for k in ("scanlines", "fisheye")))
+        shot("settings-lens")
         # A style changes everything at once, also when its file is written by hand.
         path = f"{home}/config/aide/settings.toml"
         with open(path) as f:
@@ -2678,7 +2683,7 @@ exec bash --norc
 
         def lens(on, more=""):
             with open(settings, "w") as f:
-                f.write(f"fisheye = {'true' if on else 'false'}\n" + more)
+                f.write(("fisheye = 0.4\nscanlines = 0.3\n" if on else "") + more)
             time.sleep(1.2)
 
         lens(False)

@@ -46,6 +46,7 @@ starting, claim what you take, and don't duplicate.
 | Own agent names in notifications, commits and the timeline | 🚧 to check | kc / main | Goes out with 0.1.3 |
 | Reference images: a window on Alt+I with categories, and sending one to an agent | 🚧 to check | kc / main | `DOCS/reference/CATEGORY/NAME.png`. Missing: dropping images into the window |
 | Window opacity on X11, and Blur background says where it does not work | 🚧 to check | kc / main | On the friend's Ubuntu |
+| Scanlines, and sliders for them and the fisheye effect | 🚧 to check | kc / main | |
 | Fisheye effect for the window, as a switch | 🚧 to check | kc / main | X11 and Wayland |
 | Accept says on the agent what it merged, or why not | 🚧 to check | kc / main | |
 | Paste a folder into the master prompt to set the project | 🚧 to check | kc / main | Asks [Y/n] first |
