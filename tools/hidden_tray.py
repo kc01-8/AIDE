@@ -91,7 +91,12 @@ class Tray:
 
     def choose(self, label):
         args = GLib.Variant("(isvu)", (self.menu()[label], "clicked", GLib.Variant("i", 0), 0))
-        self.call(MENU, self.get("Menu"), "Event", args)
+        try:
+            self.call(MENU, self.get("Menu"), "Event", args)
+        except GLib.Error as e:
+            # AIDE can be gone before it answers.
+            if label != "Quit" or not e.matches(Gio.dbus_error_quark(), Gio.DBusError.NO_REPLY):
+                raise
 
     def stop(self):
         self.server.terminate()
