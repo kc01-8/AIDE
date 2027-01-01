@@ -115,7 +115,8 @@ Rules for everything built here:
 - **A new session gets `--resume ID`** (`Project::conversation`): the newest record of this agent that has an answer in it, as Claude Code refuses one
   without. A session that still runs is only attached to.
 - **Claude Code asks whether to resume a long conversation after a break,** in one of two ways, and no setting of its own stops both. AIDE answers
-  for the whole conversation in an agent's first minute (`agent::resume_key`, `App::resume`), only while the question is the last thing on its screen.
+  for the whole conversation in an agent's first minute (`agent::resume_key`, `App::resume`), only while the question is the last thing on its screen. It looks on a timer: `Event::Wakeup` comes once until
+  the window is drawn, so what the last output says can go unseen.
   Resuming uses nothing by itself: the usage comes with the next message. With Resume on startup off, it asks.
 - **Hooks belong to a session from its start.** One that was open before an update keeps the old ones until it is closed and opened again.
 - **A claim is a ref,** `refs/aide/claims/KEY`, because Git makes a ref only once, here and on the server (`--force-with-lease` with

@@ -27,7 +27,7 @@
 ## 2027-01-01 — No resume questions at the start
 
 - **Agents go straight on with their last conversation.** Claude Code asked "Resume this conversation?" or offered a summary in each of them after a
-  long break. With Resume on startup on, AIDE answers for the whole conversation.
+  long break. With Resume on startup on, AIDE answers for the whole conversation, also on a slow PC or with the window minimized.
 - Code: `agent::resume_key`.
 
 ## 2027-01-01 — Animated graphs always move

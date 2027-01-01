@@ -170,7 +170,11 @@ try:
                 f.write(f"clear\ncat <<'E'\n> {choices}\n\nE\nprintf 'enter to confirm · esc to {end}'\nread -rsn1 -t 6 k\necho \"$k\" > {home}/{name}.key\n")
             key(f"Alt_L+{n}")
             write(f"bash {home}/{name}.sh\n")
-        time.sleep(1.5)
+        for _ in range(40):
+            if all(os.path.exists(f"{home}/{n}.key") for n in ("long", "summary")):
+                break
+            time.sleep(0.2)
+        time.sleep(0.2)
         keys = [open(f"{home}/{n}.key").read().strip() if os.path.exists(f"{home}/{n}.key") else None for n in ("long", "summary")]
         expect(f"questions about resuming are answered {keys}", keys == ["1", "2"])
         key("Alt_L+2")
