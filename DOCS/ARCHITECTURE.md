@@ -62,6 +62,9 @@ Rules for everything built here:
   size, or many new commits at once, is shown at once.
 - **The first start is a start page with more on it** (`App.setup`): no settings file was there. The project found in the current folder is
   held back as the first choice, so that nothing runs yet. Check scripts write a settings file first to get past it.
+- **Start on the first start is never off** (`App.setup_page`). Without a project it says what is missing. It was off once, and new users were stuck.
+- **The window is made to fit the screen once** (`Message::Screen`, `fitting`), and then fills it: 1600x1000 does not fit a laptop, or 1920x1080 at
+  125%. `--size` turns that off. On Wayland the screen's size is known only some time after the window opens, so it is asked again until it is.
 - **A paste in the master prompt is a change of more than one letter** (`workspace::added`). Only then is the line looked up as a folder.
 - **Links are only opened if they are `http` or `https`** (`links.rs`), because any program can mark any address as one. Claude Code marks its own
   because `FORCE_HYPERLINK` is in the settings it is started with, so one broken over two lines opens whole.
@@ -295,6 +298,8 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
 - **Each level of backgrounds is its own Iced layer,** because within a layer images always cover plain areas.
 - **A new worktree of a trusted project opens without Claude Code's trust question.** In an untrusted one every agent would ask, so only the first
   opens, and the others (`Space.held`) once the answer is in Claude Code's own file or the first agent reports something. AIDE never writes there.
+- **Trust in a folder above does not count** (`trust::given`): Claude Code does not extend it to a repository inside. For a plain folder the first
+  agent opens without the question, and the others follow as soon as it reports. For the home folder the answer is never kept, so only one agent opens.
 - **shpool gives sessions the `PATH` of `/etc/environment`** where that has one, as on Ubuntu. `keep::command` starts programs through
   `env PATH=…` for that reason.
 - **Without Git (`Project.git` is false) every agent's place is the user's folder itself.** Nothing of AIDE may be written there, and what resets or
@@ -352,7 +357,7 @@ program, or when the PC restarts. `shpool` comes from cargo, version 0.11.8 test
 cd aide
 cargo build --release && cargo test && cargo clippy
 target/release/aide PROJECT                # opens all four agents; --agents 1 only one
-./check.py use                             # or: commands, widgets, settings, scroll, keys, frame, agents, look, clear. Real keys and mouse, saves screenshots
+./check.py use                             # or: commands, widgets, settings, scroll, keys, frame, agents, look, setup, first, anywhere, clear. Real keys and mouse, saves screenshots
 taskset -c 0-1 ./bench.sh agent images     # or: tui, flood, typing; plain or images
 
 cd terminal && cargo test                  # the library both programs use

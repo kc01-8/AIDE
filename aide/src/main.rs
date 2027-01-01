@@ -204,6 +204,8 @@ struct App {
     master: Option<std::sync::mpsc::Sender<Job>>,
     version: u32,
     size: Size,
+    /// It was made to fit the screen, or its size was asked for.
+    fits: bool,
     /// Known shortly after the window opens. Nothing is shown or started before.
     dpi: Option<f32>,
     /// From the command line, which goes before the settings.
@@ -329,6 +331,10 @@ enum Message {
     /// A path, and whether it is all of it.
     GroundImage(String, bool),
     GroundHex(String),
+    PickFolder,
+    FolderPicked(Result<Option<PathBuf>, String>),
+    /// The screen's size, if it is known yet, and how often that was asked.
+    Screen(Option<Size>, u32),
     PickImage,
     ImagePicked(Area, Result<Option<PathBuf>, String>),
     /// A slider moves, and is let go.
@@ -353,6 +359,9 @@ enum Message {
     Idle,
 }
 
+/// The window's size where there is room for it.
+const USUAL: Size = Size::new(1600.0, 1000.0);
+
 struct Options {
     /// None for the one it is started in.
     folder: Option<PathBuf>,
@@ -361,7 +370,7 @@ struct Options {
     settings: Option<PathBuf>,
     font: Option<String>,
     text: Option<f32>,
-    size: Size,
+    size: Option<Size>,
     bench: Option<String>,
 }
 
@@ -373,7 +382,7 @@ fn options() -> Result<Options, String> {
         settings: None,
         font: None,
         text: None,
-        size: Size::new(1600.0, 1000.0),
+        size: None,
         bench: None,
     };
     let mut args = std::env::args().skip(1);
@@ -395,7 +404,7 @@ fn options() -> Result<Options, String> {
                 let parsed = v
                     .split_once('x')
                     .and_then(|(w, h)| Some(Size::new(w.parse().ok()?, h.parse().ok()?)));
-                o.size = parsed.ok_or("--size needs a value like 1600x1000")?;
+                o.size = Some(parsed.ok_or("--size needs a value like 1600x1000")?);
             }
             "--bench" => o.bench = Some(value()?),
             "--version" => {
@@ -547,7 +556,8 @@ fn main() -> iced::Result {
         picks: Default::default(),
         master: None,
         version: 0,
-        size: o.size,
+        size: o.size.unwrap_or(USUAL),
+        fits: o.size.is_some() || o.bench.is_some(),
         dpi: None,
         font: o.font,
         text: o.text,
@@ -743,6 +753,12 @@ fn away<T: Send + 'static>(
     Task::perform(async move { work() }, done)
 }
 
+/// A smaller size for a window that has no room on the screen beside the desktop's panels.
+fn fitting(size: Size, screen: Size) -> Option<Size> {
+    let most = Size::new(screen.width * 0.95, screen.height - 80.0);
+    (size.width > most.width || size.height > most.height).then(|| Size::new(size.width.min(most.width), size.height.min(most.height)))
+}
+
 /// Waits without holding up one of the few threads that slow work shares.
 fn later(wait: Duration, message: Message) -> Task<Message> {
     let (tx, rx) = iced::futures::channel::mpsc::unbounded();
@@ -810,6 +826,16 @@ impl App {
     fn begin(&mut self, agents: Option<usize>) -> Task<Message> {
         let window = self.open_window();
         Task::batch([window, self.begin_work(agents)])
+    }
+
+    /// Claude Code may be installed only after the first start.
+    fn start_master(&mut self) -> Task<Message> {
+        if self.master.is_some() || !master::installed() {
+            return Task::none();
+        }
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        self.master = Some(master::start(move |news| drop(tx.unbounded_send(Message::Master(news)))));
+        Task::run(rx, |m| m)
     }
 
     fn open_window(&mut self) -> Task<Message> {
@@ -1028,9 +1054,7 @@ impl App {
             let picks: [Option<String>; 9] = std::array::from_fn(|_| names.next().flatten());
             (extras, picks)
         };
-        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
-        self.master = master::installed().then(|| master::start(move |news| drop(tx.unbounded_send(Message::Master(news)))));
-        tasks.push(Task::run(rx, |m| m));
+        tasks.push(self.start_master());
         tasks.push(away(remembered, |(extras, picks)| Message::Remembered(extras, picks)));
         let (tx, rx) = iced::futures::channel::mpsc::unbounded();
         std::thread::spawn(move || {
@@ -1098,14 +1122,18 @@ impl App {
             if !asks || trust::given(opened.root()) {
                 return Ok((found, Vec::new()));
             }
+            let alone = trust::is_home(opened.root());
             let (mut now, mut held): (Vec<_>, Vec<_>) = found.into_iter().partition(|i| running.contains(i));
             if now.is_empty() && !held.is_empty() {
                 let first = also.and_then(|a| held.iter().position(|&i| i == a)).unwrap_or(0);
                 now.push(held.remove(first));
             }
-            Ok((now, held))
+            Ok((now, if alone { Vec::new() } else { held }))
         };
         tasks.push(away(find, Message::Found));
+        if self.program.is_empty() && trust::is_home(project.root()) {
+            self.here.notice = Some("Only one agent opens in the home folder. Choose a project folder for more.".into());
+        }
 
         let (tx, rx) = iced::futures::channel::mpsc::unbounded();
         let (ask, asked) = std::sync::mpsc::channel();
@@ -1289,7 +1317,15 @@ impl App {
                 let Some((project, agent)) = self.here.start.twice.take() else { return Task::none() };
                 return self.open_project(project, agent);
             }
+            Message::Open(None) if self.here.start.choices().is_empty() => {
+                self.here.start.wrong = Some("Choose a project folder first.".into());
+                return operation::focus(workspace::FOLDER);
+            }
             Message::Open(at) => return self.choose_project(at.unwrap_or(self.here.start.at), None),
+            Message::PickFolder => return away(dialog::folder, Message::FolderPicked),
+            Message::FolderPicked(Ok(None)) => {}
+            Message::FolderPicked(Ok(Some(folder))) => return self.update(Message::Folder(folder.to_string_lossy().into_owned())),
+            Message::FolderPicked(Err(why)) => self.here.start.wrong = Some(why),
             Message::Chosen(Ok(project), agent) if self.here.project.is_none() && project.second => self.here.start.twice = Some((project, agent)),
             Message::Chosen(Ok(project), agent) if self.here.project.is_none() => return self.open_project(project, agent),
             Message::Chosen(Ok(_), _) => {}
@@ -1319,7 +1355,8 @@ impl App {
                     window::Event::Unfocused => self.focused = false,
                     window::Event::Opened { size, .. } => {
                         self.size = size;
-                        return window::scale_factor(id).map(Message::Scale);
+                        let fit = if self.fits { Task::none() } else { window::monitor_size(id).map(|s| Message::Screen(s, 0)) };
+                        return Task::batch([window::scale_factor(id).map(Message::Scale), fit]);
                     }
                     window::Event::Resized(size) => {
                         self.size = size;
@@ -1328,6 +1365,19 @@ impl App {
                     }
                     window::Event::Rescaled(dpi) => self.dpi = Some(dpi),
                     _ => {}
+                }
+            }
+            // On Wayland it is known only once the window is on a screen.
+            Message::Screen(None, tries) => {
+                let Some(id) = self.window.filter(|_| tries < 20) else { return Task::none() };
+                let wait = later(Duration::from_millis(100), Message::Idle);
+                return wait.then(move |_| window::monitor_size(id)).map(move |s| Message::Screen(s, tries + 1));
+            }
+            Message::Screen(Some(screen), _) => {
+                self.fits = true;
+                if let (Some(id), Some(size)) = (self.window, fitting(self.size, screen)) {
+                    // Smaller first, for when it is taken out of full size.
+                    return Task::batch([window::resize(id, size), window::maximize(id, true)]);
                 }
             }
             Message::Scale(dpi) => {
@@ -2256,7 +2306,15 @@ impl App {
             None => {}
         }
         if self.asks_project() {
-            self.here.notice = Some("Open a project first".into());
+            let line = self.here.prompt.trim().to_owned();
+            if let Some(folder) = workspace::folder(&line) {
+                self.here.prompt.clear();
+                self.here.notice = None;
+                let choose = self.handle(Message::Folder(folder.to_string_lossy().into_owned()));
+                return Task::batch([choose, self.handle(Message::Open(None))]);
+            }
+            let path = line.starts_with(['/', '~']);
+            self.here.notice = Some(if path { format!("There is no folder {line}") } else { "Choose a project folder first.".into() });
             return Task::none();
         }
         let line = self.here.prompt.trim().to_owned();
@@ -3623,4 +3681,18 @@ fn gauge<'a>(name: &'a str, percent: f64, value: Option<String>, color: Color, w
     let room = if value.is_some() { Length::Fixed(58.0) } else { Length::Shrink };
     let value = value.unwrap_or_else(|| format!("{percent:.0}%"));
     line.push(text(value).size(12).color(color).width(room).wrapping(text::Wrapping::None))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_fits_its_screen() {
+        assert_eq!(fitting(USUAL, Size::new(2560.0, 1440.0)), None);
+        assert_eq!(fitting(USUAL, Size::new(1920.0, 1080.0)), None);
+        // The same screen at 125%, and a laptop's.
+        assert_eq!(fitting(USUAL, Size::new(1536.0, 864.0)), Some(Size::new(1536.0 * 0.95, 784.0)));
+        assert_eq!(fitting(USUAL, Size::new(1366.0, 768.0)), Some(Size::new(1366.0 * 0.95, 688.0)));
+    }
 }

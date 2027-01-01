@@ -17,11 +17,14 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "github": ":74", "spaces": ":82", "tray": ":81", "setup": ":80", "glow": ":79", "anywhere": ":78", "crew": ":77", "scenes": ":73"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "github": ":74", "spaces": ":82", "tray": ":81", "setup": ":80", "first": ":72", "glow": ":79", "anywhere": ":78", "crew": ":77", "scenes": ":73"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
 SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "files", "review", "github", "spaces", "scenes") else "1200x760"
 if WHAT == "settings":
     SIZE = "1600x1040"  # What it clicks is at fixed places.
+if WHAT == "first":
+    SIZE = "1366x768"  # A laptop's.
+START, BROWSE = (229, 640), (640, 145)  # In the check `first`.
 server, env = display(SCREEN, SIZE)
 home = tempfile.mkdtemp(prefix="aide-check-")
 for name, folder in (("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
@@ -106,7 +109,7 @@ if WHAT in ("tray", "files"):
     from hidden_tray import Tray
     tray = Tray(home)
     env["DBUS_SESSION_BUS_ADDRESS"] = tray.address
-if WHAT != "setup":
+if WHAT not in ("setup", "first"):
     # Without one it would be the first start.
     os.mkdir(f"{home}/config/aide")
     shutil.copy("settings.example.toml", f"{home}/config/aide/settings.toml")
@@ -2242,6 +2245,76 @@ while True:
         shot("setup-from-menu")
         expect("it opens the project that was picked", app.poll() is None and "shop-" in subprocess.run(
             ["pgrep", "-af", f"shpool .*{home}/run/aide/.* attach"], capture_output=True, text=True).stdout)
+    elif WHAT == "first":
+        from hidden_screen import windows
+
+        # Somebody new, from the menu: in the home folder, without any project, on a small screen.
+        def click(x, y):
+            move(x, y)
+            time.sleep(0.2)
+            button(1, 1)
+            button(1, 0)
+            time.sleep(0.6)
+
+        def agents():
+            return subprocess.run(["pgrep", "-af", f"shpool .*{home}/run/aide/.* attach"], capture_output=True, text=True).stdout
+
+        # The hidden screen says it has another size than it has, until it is told.
+        kept = hidden_screen.X.XOpenDisplay(SCREEN.encode())  # It forgets when nobody is connected.
+        mode = ("laptop", "0", "1366", "0", "0", "1366", "768", "0", "0", "768")
+        for what in (("--newmode", *mode), ("--addmode", "screen", "laptop"), ("--output", "screen", "--mode", "laptop")):
+            subprocess.run(["xrandr", *what], env=env, check=True)
+        env["PATH"] += f":{os.path.expanduser('~/.cargo/bin')}"  # For shpool, which packages bring along.
+        shutil.rmtree(repo)
+        mine = f"{home}/my project"
+        os.mkdir(mine)
+        env |= {"HOME": home, "PORTAL_FOLDER": mine.replace(" ", "%20")}
+        env["DBUS_SESSION_BUS_ADDRESS"] = f"unix:path={home}/bus"
+        bus = subprocess.Popen(["dbus-daemon", "--session", "--nofork", f"--address={env['DBUS_SESSION_BUS_ADDRESS']}"])
+        time.sleep(0.4)
+        dialogs = subprocess.Popen(["../tools/portal.py", "sleep", "40"], env=env)
+        program = shlex.quote(os.path.abspath(PROGRAM))
+
+        def begin(rest="-- bash --norc"):
+            return hidden_screen.start(env, "sh", "-c", f"cd {home} && exec {program} {rest}")
+
+        app = begin()
+        time.sleep(1.5)
+        windows()
+        shot("first")
+        click(*START)
+        shot("first-no-project")  # Choose a project folder first.
+        expect("nothing runs without a project", not agents())
+        click(*BROWSE)
+        time.sleep(0.5)
+        shot("first-chosen")
+        click(*START)
+        time.sleep(2)
+        shot("first-started")
+        expect("Start opens the folder that was chosen", "my" in agents())
+        app.terminate()
+        app.wait()
+
+        # Typed into the master prompt instead.
+        shutil.rmtree(f"{home}/config/aide")
+        os.remove(f"{home}/data/aide/projects") if os.path.exists(f"{home}/data/aide/projects") else None
+        other = f"{home}/bakery"
+        os.mkdir(other)
+        app = begin()
+        time.sleep(0.5)
+        windows()
+        click(400, 55)
+        write(f"{home}/nowhere\n")
+        time.sleep(0.5)
+        shot("first-nowhere")  # There is no folder ...
+        for _ in range(len(f"{home}/nowhere")):
+            key("BackSpace")
+        write(f"{other}\n")
+        time.sleep(2)
+        shot("first-typed")
+        expect("a folder typed into the master prompt opens it", "bakery" in agents())
+        dialogs.terminate()
+        bus.terminate()
     elif WHAT == "anywhere":
         program = os.path.abspath(PROGRAM)
 
@@ -2353,6 +2426,23 @@ exec bash --norc
         shot("anywhere-trusted")
         expect(f"after a yes they open ({questions()})", questions() == 5)
         close()
+
+        # Claude Code does not count trust in a folder above a repository, and never keeps it for the home folder.
+        with open(f"{home}/account/.claude.json", "w") as f:
+            json.dump({"projects": {home: {"hasTrustDialogAccepted": True}}}, f)
+        for name, more, what in (("inside", {}, "trust in the folder above does not open all four"),
+                                 ("house", {"HOME": f"{home}/house", "PATH": env["PATH"] + f":{os.path.expanduser('~/.cargo/bin')}"}, "one agent opens in the home folder")):
+            os.mkdir(f"{home}/{name}")
+            if name == "inside":
+                subprocess.run(["git", "init", "-q", f"{home}/{name}"], check=True)
+                subprocess.run(["git", "-C", f"{home}/{name}", "commit", "-q", "--allow-empty", "-m", "start"], env=env, check=True)
+            os.remove(f"{home}/questions")
+            app = hidden_screen.start(env | more, program, *common, "--agents", "4", f"{home}/{name}")
+            time.sleep(2.5)
+            shot(f"anywhere-trust-{name}")
+            asked = len(open(f"{home}/questions").readlines())
+            expect(f"{what} ({asked})", asked == 1)
+            close()
 
         # A desktop's menu starts it without the places that the user's shell adds.
         with open(f"{home}/shell", "w") as f:

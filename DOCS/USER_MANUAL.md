@@ -399,7 +399,11 @@ Run `aide FOLDER` with any folder, with or without Git. `aide` by itself, or fro
 that was. If AIDE is open already, also in the tray, starting it from the menu brings up that window. For a second window, run `aide FOLDER`
 with another project. It needs Claude Code and shpool. `aide --install-icon`, once, gives a version you built yourself its icon in the taskbar.
 
-The first start asks for a project, how many agents you want and what they are called, a style, and shortcuts. It is all in Settings too.
+The first start asks for a project, how many agents you want and what they are called, a style, and shortcuts. Type the project's folder or choose it
+with **Browse…**, then click **Start**. Everything but the project is in Settings too.
+
+Claude Code asks once whether you trust a new project. The first agent shows the question, and the others open after you answer. In your home folder
+only one agent opens, because Claude Code asks about that folder every time.
 
 #### Change the project
 Paste its folder into the master prompt, as a path or copied from a file manager. AIDE asks `Set project to NAME? [Y/n]`: Enter or `y` goes there, and `n`

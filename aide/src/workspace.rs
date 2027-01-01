@@ -331,6 +331,7 @@ impl App {
             Err(_) => path.display().to_string(),
         };
         let field = ui::field(&start.typed, "Search, or type a folder", 420.0, Message::Folder).on_submit(Message::Open(None)).id(FOLDER);
+        let field = row![field, ui::push("Browse…", Kind::Plain, Message::PickFolder)].spacing(8).align_y(MIDDLE);
         let mut list = column![].spacing(4);
         let mut last = "";
         for (i, (heading, path)) in start.choices().into_iter().enumerate() {
@@ -349,7 +350,8 @@ impl App {
             list = list.push(ui::button_in(line, style::accent(), if on { Kind::On } else { Kind::Bare }).on_press(if self.setup { Message::Mark(i) } else { Message::Open(Some(i)) }));
         }
         let mut page = column![field, list].spacing(12);
-        if let Some(why) = &start.wrong {
+        // The first start says it beside its button.
+        if let Some(why) = start.wrong.as_ref().filter(|_| !self.setup) {
             page = page.push(text(why).size(12).color(style::attention()));
         }
         page.into()
@@ -445,7 +447,7 @@ impl App {
         };
         let asked = if agent.is_none() { self.wanted.take() } else { None };
         let enter = self.enter(asked, usual, agent);
-        iced::Task::batch([enter, self.go(crate::Spot::Agent), self.paint()])
+        iced::Task::batch([self.start_master(), enter, self.go(crate::Spot::Agent), self.paint()])
     }
 }
 

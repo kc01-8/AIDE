@@ -14,10 +14,15 @@ pub fn given(root: &Path) -> bool {
     file().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|text| says(&text, root))
 }
 
-/// Trust in a folder also counts for those in it.
+/// Only for this folder. Trust in one above it does not count for a Git repository inside, and for others not always.
 fn says(text: &str, root: &Path) -> bool {
     let all: Value = serde_json::from_str(text).unwrap_or_default();
-    root.ancestors().any(|f| all["projects"][&*f.to_string_lossy()]["hasTrustDialogAccepted"] == true)
+    all["projects"][&*root.to_string_lossy()]["hasTrustDialogAccepted"] == true
+}
+
+/// Claude Code never keeps the answer for the home folder, so every agent there asks each time.
+pub fn is_home(root: &Path) -> bool {
+    std::env::home_dir().is_some_and(|home| home == root || home.canonicalize().is_ok_and(|h| h == root))
 }
 
 #[cfg(test)]
@@ -25,9 +30,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn trust_counts_for_what_is_inside() {
+    fn trust_above_a_folder_does_not_count() {
         let text = r#"{"projects": {"/a/b": {"hasTrustDialogAccepted": true}, "/a/c": {"hasTrustDialogAccepted": false}}}"#;
-        for (root, given) in [("/a/b", true), ("/a/b/d", true), ("/a/c", false), ("/a", false), ("/a/bc", false)] {
+        for (root, given) in [("/a/b", true), ("/a/b/d", false), ("/a/c", false), ("/a", false), ("/a/bc", false)] {
             assert_eq!(says(text, Path::new(root)), given, "{root}");
         }
         assert!(!says("{", Path::new("/a")));

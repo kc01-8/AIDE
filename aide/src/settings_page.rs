@@ -350,19 +350,22 @@ impl App {
         let teams = self.teams.iter().map(|t| self.team_card(t)).collect();
         let agents = column![line("Number of agents", LABEL, self.how_many()), wrapped(teams)].spacing(12);
         let start = ui::button_in(words("Start").font(ui::bold()), style::accent(), Kind::Main).padding([8, 26]);
-        let ready = !self.here.start.choices().is_empty();
-        let mut page = column![
+        let page = column![
             section("Project", self.project_list()),
             section("Agents", agents),
             section("Style", self.styles()),
             section("Keyboard shortcuts", self.schemas()),
         ];
-        if !master::installed() && self.program.is_empty() {
-            page = page.push(wrong("Claude Code is not installed. Get it at claude.com/claude-code"));
-        }
         let page = container(page.spacing(26).width(Length::Fill).max_width(960)).padding([18, 22]).center_x(Length::Fill);
-        let start = row![start.on_press_maybe(ready.then_some(Message::Open(None))), note("You can change these later in Settings.")];
-        let start = column![start.spacing(14).align_y(MIDDLE)].width(Length::Fill).max_width(960);
+        let about: Element<_> = match &self.here.start.wrong {
+            Some(why) => wrong(why.as_str()),
+            None => note("You can change these later in Settings.").into(),
+        };
+        // Never off: who cannot go on has to be told why.
+        let start = row![start.on_press(Message::Open(None)), about].spacing(14).align_y(MIDDLE);
+        let missing = !master::installed() && self.program.is_empty();
+        let missing = missing.then(|| wrong("Claude Code is not installed. Get it at claude.com/claude-code"));
+        let start = column![].push_maybe(missing).push(start).spacing(10).width(Length::Fill).max_width(960);
         let start = container(start).padding([12, 22]).center_x(Length::Fill);
         // Below what scrolls, so that it is there in a small window too.
         column![ui::scroll(page).height(Length::Fill), start].into()

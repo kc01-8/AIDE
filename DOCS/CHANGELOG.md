@@ -13,6 +13,16 @@
 
 ---
 
+## 2026-12-31 — New users no longer get stuck on the first start
+
+- **Start always works.** Without a project it says "Choose a project folder first." Before, it was off and barely visible.
+- **Browse…** opens the desktop's folder dialog, on the first start and wherever a project is chosen.
+- **The window fits the screen.** On laptops, Start and the buttons of the title bar were outside of it.
+- A folder entered in the master prompt opens as the project when none is open.
+- **Claude Code's trust question comes up in one agent only,** also if a folder above the project is trusted. In the home folder only one agent opens.
+- The note that Claude Code is missing is beside Start, and the master prompt works once it is installed, without a restart.
+- Code: `dialog::folder`, `trust::is_home`, `check.py first`; `tools/portal.py` also finds folders.
+
 ## 2026-12-31 — AUR packages published separately
 
 - `release.yml` publishes `aide-bin` and `aide-git` in separate jobs, and `publish.sh` removes files of a former package.

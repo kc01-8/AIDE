@@ -42,7 +42,7 @@ starting, claim what you take, and don't duplicate.
 | Test results beside Accept | 🚧 to check | kc / main |  |
 | Two workspaces | 🚧 to check | kc / main | Load when used, unload if left without an agent |
 | Tray | 🚧 to check | kc / main | Closing the window sends it to the tray. Starting from the menu brings it back, with one icon |
-| Startup setup | 🚧 to check | kc / main | On the first start: project, agents, style and keys |
+| Startup setup | 🚧 to check | kc / main | New users got stuck: Start was off without a project, and off the screen on laptops. Fixed, goes out with 0.1.1 |
 | Paste a folder into the master prompt to set the project | 🚧 to check | kc / main | Asks [Y/n] first |
 | Clickable links in terminals | 🚧 to check | kc / main | Ctrl and a click |
 | Open any folder, without Git | 🚧 to check | kc / main | Agents then share the folder itself: no copies, no Accept |
@@ -62,7 +62,7 @@ starting, claim what you take, and don't duplicate.
 | README with logo, subtitle and one GIF of everything | 🚧 to check | kc / main | Agents at work, adding and removing them, live graphs, styles |
 | Matrix style: graph effects of its own; more styles in the clip | 🚧 to check | kc / main | Clip: five loud styles over the graphs, calm ones over the agents |
 | First page: projects by when they were last open | 🚧 to check | kc / main | Today, yesterday, last week and so on; empty ones hidden |
-| Claude Code's trust question once, not in each agent | 🚧 to check | kc / main | The others open after the answer |
+| Claude Code's trust question once, not in each agent | 🚧 to check | kc / main | The others open after the answer. Came up in all four if a folder above was trusted: fixed, goes out with 0.1.1 |
 | Glow and motion | 🚧 to check | kc / main | Focus glow that glides, a yellow one that closes in, dots that pop in. Off switches in Settings |
 | Open files in the default editor: Ctrl+click a path, `open FILE` in the master prompt | 🚧 to check | kc / main | From the right agent's copy. AIDE has no text editor of its own |
 | Alt+E opens the agent's active file in the editor, Alt+Shift+E its folder | 🚧 to check | kc / main | |

@@ -30,7 +30,7 @@ All real documentation lives in **`DOCS/`** — keep it current as you work.
 cd aide
 cargo build --release && cargo test && cargo clippy
 target/release/aide PROJECT                # opens all four agents; --help lists the options
-./check.py use                             # or: claims, files, review, github, timeline, commands, widgets, settings, scroll, keys, frame, agents, look, spaces, tray, setup, glow, scenes, anywhere, clear. Real keys and mouse, saves screenshots
+./check.py use                             # or: claims, files, review, github, timeline, commands, widgets, settings, scroll, keys, frame, agents, look, spaces, tray, setup, first, glow, scenes, anywhere, clear. Real keys and mouse, saves screenshots
 taskset -c 0-1 ./bench.sh agent images     # or: tui, flood, typing; plain or images
 
 cd timeline-test

@@ -9,10 +9,10 @@ case $package in
 *.deb)
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -qq
-  apt-get install -qqy "$package" xvfb imagemagick libxtst6 python3 python3-gi dbus procps fonts-dejavu-core >/dev/null
+  apt-get install -qqy "$package" xvfb imagemagick libxtst6 python3 python3-gi python3-dbus x11-xserver-utils dbus procps fonts-dejavu-core >/dev/null
   ;;
 *)
-  pacman -Syu --noconfirm --needed xorg-server-xvfb imagemagick libxtst python python-gobject dbus procps-ng ttf-dejavu >/dev/null
+  pacman -Syu --noconfirm --needed xorg-server-xvfb imagemagick libxtst python python-gobject python-dbus xorg-xrandr dbus procps-ng ttf-dejavu >/dev/null
   pacman -U --noconfirm "$package" >/dev/null
   ;;
 esac

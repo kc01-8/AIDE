@@ -46,7 +46,7 @@
 
 ### bench.sh — `./bench.sh [agent|tui|flood|typing] [plain|images]`: four terminals on a private Xvfb display
 
-### check.py — `agents|use|timeline|claims|files|review|commands|crew|widgets|settings|scroll|keys|frame|look|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
+### check.py — `agents|use|timeline|claims|files|review|commands|crew|widgets|settings|scroll|keys|frame|look|setup|first|anywhere|clear`: uses the app with real keys and mouse, with a shell in place of Claude Code
 - Its own project, settings and sessions, removed afterwards, and a stand-in for the `claude` of the master prompt (`means(line, orders)`, `asked(kind)`). Screenshots in `target/check-*.png`. `clear` needs KDE.
 
 ### settings.example.toml — written to `~/.config/aide/settings.toml` on the first start. `#: ` marks lines a test uncomments
@@ -136,7 +136,7 @@
 ### src/notify.rs — `start(click) -> Sender<Note>`: messages on the desktop, one per agent. `Note { Show, Close }`
 
 ### src/glow.rs — `Ring`, what glows, and `Rings`, which moves and draws them. `Lamp`, a light. `set`, `glows()`, `moves()`, `ease`, `FRAME`
-### src/trust.rs — `given(root)`: whether Claude Code was told to trust a project. `file()`, where it keeps that
+### src/trust.rs — `given(root)`: whether Claude Code was told to trust this folder itself. `is_home(root)`. `file()`, where it keeps that
 ### src/tray.rs — `start(tell)` puts the icon in the tray and returns where to send its `Line`s. `Act`, what is done with it
 ### src/instance.rs — `show(project)` asks a running AIDE for its window, `show_any()` the newest one. `is_open(root)`. `open_own()` is the `Door` of this AIDE as a whole. `open(project)` returns the `Door` that waits for that. `elsewhere(own)` — the sets other windows have open. `ask(set, text)` — a question to one of them, answered in `Door::listen`
 
@@ -148,7 +148,7 @@
 
 ### commands.toml — the commands for agents: `name` and `send` (the exact text)
 
-### src/dialog.rs — `image() -> Result<Option<PathBuf>, String>`: the desktop's file dialog, through its portal. Waits for the user
+### src/dialog.rs — `image()`, `folder() -> Result<Option<PathBuf>, String>`: the desktop's file dialog, through its portal. Waits for the user
 
 ### src/code_rain.rs — the falling letters of the `code` fill: `CELL`, `dots(column, row, step)`, `light(column, row, step)`, `sparse(column)`
 
@@ -273,7 +273,7 @@
 ### site_styles.py — `[--check]`: makes `site/styles.js` from `aide/styles/`
 ### demo.py — `[CLIP.gif|CLIP.mp4]`: records the README's clip, or the website's on a hidden display. Run it again after a visible change
 ### demo_agent.py — the scripted agent in it. Writes the status, usage and session record that AIDE reads from a real one
-### portal.py — `COMMAND...`: stands in for the desktop's file dialog, for the test `asks_the_portal`
+### portal.py — `COMMAND...`: stands in for the desktop's file dialog, for the test `asks_the_portal` and `check.py first`. Finds the folder in `PORTAL_FOLDER`
 ### capture.py — `PICTURE WxH COMMAND... [+ COMMAND...]`: a picture of programs on a virtual KDE Wayland desktop
 
 ## session-test/

@@ -1,4 +1,4 @@
-//! The desktop's own dialog to choose a file, through its portal.
+//! The desktop's own dialog to choose a file or a folder, through its portal.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -11,10 +11,17 @@ const PLACE: &str = "/org/freedesktop/portal/desktop";
 
 /// None if the user chose none. Waits until they are done.
 pub fn image() -> Result<Option<PathBuf>, String> {
-    ask().map_err(|e| format!("No file dialog here ({e}). Type the path of the image instead."))
+    let kinds: Vec<(u32, &str)> = vec![(1, "image/png"), (1, "image/jpeg"), (1, "image/webp")];
+    let only = ("filters", Value::from(vec![("Images", kinds)]));
+    ask("Background image", only).map_err(|e| format!("No file dialog here ({e}). Type the path of the image instead."))
 }
 
-fn ask() -> zbus::Result<Option<PathBuf>> {
+/// The same for a folder.
+pub fn folder() -> Result<Option<PathBuf>, String> {
+    ask("Project folder", ("directory", Value::from(true))).map_err(|e| format!("No file dialog here ({e}). Type the folder's path instead."))
+}
+
+fn ask(title: &str, only: (&str, Value<'_>)) -> zbus::Result<Option<PathBuf>> {
     static COUNT: AtomicU32 = AtomicU32::new(0);
     let bus = Connection::session()?;
     let me = bus.unique_name().map(|n| n.trim_start_matches(':').replace('.', "_")).unwrap_or_default();
@@ -22,10 +29,9 @@ fn ask() -> zbus::Result<Option<PathBuf>> {
     // Listens first, or a quick answer would be missed.
     let request = Proxy::new(&bus, PORTAL, format!("{PLACE}/request/{me}/{token}"), "org.freedesktop.portal.Request")?;
     let mut answers = request.receive_signal("Response")?;
-    let kinds: Vec<(u32, &str)> = vec![(1, "image/png"), (1, "image/jpeg"), (1, "image/webp")];
-    let options = HashMap::from([("handle_token", Value::from(token.as_str())), ("filters", Value::from(vec![("Images", kinds)]))]);
+    let options = HashMap::from([("handle_token", Value::from(token.as_str())), only]);
     let dialogs = Proxy::new(&bus, PORTAL, PLACE, "org.freedesktop.portal.FileChooser")?;
-    let _: OwnedObjectPath = dialogs.call("OpenFile", &("", "Background image", options))?;
+    let _: OwnedObjectPath = dialogs.call("OpenFile", &("", title, options))?;
     let Some(answer) = answers.next() else { return Ok(None) };
     let (code, mut found): (u32, HashMap<String, OwnedValue>) = answer.body().deserialize()?;
     let uris = found.remove("uris").filter(|_| code == 0).and_then(|v| Vec::<String>::try_from(v).ok());
