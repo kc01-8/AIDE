@@ -60,9 +60,12 @@ Rules for everything built here:
 - **Only outlines move, never what is in them.** A terminal that changes size makes its program draw everything again.
 - **Everything new glides or pops by comparing with what was there before** (`Rings::aim`, `State.known` in the timeline). A change of the window's
   size, or many new commits at once, is shown at once.
-- **The first start is a start page with more on it** (`App.setup`): no settings file was there. The project found in the current folder is
-  held back as the first choice, so that nothing runs yet. Check scripts write a settings file first to get past it.
-- **Start on the first start is never off** (`App.setup_page`). Without a project it says what is missing. It was off once, and new users were stuck.
+- **The first start is the usual start page,** with defaults for everything else. There was a setup page once. Nobody needed it, and people got stuck in it.
+- **Text in a weight that no installed font has is not drawn at all,** without an error. Ubuntu has no Open Sans, so every bold word was missing there.
+  The font of the interface is therefore in the program (`fonts.rs`, `aide/fonts/`): add a weight there before using it. Terminals use Noto Sans Mono,
+  or what fontconfig calls `monospace` where that is missing. Look at the pictures of checks that ran on Ubuntu too, not only at their results.
+- **Agents' own names are in commits** ("Accept Kim: …"), so which agent it was stands in the merge's last line, `Aide-Agent: bravo`. Older merges are
+  known by their title. A running agent hears about a new name with its next news, but its own commits keep the old author until it is opened again.
 - **The window is made to fit the screen once** (`Message::Screen`, `fitting`), and then fills it: 1600x1000 does not fit a laptop, or 1920x1080 at
   125%. `--size` turns that off. On Wayland the screen's size is known only some time after the window opens, so it is asked again until it is.
 - **A paste in the master prompt is a change of more than one letter** (`workspace::added`). Only then is the line looked up as a folder.

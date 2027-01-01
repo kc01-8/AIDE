@@ -265,7 +265,7 @@ fn names(place: usize) {
     let own = own.all();
     let names = std::array::from_fn(|i| own[i].unwrap_or(&team.names[i]));
     if team::twice(&names).is_none() {
-        agent::rename(place, names);
+        let _ = agent::rename(place, names);
     }
 }
 
@@ -308,6 +308,16 @@ fn hello(project: &Project, me: &str, i: usize) -> String {
     )
 }
 
+/// For an agent whose name is not the one it was told.
+fn renamed(project: &Project, me: &str, i: usize) -> Option<String> {
+    let file = keep::using_file(&project.session_of(me)).ok()?.with_extension("name");
+    let (before, now) = (std::fs::read_to_string(&file).unwrap_or_default(), agent::name(i));
+    if before != now {
+        let _ = std::fs::write(&file, now);
+    }
+    (!before.is_empty() && before != now).then(|| format!("The person calls you {now} now, not {before}.\n"))
+}
+
 /// The same for the session this runs in.
 pub fn briefing(copy: &Path) -> Option<String> {
     let (project, me, _) = whose(copy)?;
@@ -347,10 +357,13 @@ pub fn run(args: &[String]) -> Option<i32> {
             let _ = std::io::stdin().read_to_string(&mut text);
             let call: Value = serde_json::from_str(&text).unwrap_or_default();
             // Its helpers have no use for it.
-            if call["agent_id"].is_null() && let Some((project, me, _)) = whose(Path::new(copy)) {
+            if call["agent_id"].is_null() && let Some((project, me, i)) = whose(Path::new(copy)) {
                 names(project.workspace);
-                if let Some(news) = news(&project, &me, false) {
-                    let news = format!("News from the other agents. Keep out of what they are changing, and build on what they finished:\n{news}");
+                let name = renamed(&project, &me, i);
+                let news = news(&project, &me, false);
+                let news = news.map(|n| format!("News from the other agents. Keep out of what they are changing, and build on what they finished:\n{n}"));
+                if name.is_some() || news.is_some() {
+                    let news = name.unwrap_or_default() + &news.unwrap_or_default();
                     println!("{}", json!({"hookSpecificOutput": {"hookEventName": call["hook_event_name"], "additionalContext": news}}));
                 }
             }
@@ -359,6 +372,7 @@ pub fn run(args: &[String]) -> Option<i32> {
         ["--hello", copy] => {
             if let Some((project, me, i)) = whose(Path::new(copy)) {
                 names(project.workspace);
+                let _ = renamed(&project, &me, i);
                 println!("{}", hello(&project, &me, i));
             }
             Some(0)

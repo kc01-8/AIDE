@@ -10,6 +10,7 @@ mod crew;
 mod dialog;
 mod docs;
 mod facts;
+mod fonts;
 mod frame;
 mod github;
 mod graphs;
@@ -181,8 +182,6 @@ struct App {
     /// Counts openings, so that late news about an ended agent is not taken for the next one's.
     runs: u32,
     spot: Spot,
-    /// The first start, until a project is open.
-    setup: bool,
     plan: Plan,
     extras: Extras,
     specs: Arc<Specs>,
@@ -254,7 +253,6 @@ enum Message {
     Folder(String),
     /// Opens a project from the list there. Without a number, the one that is marked.
     Open(Option<usize>),
-    Mark(usize),
     Chosen(Result<Project, String>, Option<usize>),
     /// Whether a pasted line names a folder, and its project.
     Offered(String, Option<Result<Project, String>>),
@@ -482,6 +480,7 @@ fn main() -> iced::Result {
         return Ok(());
     }
     terminal::prepare();
+    fonts::load();
     let o = options().unwrap_or_else(|e| fail(&e));
     let folder = o.folder.clone().unwrap_or(".".into());
     let mut project = match &o.bench {
@@ -494,7 +493,6 @@ fn main() -> iced::Result {
         let project = Project::find(&folder).ok()?;
         history::load(&project, [true; 4]).ok().map(Arc::new)
     });
-    let new = o.settings.is_none() && settings_path().is_ok_and(|f| !f.exists());
     let file = o.settings.map_or_else(settings_file, Ok).unwrap_or_else(|e| fail(&e));
     let loaded = Loaded::from(&file);
     let settings = loaded.settings.clone().unwrap_or_default();
@@ -502,12 +500,11 @@ fn main() -> iced::Result {
     let own_frame = !settings.system_frame;
     let agents = o.agents;
     let mut here = Space::new(0, 0);
-    let setup = new && o.agents.is_none() && o.bench.is_none();
-    if (setup || o.folder.is_none())
+    if o.folder.is_none()
         && let Some(project) = project.take()
     {
         // Started from a menu, it is in the home folder, which nobody means.
-        let meant = o.folder.is_some() || !std::env::home_dir().is_some_and(|home| home.starts_with(project.root()));
+        let meant = !std::env::home_dir().is_some_and(|home| home.starts_with(project.root()));
         here.start.current = Some(project.root().to_owned()).filter(|_| meant);
     }
     if let Some(project) = &project
@@ -543,7 +540,6 @@ fn main() -> iced::Result {
         wanted: agents.filter(|_| asks),
         runs: 0,
         spot: if asks { Spot::Start } else { Spot::Agent },
-        setup,
         plan: Plan::default(),
         extras: Extras::default(),
         specs: Arc::default(),
@@ -1312,7 +1308,6 @@ impl App {
             Message::Folder(typed) => {
                 self.here.start = workspace::Start { typed, at: 0, wrong: None, twice: None, ..std::mem::take(&mut self.here.start) };
             }
-            Message::Mark(at) => self.here.start.at = at,
             Message::Open(None) if self.here.start.twice.is_some() => {
                 let Some((project, agent)) = self.here.start.twice.take() else { return Task::none() };
                 return self.open_project(project, agent);
@@ -1324,7 +1319,10 @@ impl App {
             Message::Open(at) => return self.choose_project(at.unwrap_or(self.here.start.at), None),
             Message::PickFolder => return away(dialog::folder, Message::FolderPicked),
             Message::FolderPicked(Ok(None)) => {}
-            Message::FolderPicked(Ok(Some(folder))) => return self.update(Message::Folder(folder.to_string_lossy().into_owned())),
+            Message::FolderPicked(Ok(Some(folder))) => {
+                let choose = self.handle(Message::Folder(folder.to_string_lossy().into_owned()));
+                return Task::batch([choose, self.handle(Message::Open(None))]);
+            }
             Message::FolderPicked(Err(why)) => self.here.start.wrong = Some(why),
             Message::Chosen(Ok(project), agent) if self.here.project.is_none() && project.second => self.here.start.twice = Some((project, agent)),
             Message::Chosen(Ok(project), agent) if self.here.project.is_none() => return self.open_project(project, agent),
@@ -2043,6 +2041,7 @@ impl App {
             }
         }
         self.teams = loaded.teams;
+        let mut renamed = false;
         for place in 0..2 {
             let (key, own, _) = self.settings.agents_of(place);
             match self.teams.iter().find(|t| t.key == key) {
@@ -2056,10 +2055,10 @@ impl App {
             let (team, own) = (&self.teams_on[place], own.all());
             let names = std::array::from_fn(|i| own[i].unwrap_or(&team.names[i]));
             match team::twice(&names) {
-                None => agent::rename(place, names),
+                None => renamed |= agent::rename(place, names),
                 Some(name) => {
                     wrong.push(format!("settings: two agents are called \"{name}\""));
-                    agent::rename(place, team.names.each_ref().map(String::as_str));
+                    renamed |= agent::rename(place, team.names.each_ref().map(String::as_str));
                 }
             }
         }
@@ -2097,7 +2096,8 @@ impl App {
             Some(id) => window::disable_blur(id),
             None => Task::none(),
         };
-        Task::batch([blur, count])
+        let again = if renamed { self.reload() } else { Task::none() };
+        Task::batch([blur, count, again])
     }
 
     /// Puts the style on, with the agents' colours of the workspace on show.
@@ -3159,7 +3159,6 @@ impl App {
         let page = match self.extras.page {
             Some(Page::Graphs) => self.graphs_page(dpi),
             Some(Page::Settings) => self.settings_page(),
-            _ if self.asks_project() && self.setup => self.setup_page(),
             _ if self.asks_project() => self.start_page(),
             _ => space().into(),
         };

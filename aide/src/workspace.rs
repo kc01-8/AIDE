@@ -295,7 +295,9 @@ impl App {
     pub(super) fn start_page(&self) -> Element<'_, Message> {
         // One part of its own, so that the field below stays the same one and keeps the keys.
         let head = column![text("Open a project").size(16).font(ui::bold()).color(style::ink())].push_maybe(self.twice()).spacing(12);
-        let page = column![head, self.project_list()].spacing(12);
+        let missing = !crate::master::installed() && self.program.is_empty();
+        let missing = missing.then(|| text("Claude Code is not installed. Get it at claude.com/claude-code").size(12).color(style::attention()));
+        let page = column![head, self.project_list()].push_maybe(missing).spacing(12);
         let page = container(page).center_x(Length::Fill).padding(iced::Padding { top: 70.0, bottom: 20.0, ..Default::default() });
         ui::scroll(page).height(Length::Fill).into()
     }
@@ -331,7 +333,7 @@ impl App {
             Err(_) => path.display().to_string(),
         };
         let field = ui::field(&start.typed, "Search, or type a folder", 420.0, Message::Folder).on_submit(Message::Open(None)).id(FOLDER);
-        let field = row![field, ui::push("Browse…", Kind::Plain, Message::PickFolder)].spacing(8).align_y(MIDDLE);
+        let field = row![field, ui::push("Open", Kind::Main, Message::Open(None)), ui::push("Browse…", Kind::Plain, Message::PickFolder)].spacing(8).align_y(MIDDLE);
         let mut list = column![].spacing(4);
         let mut last = "";
         for (i, (heading, path)) in start.choices().into_iter().enumerate() {
@@ -347,11 +349,10 @@ impl App {
             let running = start.running.contains(&path).then(|| words("[running]").size(12).color(style::accent()));
             let line = row![words(name)].push_maybe(running).push(text(folder).size(12).color(style::quiet()).wrapping(text::Wrapping::None)).spacing(12).align_y(MIDDLE);
             let line = container(line).width(400).clip(true);
-            list = list.push(ui::button_in(line, style::accent(), if on { Kind::On } else { Kind::Bare }).on_press(if self.setup { Message::Mark(i) } else { Message::Open(Some(i)) }));
+            list = list.push(ui::button_in(line, style::accent(), if on { Kind::On } else { Kind::Bare }).on_press(Message::Open(Some(i))));
         }
         let mut page = column![field, list].spacing(12);
-        // The first start says it beside its button.
-        if let Some(why) = start.wrong.as_ref().filter(|_| !self.setup) {
+        if let Some(why) = &start.wrong {
             page = page.push(text(why).size(12).color(style::attention()));
         }
         page.into()
@@ -430,7 +431,6 @@ impl App {
 
     /// Opens a project here, in place of the one that was.
     pub(super) fn open_project(&mut self, mut project: Project, agent: Option<usize>) -> iced::Task<Message> {
-        self.setup = false;
         if self.here.project.is_some() {
             self.serials += 1;
             self.here = Space::new(self.serials, self.here.place);

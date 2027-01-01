@@ -13,15 +13,20 @@
 
 ---
 
-## 2026-12-31 — New users no longer get stuck on the first start
+## 2027-01-01 — New users no longer get stuck on the first start
 
-- **Start always works.** Without a project it says "Choose a project folder first." Before, it was off and barely visible.
-- **Browse…** opens the desktop's folder dialog, on the first start and wherever a project is chosen.
-- **The window fits the screen.** On laptops, Start and the buttons of the title bar were outside of it.
+- **No setup screen.** AIDE only asks for the project. Names, style and shortcuts start with the defaults and are in Settings.
+- **Bold text shows on Ubuntu.** Headings, agents' names and the word on the Start button were missing wherever Open Sans was not installed.
+  The font now comes with AIDE.
+- **Open** and **Browse…** beside the project field. Browse opens the desktop's folder dialog. Open without a folder says what is missing.
+- **The window fits the screen.** On laptops, the lower part and the buttons of the title bar were outside of it.
 - A folder entered in the master prompt opens as the project when none is open.
 - **Claude Code's trust question comes up in one agent only,** also if a folder above the project is trusted. In the home folder only one agent opens.
-- The note that Claude Code is missing is beside Start, and the master prompt works once it is installed, without a restart.
-- Code: `dialog::folder`, `trust::is_home`, `check.py first`; `tools/portal.py` also finds folders.
+- **Names you gave your agents are used everywhere:** also in the titles of accepted work, in the message about a conflict and in the shortcut
+  overlay. Agents that are open hear their new name.
+- The start page says if Claude Code is missing, and the master prompt works once it is installed, without a restart.
+- Code: `fonts.rs`, `dialog::folder`, `trust::is_home`, `project::retitled`, `project::TRAILER`, `check.py first`. `App.setup` and
+  `setup_page` are gone. `tools/portal.py` also finds folders.
 
 ## 2026-12-31 — AUR packages published separately
 

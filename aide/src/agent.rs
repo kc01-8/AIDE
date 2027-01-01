@@ -48,14 +48,18 @@ pub fn within<T>(place: usize, work: impl FnOnce() -> T) -> T {
     done
 }
 
-pub fn rename(place: usize, names: [&str; 4]) {
+/// Whether that changed anything.
+pub fn rename(place: usize, names: [&str; 4]) -> bool {
+    let mut changed = false;
     let mut now = NAMES.write().unwrap_or_else(|e| e.into_inner());
     for (now, new) in now[place].iter_mut().zip(names) {
         if *now != new {
             // Never given back, which is fine for the few times anyone renames an agent.
             *now = String::from(new).leak();
+            changed = true;
         }
     }
+    changed
 }
 
 /// The agent someone means by this word: its name, or else the one it has without settings.

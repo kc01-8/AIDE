@@ -84,6 +84,8 @@ pub struct Raw {
     pub tag: Option<String>,
     pub subject: String,
     author: String,
+    /// The agent whose work it accepted, if it says so.
+    by: String,
 }
 
 fn git(repo: &Path, args: &[&str]) -> Result<String, String> {
@@ -112,7 +114,7 @@ pub fn load(project: &Project, agents: [bool; 4]) -> Result<History, String> {
         let made = std::fs::metadata(repo).and_then(|m| m.created()).ok();
         let time = made.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |t| t.as_secs() as i64);
         let date = if time > 0 { crate::usage::when(time, c"%b %d %H:%M") } else { String::new() };
-        let start = Raw { id: "start".into(), parents: Vec::new(), time, date, tag: None, author: String::new(), subject: "Folder created".into() };
+        let start = Raw { id: "start".into(), parents: Vec::new(), time, date, tag: None, author: String::new(), by: String::new(), subject: "Folder created".into() };
         let tips: Vec<_> = (0..4).filter(|&i| agents[i]).map(|i| (i, "start".to_owned())).collect();
         return arrange(vec![start], "start", &tips, project.second);
     }
@@ -130,13 +132,13 @@ pub fn load(project: &Project, agents: [bool; 4]) -> Result<History, String> {
             "--reverse",
             "--decorate=full",
             "--date=format-local:%b %d %H:%M",
-            "--format=%H%x1f%P%x1f%ct%x1f%cd%x1f%D%x1f%an%x1f%s",
+            &format!("--format=%H%x1f%P%x1f%ct%x1f%cd%x1f%D%x1f%an%x1f%(trailers:key={},valueonly,separator=%x20)%x1f%s", project::TRAILER),
         ],
     )?;
     let raw = log
         .lines()
         .filter_map(|line| {
-            let mut f = line.splitn(7, '\x1f');
+            let mut f = line.splitn(8, '\x1f');
             Some(Raw {
                 id: f.next()?.to_owned(),
                 parents: f.next()?.split_whitespace().map(str::to_owned).collect(),
@@ -146,6 +148,7 @@ pub fn load(project: &Project, agents: [bool; 4]) -> Result<History, String> {
                     r.strip_prefix("tag: refs/tags/").map(str::to_owned)
                 }),
                 author: f.next()?.to_owned(),
+                by: f.next()?.to_owned(),
                 subject: f.next()?.to_owned(),
             })
         })
@@ -187,6 +190,7 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)], second: 
             date: String::new(),
             tag: None,
             author: String::new(),
+            by: String::new(),
             subject: String::new(),
         })
         .collect();
@@ -237,7 +241,7 @@ pub fn arrange(mut raw: Vec<Raw>, head: &str, tips: &[(usize, String)], second: 
         let merge = merged_by[tip];
         let agent = match tip.checked_sub(real + 1) {
             Some(k) => Some(tips[k].0),
-            None => merge.and_then(|m| project::accepted(&raw[m].subject, second)),
+            None => merge.and_then(|m| project::accepted(&raw[m].subject, &raw[m].by, second)),
         };
         let leaves = xs[at.unwrap_or(commits[0])];
         branches.push(Branch { agent, resting: false, leaves, lane: 0, commits, who: None, fork: at, merge });
@@ -332,6 +336,14 @@ impl History {
                 // By their first names those of the first workspace are meant.
                 named.or_else(|| (0..4).find(|&i| !second && is(project::AGENTS[i])))
             });
+            if let Some(i) = p.agent {
+                p.name = format!("{own}:{}", crate::agent::name_in(place, i));
+            }
+        }
+        for c in self.commits.iter_mut().filter(|_| !second) {
+            if let Some(new) = (0..4).find_map(|i| project::retitled(&c.label, i, crate::agent::name_in(place, i))) {
+                c.label = new;
+            }
         }
     }
 
@@ -450,6 +462,7 @@ mod tests {
             parents: parents.iter().map(|p| p.to_string()).collect(),
             time: 0,
             author: String::new(),
+            by: String::new(),
             date: String::new(),
             tag: None,
             subject: id.into(),

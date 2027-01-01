@@ -5,7 +5,6 @@ use crate::agent;
 use crate::keys::{self, Act};
 use crate::style;
 use crate::places::{self, Extras, Page, Places};
-use crate::project::AGENTS;
 use iced::advanced::image::Handle;
 use iced::{Color, Rectangle, Size};
 
@@ -52,7 +51,7 @@ pub fn labels(size: Size, places: &Places, now: &Now) -> Vec<Label> {
         .map(|i| {
             let name = agent::name(i).to_uppercase();
             // Not every letter there is has blocks.
-            let name = if name.chars().all(|c| letter(c) != [0; 7]) { name } else { AGENTS[i].to_uppercase() };
+            let name = if name.chars().all(|c| letter(c) != [0; 7]) { name } else { format!("AGENT {}", i + 1) };
             let does = if now.open[i] { name } else { format!("OPEN {name}") };
             label(corners[i], &of(Act::Agent(i)), &does, agent::color(i))
         })

@@ -148,6 +148,8 @@
 
 ### commands.toml — the commands for agents: `name` and `send` (the exact text)
 
+### src/fonts.rs — `load()`: gives the interface its font, which comes with AIDE, and terminals the system's. Before anything is drawn
+
 ### src/dialog.rs — `image()`, `folder() -> Result<Option<PathBuf>, String>`: the desktop's file dialog, through its portal. Waits for the user
 
 ### src/code_rain.rs — the falling letters of the `code` fill: `CELL`, `dots(column, row, step)`, `light(column, row, step)`, `sparse(column)`
@@ -175,7 +177,7 @@
 - `.remember(open)`, `.remembered()` — which agents were open. `.set()`, `Project::set_of(session)`. `.records(i, now)` — its session records so far.
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
 - Slow, run git: `.work(i)`, `.changes(i) -> Result<diff>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`, `.save_turn(i)` (commits after a turn), `.save_loose(i, about)`, `.renew(i, claims)`.
-- `AGENTS`, `branch(i)`, `accepted(message)` (whose work a merge brought in). `hash` names folders on disk and must never change.
+- `AGENTS`, `branch(i)`, `accepted(title, by, second)` (whose work a merge brought in), `retitled(title, i, name)`, `TRAILER`. `hash` names folders on disk and must never change.
 
 ### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, layout, team, names, colors, actions, keys, master, suggestions, background, ... }`
 - `change(file, &[Change])` — writes settings and keeps the user's comments. `Change::new(path, value)`, `::none(path)`.

@@ -7,4 +7,5 @@ Additional term under section 7(b) of that license: copies and modified versions
 notice, and must credit "AIDE by kc01-8 (https://github.com/kc01-8/AIDE)" in their documentation
 or legal notices.
 
+aide/fonts/ has Open Sans, under the SIL Open Font License 1.1, see OFL.txt there.
 vendor/iced_tiny_skia is MIT licensed, see its LICENSE file.

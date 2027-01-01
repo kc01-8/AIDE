@@ -33,11 +33,20 @@ pub struct Project {
 
 const ACCEPT: &str = "Accept ";
 
-/// Whose work a merge brought in, by its message.
-pub fn accepted(message: &str, second: bool) -> Option<usize> {
-    let (name, _) = message.strip_prefix(ACCEPT)?.split_once(':')?;
-    let name = if second { name.strip_suffix(SECOND)? } else { name };
-    AGENTS.iter().position(|a| *a == name)
+/// The line at the end of a merge that says which agent it was, because users rename them.
+pub const TRAILER: &str = "Aide-Agent";
+
+/// Whose work a merge brought in, by that line, or by the title of an older one.
+pub fn accepted(title: &str, by: &str, second: bool) -> Option<usize> {
+    let by = if by.is_empty() { title.strip_prefix(ACCEPT)?.split_once(':')?.0 } else { by };
+    let by = if second { by.strip_suffix(SECOND)? } else { by };
+    AGENTS.iter().position(|a| a.eq_ignore_ascii_case(by))
+}
+
+/// The title of such a merge, with what agent `i` is called now.
+pub fn retitled(title: &str, i: usize, name: &str) -> Option<String> {
+    let rest = title.strip_prefix(ACCEPT)?.strip_prefix(AGENTS[i])?.strip_prefix(": ")?;
+    Some(format!("{ACCEPT}{name}: {rest}"))
 }
 
 /// Ends the names of the agents in the second workspace, where both have the same project.
@@ -413,7 +422,7 @@ git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv
             return Err(SHARED.into());
         }
         let (branch, copy) = (self.branch(i), self.place(i)?);
-        let name = AGENTS[i].to_owned() + if self.second { SECOND } else { "" };
+        let name = crate::agent::name_in(self.workspace, i);
         let on = git(&self.root, &["branch", "--show-current"])?;
         if on.is_empty() {
             return Err("the project is not on a branch, so there is nowhere to add it".into());
@@ -431,7 +440,8 @@ git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv
             ));
         }
         let message = format!("{ACCEPT}{name}: {about}");
-        if let Err(why) = with(&["merge", "-q", "--no-ff", "-m", &message, &branch]) {
+        let by = format!("{TRAILER}: {}", self.agent(i));
+        if let Err(why) = with(&["merge", "-q", "--no-ff", "-m", &message, "-m", &by, &branch]) {
             // Only left over if one of the project's own hooks refused it.
             let _ = git(&self.root, &["merge", "--abort"]);
             return Err(why);
@@ -467,7 +477,7 @@ git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv
         if git(&copy, &["status", "--porcelain"])?.is_empty() {
             return Ok(());
         }
-        let name = AGENTS[i].to_owned() + if self.second { SECOND } else { "" };
+        let name = crate::agent::name_in(self.workspace, i);
         git(&copy, &["add", "-A"])?;
         let signed = self.signed(i);
         let signed: Vec<_> = signed.iter().map(|(name, value)| (*name, value.as_str())).collect();
@@ -672,6 +682,15 @@ mod tests {
         assert_eq!(std::fs::read_to_string(project.root.join("a")).unwrap(), "mine");
         assert_eq!(git(&project.root, &["log", "-1", "--format=%s"]).unwrap(), "Accept Alpha: two files");
         assert!(!project.work(0).unwrap().any());
+    }
+
+    #[test]
+    fn accepted_work_is_known_by_its_agent_after_a_rename() {
+        assert_eq!(accepted("Accept Alpha: prices", "", false), Some(0));
+        assert_eq!(accepted("Accept Kim: prices", "bravo", false), Some(1));
+        assert_eq!((accepted("Accept Mars: x", "charlie-2", true), accepted("Accept Mars: x", "charlie-2", false)), (Some(2), None));
+        assert_eq!((accepted("Accept Kim: prices", "", false), accepted("Two (#12)", "", false)), (None, None));
+        assert_eq!(retitled("Accept Alpha: a: b", 0, "Kim").as_deref(), Some("Accept Kim: a: b"));
     }
 
     #[test]

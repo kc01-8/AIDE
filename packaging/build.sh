@@ -20,7 +20,7 @@ strip "$tree/bin/aide" "$tree/lib/aide/shpool"
 install -Dm644 packaging/aide.desktop "$tree/share/applications/aide.desktop"
 install -Dm644 aide/icon.svg "$tree/share/icons/hicolor/scalable/apps/aide.svg"
 install -Dm644 aide/icon.png "$tree/share/icons/hicolor/256x256/apps/aide.png"
-for f in LICENSE NOTICE README.md DOCS/USER_MANUAL.md; do install -Dm644 $f "$tree/share/doc/aide-bin/$(basename $f)"; done
+for f in LICENSE NOTICE README.md DOCS/USER_MANUAL.md aide/fonts/OFL.txt; do install -Dm644 $f "$tree/share/doc/aide-bin/$(basename $f)"; done
 shpool_source=$(ls -d "${CARGO_HOME:-$HOME/.cargo}"/registry/src/*/shpool-$SHPOOL | head -1)
 python3 packaging/licenses.py aide "$shpool_source" > "$tree/share/doc/aide-bin/THIRD-PARTY-LICENSES"
 tar -C dist --owner=0 --group=0 -czf "dist/$name.tar.gz" "$name"

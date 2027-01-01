@@ -42,7 +42,8 @@ starting, claim what you take, and don't duplicate.
 | Test results beside Accept | 🚧 to check | kc / main |  |
 | Two workspaces | 🚧 to check | kc / main | Load when used, unload if left without an agent |
 | Tray | 🚧 to check | kc / main | Closing the window sends it to the tray. Starting from the menu brings it back, with one icon |
-| Startup setup | 🚧 to check | kc / main | New users got stuck: Start was off without a project, and off the screen on laptops. Fixed, goes out with 0.1.1 |
+| First start: only asks for the project | 🚧 to check | kc / main | The setup screen is gone. Bold text was missing on Ubuntu. Goes out with 0.1.1 |
+| Own agent names in notifications, commits and the timeline | 🚧 to check | kc / main | Goes out with 0.1.1 |
 | Paste a folder into the master prompt to set the project | 🚧 to check | kc / main | Asks [Y/n] first |
 | Clickable links in terminals | 🚧 to check | kc / main | Ctrl and a click |
 | Open any folder, without Git | 🚧 to check | kc / main | Agents then share the folder itself: no copies, no Accept |

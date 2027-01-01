@@ -24,7 +24,7 @@ if WHAT == "settings":
     SIZE = "1600x1040"  # What it clicks is at fixed places.
 if WHAT == "first":
     SIZE = "1366x768"  # A laptop's.
-START, BROWSE = (229, 640), (640, 145)  # In the check `first`.
+OPEN, BROWSE = (819, 198), (895, 198)  # In the check `first`.
 server, env = display(SCREEN, SIZE)
 home = tempfile.mkdtemp(prefix="aide-check-")
 for name, folder in (("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
@@ -820,6 +820,27 @@ try:
         time.sleep(1)
         shot("clicked")  # Bravo has the keys.
 
+        # Renamed while it runs: messages, the title of its work and the agent itself follow.
+        aide = lambda what: subprocess.run([os.path.abspath(PROGRAM), what, copy("bravo")], cwd=copy("bravo"), env=dict(env, SHPOOL_SESSION_NAME=f"{folder}-bravo"),
+                                           input='{"hook_event_name": "PreToolUse"}', capture_output=True, text=True).stdout
+        aide("--hello")
+        with open(f"{home}/config/aide/settings.toml", "a") as f:
+            f.write('[names]\nbravo = "Kim"\n')
+        time.sleep(1.5)
+        said = aide("--news")
+        expect(f"the agent hears its new name: {said[:200]}", "calls you Kim now, not Bravo" in said and "calls you" not in aide("--news"))
+        hidden_screen.focus_away()
+        time.sleep(0.5)
+        state("bravo", "working")
+        time.sleep(1)
+        state("bravo", "waiting")
+        time.sleep(1.2)
+        expect(f"messages have the new name: {tray.notes[-1]}", tray.notes[-1][0] == "Kim needs you")
+        shot("renamed")
+        state("bravo", "finished")
+        time.sleep(1.2)
+        expect(f"also when it is done: {tray.notes[-1]}", tray.notes[-1][0] == "Kim has finished")
+
         # The list follows Git, and ends with the work.
         hidden_screen.windows()
         time.sleep(0.4)
@@ -1178,7 +1199,7 @@ elif args[:2] == ["run", "list"]:
         write("accept mars")
         key("Return")
         time.sleep(2)
-        expect("and their work is accepted into it", os.path.exists(f"{repo}/second.txt") and "Accept Charlie-2" in git("log", "-3", "--format=%s"))
+        expect("and their work is accepted into it", os.path.exists(f"{repo}/second.txt") and "Accept Mars" in git("log", "-3", "--format=%s") and "charlie-2" in git("log", "-3", "--format=%(trailers:key=Aide-Agent)"))
         key("Control_L+grave")
         time.sleep(0.4)
         shot("spaces-keys")
@@ -2164,10 +2185,6 @@ while True:
             button(1, 0)
             time.sleep(0.6)
 
-        def settings():
-            with open(f"{home}/config/aide/settings.toml", "rb") as f:
-                return tomllib.load(f)
-
         def copies():
             place = f"{home}/data/aide/worktrees"
             return sorted(name for folder in os.listdir(place) for name in os.listdir(f"{place}/{folder}")) if os.path.exists(place) else []
@@ -2193,18 +2210,10 @@ while True:
             key("Control_L+v")
             time.sleep(0.8)
 
-        app = start()
-        time.sleep(1)
-        shot("setup")
-        expect("nothing runs before Start", copies() == [])
-        click(372, 297)
-        click(232, 413)
-        shot("setup-chosen")
-        click(160, 730)
+        app = start("--agents", "2")
         time.sleep(1.5)
         shot("setup-started")
-        expect(f"Start opens as many as were chosen {copies()}", copies() == ["alpha", "bravo"])
-        expect("and keeps what was", (settings().get("agents"), settings().get("team")) == (2, "roles"))
+        expect(f"a folder on the command line opens at once {copies()}", copies() == ["alpha", "bravo"])
 
         # A folder in the master prompt.
         bakery = f"{home}/bakery"
@@ -2282,16 +2291,13 @@ while True:
         time.sleep(1.5)
         windows()
         shot("first")
-        click(*START)
+        click(*OPEN)
         shot("first-no-project")  # Choose a project folder first.
         expect("nothing runs without a project", not agents())
         click(*BROWSE)
-        time.sleep(0.5)
-        shot("first-chosen")
-        click(*START)
         time.sleep(2)
-        shot("first-started")
-        expect("Start opens the folder that was chosen", "my" in agents())
+        shot("first-browsed")
+        expect("a folder chosen in the desktop's dialog opens", len(agents().splitlines()) == 4)
         app.terminate()
         app.wait()
 
