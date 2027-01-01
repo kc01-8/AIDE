@@ -269,7 +269,7 @@
 
 ## tools/ — shared by the check scripts
 
-### hidden_screen.py — `display(name, size)`, `start(env, *command)`, `key("Alt_L+2")`, `resize(w, h)`, `write`, `move`, `button`, `shot(env, name)`, `listen()`, `asked()` (requests to the desktop)
+### hidden_screen.py — `display(name, size)`, `start(env, *command)`, `key("Alt_L+2")` (an error if the keyboard has no such key), `resize(w, h)`, `write`, `move`, `button`, `shot(env, name)`, `listen()`, `asked()` (requests to the desktop)
 
 ### readme_features.py — `[--check]`: makes the README's Features section from Part II of the manual, and fails if the manual leaves out a style, graph, command or shortcut
 ### site_styles.py — `[--check]`: makes `site/styles.js` from `aide/styles/`

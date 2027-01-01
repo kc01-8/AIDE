@@ -80,6 +80,8 @@ def resize(width, height):
 
 def key(combo):
     codes = [X.XKeysymToKeycode(d, X.XStringToKeysym(k.encode())) for k in combo.split("+")]
+    if 0 in codes:
+        raise ValueError(f"no key for {combo!r}")
     for k in codes:
         T.XTestFakeKeyEvent(d, k, 1, 0)
     for k in reversed(codes):
@@ -94,7 +96,7 @@ def hold(name, down):
 
 def write(text):
     for c in text:
-        key({" ": "space", "-": "minus", ".": "period", "/": "slash", "=": "equal", ">": "Shift_L+greater", "$": "Shift_L+dollar", ":": "Shift_L+colon", ";": "semicolon",
+        key({" ": "space", "-": "minus", ".": "period", "/": "slash", "=": "equal", ">": "Shift_L+greater", "$": "Shift_L+dollar", ":": "Shift_L+colon", ";": "semicolon", "_": "Shift_L+underscore",
              "\n": "Return"}.get(c, c))
 
 

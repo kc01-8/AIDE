@@ -44,6 +44,7 @@ starting, claim what you take, and don't duplicate.
 | Tray | 🚧 to check | kc / main | Closing the window sends it to the tray. Starting from the menu brings it back, with one icon |
 | First start: only asks for the project | ✅ | kc / main | The setup screen is gone. Bold text was missing on Ubuntu |
 | Own agent names in notifications, commits and the timeline | 🚧 to check | kc / main | Goes out with 0.1.1 |
+| Reference images: a window on Alt+I with categories, and sending one to an agent | 🚧 | kc / main | `DOCS/reference/CATEGORY/NAME.png`. Agents and the master prompt know them |
 | Paste a folder into the master prompt to set the project | 🚧 to check | kc / main | Asks [Y/n] first |
 | Clickable links in terminals | 🚧 to check | kc / main | Ctrl and a click |
 | Open any folder, without Git | 🚧 to check | kc / main | Agents then share the folder itself: no copies, no Accept |
