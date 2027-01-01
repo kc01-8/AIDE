@@ -101,6 +101,27 @@ def expect(what, ok):
     print("ok  " if ok else "FAIL", what)
 
 
+def rest(app):
+    """Milliseconds of work a second while nothing happens: the middle one of three looks. Counted by the kernel in
+    nanoseconds, because its usual clock has ticks of 10 ms, and work of 4 ms a second hides between them."""
+    def work():
+        total = 0
+        for thread in os.listdir(f"/proc/{app.pid}/task"):
+            try:
+                with open(f"/proc/{app.pid}/task/{thread}/schedstat") as f:
+                    total += int(f.read().split()[0])
+            except OSError:
+                pass  # It ended meanwhile.
+        return total
+
+    looks = []
+    for _ in range(3):
+        before = work()
+        time.sleep(2)
+        looks.append((work() - before) / 2e6)
+    return sorted(looks)[1]
+
+
 def copy(agent):
     folders = os.listdir(f"{home}/data/aide/worktrees")
     return f"{home}/data/aide/worktrees/{folders[0]}/{agent}"
@@ -1798,7 +1819,10 @@ while True:
         shot("widgets-closed")
     elif WHAT == "scroll":
         app = start()
-        time.sleep(2.5)
+        time.sleep(3)
+        # Agents that just started are looked at for a minute, and that must not wake the window.
+        used = rest(app)
+        expect(f"nothing at rest right after the start: {used:.1f} ms a second", used < 2)
         key("Alt_L+Up")
         write("settings")
         key("Return")
@@ -1822,15 +1846,6 @@ while True:
             time.sleep(0.3)
             rounds.append((cpu() - before) * 1000 / 120)
         expect(f"scrolling the settings is smooth: {min(rounds):.1f} ms of work for each step of the wheel", min(rounds) < 5)
-        # One tick of this clock is 10 ms, so a single odd one must not decide. Steady work shows every time.
-        def rest():
-            used = []
-            while len(used) < 3 and (not used or min(used) >= 0.02):
-                before = cpu()
-                time.sleep(3)
-                used.append(cpu() - before)
-            return min(used)
-
         # Buttons fade when the mouse comes and goes, and then nothing moves any more.
         # The three in the corner cannot be reached, so these are the agents at the top.
         time.sleep(0.5)
@@ -1842,8 +1857,8 @@ while True:
         print(f"     {each:.1f} ms of work each time the mouse goes to another button")
         expect("fading buttons cost little", each < 15)
         time.sleep(0.5)
-        used = rest()
-        expect(f"and nothing at rest: {used * 1000:.0f} ms in 3 s", used < 0.02)
+        used = rest(app)
+        expect(f"and nothing at rest: {used:.1f} ms a second", used < 2)
 
         # A full-screen timeline of 3,000 commits, dragged back and forth.
         stream = "".join(
@@ -1869,8 +1884,8 @@ while True:
             print(f"     {each:.1f} ms of work for each step of dragging, {name} size")
             expect(f"dragging the timeline is smooth, {name} size", each < 12)
             time.sleep(1.5)
-        used = rest()
-        expect(f"and it costs nothing at rest: {used * 1000:.0f} ms in 3 s", used < 0.02)
+        used = rest(app)
+        expect(f"and it costs nothing at rest: {used:.1f} ms a second", used < 2)
     elif WHAT == "settings":
         def click(x, y):
             move(x, y)

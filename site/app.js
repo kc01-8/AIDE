@@ -110,12 +110,13 @@ function drawPast(c, h, x, now, top, main, lanes) {
     const at = x(d.t);
     if (at < -300 || at > end) continue;
     dot(c, at, top, d.label ? 4 : 3, pal.text);
-    if (d.label && at - 4 > free) {
+    const from = d.label && Math.min(at - 4, end - c.measureText(d.label).width - 8);
+    if (d.label && from > free) {
       c.globalAlpha = .72;
       c.fillStyle = pal.text;
-      c.fillText(d.label, at - 4, top - 16);
+      c.fillText(d.label, from, top - 16);
       c.globalAlpha = 1;
-      free = at + c.measureText(d.label).width + 14;
+      free = from + c.measureText(d.label).width + 18;
     }
   }
   c.restore();
@@ -488,7 +489,7 @@ function drawTimeline() {
   const gap = drawPast(c, h, t => nowX - (T - t) * speed, T, top, main, agents.map(a => a.spans));
   dot(c, nowX, top, 6, pal.text);
   c.fillStyle = pal.text;
-  c.fillText("Your project", nowX + 16, top);
+  c.fillText("Your project", w - 14 - c.measureText("Your project").width, top);
   c.globalAlpha = .6;
   c.fillText("Now", nowX + 8, 13);
   c.globalAlpha = 1;
@@ -504,25 +505,24 @@ function drawTimeline() {
     }
     dot(c, nowX, y, 6, color, busy);
     c.fillStyle = color;
-    c.fillText(a.name, nowX + 16, y);
-    if (small) continue;
-    let x = nowX + 16 + c.measureText(a.name).width + 9;
-    const word = busy ? "working" : hasWork(a) ? "waits for you" : "ready";
-    c.fillText(word, x, y);
-    x += c.measureText(word).width + 12;
-    if (!busy) continue;
+    // As in AIDE: who it is at the right edge, and what comes next on a dotted line from the dot.
+    const word = busy ? "working" : hasWork(a) ? "finished" : "ready", right = w - 14;
+    const label = small ? a.name : `${a.name}  ${word}`, left = right - c.measureText(label).width;
+    c.fillText(label, left, y);
+    const next = busy && (a.steps.find(s => s[0] !== "say") || [""])[0];
+    if (!busy || nowX + 58 > left) continue;
     c.globalAlpha = .55;
     c.setLineDash([2, 4]);
     c.strokeStyle = color;
     c.beginPath();
-    c.moveTo(x, y);
-    c.lineTo(x + 22, y);
+    c.moveTo(nowX + 9, y);
+    c.lineTo(nowX + 30, y);
     c.stroke();
     c.setLineDash([]);
-    dot(c, x + 28, y, 3, color);
+    dot(c, nowX + 36, y, 3, color);
     c.fillStyle = color;
-    const next = a.steps.find(s => s[0] !== "say");
-    c.fillText(next ? NEXT[next[0]] : "Answer", x + 38, y);
+    const what = NEXT[next] || "Answer";
+    if (nowX + 46 + c.measureText(what).width + 12 < left) c.fillText(what, nowX + 46, y);
     c.globalAlpha = 1;
   }
 }
@@ -596,7 +596,7 @@ function verdict(text) {
   $("review").classList.toggle("gone", !!text);
   if (text) foot.replaceChildren(el("p", "", text), button("Show it again", "", () => verdict()));
   else foot.replaceChildren(
-    button("Accept", "main", () => verdict("It’s in your project now. Bravo can start on something new.")),
+    button("accept bravo", "main typed", () => verdict("It’s in your project now. Bravo can start on something new.")),
     button("Send back", "", () => verdict("Bravo gets your note and keeps working on it.")),
     button("Discard", "", () => verdict("It’s gone. Your project never changed.")));
 }

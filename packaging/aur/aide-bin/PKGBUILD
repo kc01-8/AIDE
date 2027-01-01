@@ -1,6 +1,6 @@
 # Maintainer: kc01-8 <kc01-8@users.noreply.github.com>
 pkgname=aide-bin
-pkgver=0.1.5
+pkgver=0.1.7
 pkgrel=1
 pkgdesc='Run Claude Code agents side by side (not the intrusion detection tool)'
 arch=('x86_64')
@@ -11,7 +11,7 @@ optdepends=('claude-code: the agents' 'xdg-utils: open files from the settings')
 conflicts=('aide')
 options=('!strip' '!debug')
 source=("$url/releases/download/v$pkgver/aide-$pkgver-x86_64-linux.tar.gz")
-sha256sums=('11b70482fc50414a8ef1b8fd0cfcfd2784336a1efd390c0a55f0ccd1900065d7')
+sha256sums=('3d4a6208e8405bb4b40027548360d9b8e71de5d979e35b6c197ea297a4f7bda4')
 
 package() {
   cd "aide-$pkgver-x86_64-linux"

@@ -307,7 +307,7 @@ pub fn pull(project: &Project, i: usize, about: &str) -> Result<String, String> 
     let push = |args: &[&str]| claim::net_for(project, &[&helper[..], &["push", "-q"], args].concat(), Duration::from_secs(180));
     let known = look_at(project, &place, i)?;
     if let Some(pull) = known.as_ref().filter(|p| p.merged && has_all(project, i, p)) {
-        return Ok(format!("Pull request #{} is merged. Accept brings it into your branch", pull.number));
+        return Ok(format!("Pull request #{} is merged. Type accept and the agent's name to bring it into your branch", pull.number));
     }
     let known = known.filter(Pull::open);
     if let (Some(pull), Some(branch)) = (&known, branch_of(project, i)) {

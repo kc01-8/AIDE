@@ -63,6 +63,7 @@ nav a:hover { color: var(--blue); }
 .button:hover { background: var(--raised); border-color: var(--blue); }
 .button:active { transform: translateY(1px); }
 .button.main { background: var(--blue); border-color: var(--blue); color: var(--bg); }
+.button.typed { font-family: var(--mono); font-size: 14px; }
 .button.main:hover { background: color-mix(in oklab, var(--blue) 82%, var(--text)); }
 
 /* ---------------------------------------------------------------- the small AIDE */
