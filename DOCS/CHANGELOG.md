@@ -13,6 +13,8 @@
 
 ---
 
+<!-- released 0.1.6 -->
+
 ## 2027-01-01 — Agents no longer wait for work that is already in
 
 - **Claims close when the work is in the project, whichever way it got there.** When agent 1 merged the others' work and you accepted agent 1, the
