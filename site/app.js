@@ -665,7 +665,7 @@ const SOURCE = "https://kc01-8.github.io/AIDE";
 const WAYS = [
   ["Ubuntu and Debian", ["sudo apt install curl", `sudo curl -fsSLo /usr/share/keyrings/aide.gpg ${SOURCE}/aide.gpg`,
     `echo "deb [signed-by=/usr/share/keyrings/aide.gpg arch=amd64] ${SOURCE} stable main" | sudo tee /etc/apt/sources.list.d/aide.list`, "sudo apt update && sudo apt install aide-bin"], "Ubuntu 24.04 or newer, Debian 12 or newer. Updates come with the rest of your system."],
-  ["Arch and Omarchy", ["mkdir aide && cd aide", "curl -fLO https://raw.githubusercontent.com/kc01-8/AIDE/main/packaging/aur/aide-bin/PKGBUILD", "makepkg -si"], "Needs base-devel. This makes a normal package, so pacman can remove it again."],
+  ["Arch and Omarchy", ["yay -S aide-git"], "From the AUR. It builds AIDE on your computer, which takes a few minutes. Any other AUR helper works too."],
   ["Source", ["cargo install shpool --version 0.11.8 --locked", "git clone https://github.com/kc01-8/AIDE.git", "cd AIDE/aide && cargo build --release"], "Needs Rust, Git and the development files of libxkbcommon."],
 ];
 function code(lines) {

@@ -13,7 +13,11 @@
 
 ---
 
-<!-- released 0.1.6 -->
+<!-- released 0.1.7 -->
+
+## 2027-01-01 — Arch installs from the AUR
+
+- The website and the README say `yay -S aide-git` for Arch and Omarchy.
 
 ## 2027-01-01 — Agents no longer wait for work that is already in
 
@@ -30,7 +34,7 @@
 
 - **Agents go straight on with their last conversation.** Claude Code asked "Resume this conversation?" or offered a summary in each of them after a
   long break. With Resume on startup on, AIDE answers for the whole conversation, also on a slow PC or with the window minimized.
-- Code: `agent::resume_key`.
+- Code: `agent::resume_key`, `App::watch`, `Session::reader`.
 
 ## 2027-01-01 — Animated graphs always move
 

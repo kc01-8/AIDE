@@ -843,10 +843,10 @@ sudo apt update && sudo apt install aide-bin
 **Arch and Omarchy**
 
 ```bash
-mkdir aide && cd aide
-curl -fLO https://raw.githubusercontent.com/kc01-8/AIDE/main/packaging/aur/aide-bin/PKGBUILD
-makepkg -si
+yay -S aide-git
 ```
+
+It comes from the AUR and is built on your computer, which takes a few minutes.
 
 Then run `aide FOLDER`, or start AIDE from the menu.
 

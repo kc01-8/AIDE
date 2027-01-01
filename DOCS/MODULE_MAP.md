@@ -204,7 +204,7 @@
 ### src/session.rs — the running program
 - `Session::new(program, args, folder) -> (Session, UnboundedReceiver<Event>)`; the program starts at the first `.resize`.
 - `.handle(Event) -> Reply { Nothing, Title, Copy, CopySelected, Ended(Option<why>) }` — answers the program itself.
-- `.send(bytes)`, `.paste(text)`, `.letters()` (the screen without spaces), `.resize(Grid)`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
+- `.send(bytes)`, `.paste(text)`, `.letters()` (the screen without spaces), `.reader()` (the same for another thread), `.resize(Grid)`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
 - `Proxy` — event listener that limits wake-ups. `Grid { columns, lines, cell }`.
 
 ### src/links.rs — `at(term, point, folder)` is the `Link { to, start, end }` there, `Target { Web, File }`. `file(text, folder)` finds a path with its line (outside: `find_file`)

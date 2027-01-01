@@ -115,8 +115,8 @@ Rules for everything built here:
 - **A new session gets `--resume ID`** (`Project::conversation`): the newest record of this agent that has an answer in it, as Claude Code refuses one
   without. A session that still runs is only attached to.
 - **Claude Code asks whether to resume a long conversation after a break,** in one of two ways, and no setting of its own stops both. AIDE answers
-  for the whole conversation in an agent's first minute (`agent::resume_key`, `App::resume`), only while the question is the last thing on its screen. It looks on a timer: `Event::Wakeup` comes once until
-  the window is drawn, so what the last output says can go unseen.
+  for the whole conversation in an agent's first minute (`agent::resume_key`, `App::resume`), only while the question is the last thing on its screen. `App::watch` looks on a
+  thread of its own: `Event::Wakeup` comes once until the window is drawn, so the last output can go unseen, and a timer in the app costs work at rest.
   Resuming uses nothing by itself: the usage comes with the next message. With Resume on startup off, it asks.
 - **Hooks belong to a session from its start.** One that was open before an update keeps the old ones until it is closed and opened again.
 - **A claim is a ref,** `refs/aide/claims/KEY`, because Git makes a ref only once, here and on the server (`--force-with-lease` with
@@ -420,7 +420,7 @@ AIDE=/usr/bin/aide aide/check.py use       # one check on an installed AIDE
   website changes, `site.yml` copies the apt source that is online, after `packaging/apt-copy.sh` has checked its key, signature, sums and version.
 - **`packaging/aide.gpg` is the public half of the signing key,** and users get exactly that file. Older versions of GnuPG can write a key in a way
   Debian 13 refuses, so it is never exported in CI. `packaging/apt-check.sh` installs from every new source on three systems before it goes online.
-- **`packaging/aur/aide-bin/PKGBUILD` is also how people on Arch install AIDE** until it is in the AUR: after a release, put its checksum there.
+- **People on Arch install `aide-git` from the AUR.** `packaging/aur/aide-bin/PKGBUILD` waits for the adoption: after a release, put its checksum there.
 - **The website is plain HTML, CSS and JS in `site/`,** without a build step or anything from other servers. Its styles come from the app:
   run `tools/site_styles.py` after changing one, or GitHub's tests fail. Its video is made by `tools/demo.py site/demo.mp4`.
 - **The AIDE you can try there is a stand-in** written in `site/app.js`. It draws only while something moves, like the app.

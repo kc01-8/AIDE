@@ -107,7 +107,7 @@ starting, claim what you take, and don't duplicate.
 | No resume questions from Claude Code when agents start again | 🚧 to check | kc / main | |
 | Timeline: dotted line from the node, names at the right edge | 🚧 to check | kc / main | |
 | Claims close when the work came in through another agent | 🚧 to check | kc / main | Agent 1 merged the others and was accepted; theirs stayed open and locked the next rows |
-| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.6 is on its way. 0.1.5 is on GitHub, in our apt source and on the AUR as `aide-git`. `aide-bin` on the AUR waits for a Package Maintainer to approve the adoption |
+| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.7 is on its way (the tests stopped 0.1.6). 0.1.5 is on GitHub, in our apt source and on the AUR as `aide-git`. `aide-bin` on the AUR waits for a Package Maintainer to approve the adoption |
 | Landing page at kc01-8.github.io/AIDE | 🚧 online, to check | kc / main | https://kc01-8.github.io/AIDE/ |
 | Laptop test | 🔲 | — | `bench.sh` in `timeline-test/`, `terminal-test/` and `aide/` on a machine without a graphics card |
 | Offer the renderer patches to System76's Iced | 🧊 | — | Then `vendor/` can go |

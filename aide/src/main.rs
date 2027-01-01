@@ -1296,7 +1296,7 @@ impl App {
         let run = self.runs;
         self.here.corners[i] = Corner::Open { session: session.into(), title: String::new(), run };
         let events = Task::run(events, move |e| Message::Terminal(i, run, e));
-        if self.settings.resume { Task::batch([events, later(LOOK, Message::Resume(i, run, LOOKS))]) } else { events }
+        if self.settings.resume { Task::batch([events, self.watch(i, run, LOOKS)]) } else { events }
     }
 
     /// News goes to the workspace it is about, and what comes of it goes back there.
@@ -3043,16 +3043,34 @@ impl App {
     }
 
     /// Has Claude Code go on with the whole conversation if it asks whether to. Resume on startup already says so.
-    /// Looks by itself: news of output comes once until the window is drawn, so the last of it can go unseen.
     fn resume(&mut self, i: usize, run: u32, left: u8) -> Task<Message> {
         let Corner::Open { session, run: now, .. } = &self.here.corners[i] else { return Task::none() };
-        if *now != run || left == 0 {
+        if *now != run {
             return Task::none();
         }
         if let Some(key) = agent::resume_key(&session.letters()) {
             session.send(key.as_bytes());
         }
-        later(LOOK, Message::Resume(i, run, left - 1))
+        self.watch(i, run, left)
+    }
+
+    /// Looks for that question `left` more times. Not from news of output, which comes once until the window is drawn, so
+    /// the last of it can go unseen. On a thread, because every message costs the window work.
+    fn watch(&self, i: usize, run: u32, left: u8) -> Task<Message> {
+        let Corner::Open { session, .. } = &self.here.corners[i] else { return Task::none() };
+        let letters = session.reader();
+        let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+        std::thread::spawn(move || {
+            for left in (0..left).rev() {
+                std::thread::sleep(LOOK);
+                let Some(letters) = letters() else { return };
+                if agent::resume_key(&letters).is_some() {
+                    let _ = tx.unbounded_send(Message::Resume(i, run, left));
+                    return;
+                }
+            }
+        });
+        Task::run(rx, |m| m)
     }
 
     /// Takes the last agent out of the window. Its session stays, so it comes back as it was.

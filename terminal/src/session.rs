@@ -34,6 +34,16 @@ impl EventListener for Proxy {
     }
 }
 
+fn letters(term: &Term<Proxy>) -> String {
+    let grid = term.grid();
+    let lines = 0..grid.screen_lines() as i32;
+    lines
+        .flat_map(|l| (0..grid.columns()).map(move |c| (l, c)))
+        .map(|(l, c)| grid[Line(l)][Column(c)].c)
+        .filter(|c| !c.is_whitespace() && *c != '\0')
+        .collect()
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Grid {
     pub columns: usize,
@@ -167,14 +177,13 @@ impl Session {
 
     /// Everything on the screen without its spaces, so that wrapping makes no difference.
     pub fn letters(&self) -> String {
-        let term = self.term.lock();
-        let grid = term.grid();
-        let lines = 0..grid.screen_lines() as i32;
-        lines
-            .flat_map(|l| (0..grid.columns()).map(move |c| (l, c)))
-            .map(|(l, c)| grid[Line(l)][Column(c)].c)
-            .filter(|c| !c.is_whitespace() && *c != '\0')
-            .collect()
+        letters(&self.term.lock())
+    }
+
+    /// The same for another thread. None once the session is gone.
+    pub fn reader(&self) -> impl Fn() -> Option<String> + Send + 'static {
+        let term = Arc::downgrade(&self.term);
+        move || Some(letters(&term.upgrade()?.lock()))
     }
 
     /// Types `text` as one paste, so that line breaks in it do not send it early.
