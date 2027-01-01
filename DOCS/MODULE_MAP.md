@@ -252,7 +252,7 @@
 ### build.sh — `.tar.gz`, `.deb` and `SHA256SUMS` in `dist/`
 ### licenses.py — `FOLDER...`: prints the licenses of all linked crates
 ### install-test.sh — `PACKAGE [CHECK...]`: installs a package as root and runs `test.sh`
-### test.sh — `[CHECK...]`: runs `aide/check.py` against the program in `$AIDE` (`/usr/bin/aide`)
+### test.sh — `[CHECK...]`: runs `aide/check.py` against the program in `$AIDE` (`/usr/bin/aide`), up to four checks side by side (`JOBS`)
 ### notes.sh — `VERSION`: prints its release notes, and fails if the version or the change log's mark does not fit
 ### apt.sh — `FOLDER`: signed apt source of `dist/*.deb`, with the website
 ### apt-check.sh — `FOLDER`: installs AIDE from it on Debian 12, 13 and Ubuntu 24.04, with Docker

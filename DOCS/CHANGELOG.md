@@ -13,6 +13,10 @@
 
 ---
 
+## 2027-01-01 — Releases come out sooner
+
+- GitHub runs three checks at a time instead of one (`packaging/test.sh`, `JOBS`).
+
 <!-- released 0.1.5 -->
 
 ## 2027-01-01 — The apt source gets updates again

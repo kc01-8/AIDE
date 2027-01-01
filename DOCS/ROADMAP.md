@@ -103,7 +103,7 @@ starting, claim what you take, and don't duplicate.
 ## Infra / dev
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.3 is on GitHub, and `aide-git` on the AUR. 0.1.5 brings our apt source from 0.1.0 up to date. `aide-bin` on the AUR waits for a Package Maintainer to approve the adoption |
+| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.5 is on GitHub, in our apt source and on the AUR as `aide-git`. `aide-bin` on the AUR waits for a Package Maintainer to approve the adoption |
 | Landing page at kc01-8.github.io/AIDE | 🚧 online, to check | kc / main | https://kc01-8.github.io/AIDE/ |
 | Laptop test | 🔲 | — | `bench.sh` in `timeline-test/`, `terminal-test/` and `aide/` on a machine without a graphics card |
 | Offer the renderer patches to System76's Iced | 🧊 | — | Then `vendor/` can go |
