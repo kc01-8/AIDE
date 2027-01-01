@@ -95,8 +95,6 @@ nav a:hover { color: var(--blue); }
 .pane header button { min-height: 30px; padding: 0 11px; border: 0; border-radius: 6px; background: var(--raised); font-size: 13px; transition: background .2s, color .2s, opacity .2s; }
 .pane header button:hover:enabled { background: color-mix(in oklab, var(--text) 22%, var(--bg)); }
 .pane header button:disabled { opacity: .4; cursor: default; }
-.pane header .accept:enabled { background: var(--c); color: var(--bg); }
-.pane header .accept:enabled:hover { background: color-mix(in oklab, var(--c) 80%, var(--text)); }
 .term { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; padding: 8px 12px 10px; font: 13px/1.5 var(--mono); }
 .term div { flex: none; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .term .you { color: var(--text); background: var(--raised); border-radius: 3px; padding-inline: 6px; margin: 7px 0; }

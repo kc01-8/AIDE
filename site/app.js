@@ -202,16 +202,14 @@ function build(a) {
   pane.setAttribute("aria-label", a.name);
   a.pane = pane;
   a.what = el("span", "what");
-  a.accept = el("button", "accept", "Accept");
   a.back = el("button", "back", "Send back");
   a.drop = el("button", "drop", "Discard");
-  a.accept.onclick = () => accept(a);
   a.drop.onclick = () => discard(a);
   a.back.onclick = () => {
     $("line").value = `${lower(a.name)}: `;
     $("line").focus();
   };
-  head.append(light, el("b", "", a.name), el("span", "dim model", a.model), a.what, a.accept, a.back, a.drop);
+  head.append(light, el("b", "", a.name), el("span", "dim model", a.model), a.what, a.back, a.drop);
   a.term = el("div", "term");
   a.busy = el("div", "busy");
   a.term.append(a.busy);
@@ -249,7 +247,7 @@ function refresh(a) {
   a.light.classList.toggle("busy", busy);
   a.pane.querySelector(".lamp").style.background = busy ? "var(--c)" : "none";
   a.word.textContent = busy ? "working" : hasWork(a) ? "finished" : "ready";
-  a.accept.disabled = a.drop.disabled = !hasWork(a);
+  a.drop.disabled = !hasWork(a);
   a.busy.hidden = !busy;
 }
 function mark(a, kind) {

@@ -11,10 +11,13 @@ permissions:
 
 jobs:
   site:
+    # A release puts the website online itself. GitHub shows only the first upload of a commit, so both would leave the apt source old.
+    if: "!startsWith(github.event.head_commit.message, 'Release ')"
     runs-on: ubuntu-24.04
     concurrency: pages
     permissions:
       contents: read
+      actions: read
       pages: write
       id-token: write
     environment:
@@ -28,6 +31,12 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName --jq .tagName)
+          # What the release made, as long as GitHub keeps it, which is a day. After that, what is online. Both are checked against our key.
+          run=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow release.yml --branch "$tag" --limit 1 --json databaseId --jq '.[0].databaseId')
+          if gh run download "$run" --repo "$GITHUB_REPOSITORY" --name github-pages --dir made; then
+            mkdir apt && tar -xf made/artifact.tar -C apt
+            export AIDE_SITE="file://$PWD/apt"
+          fi
           packaging/apt-copy.sh out "${tag#v}"
           packaging/apt-check.sh out
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1

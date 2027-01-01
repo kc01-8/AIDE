@@ -13,6 +13,14 @@
 
 ---
 
+## 2027-01-01 — One answer at the usage limit, images agents added, no Accept button
+
+- **What you choose at the usage limit goes to all agents that ask the same.** Each of the four had to be answered. Choices that cost money stay with the one.
+- **Alt+I shows images that agents saved in their own copies,** and agents now know from the start where images go. They guessed, so the window stayed empty.
+- **The Accept button is gone.** Type `accept alpha`.
+- The apt source no longer stays at the old version when the website changed in the same commit as a release.
+- Code: `agent::limit_choice`, `App::share_choice`, `Session::answered`, `images::Library::everywhere`, `Project::image_places`.
+
 <!-- released 0.1.7 -->
 
 ## 2027-01-01 — Arch installs from the AUR

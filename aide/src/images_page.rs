@@ -171,12 +171,18 @@ impl App {
         self.here.project.as_ref().map(|p| p.root().to_owned())
     }
 
+    fn image_places(&self) -> Vec<PathBuf> {
+        self.here.project.as_ref().map(|p| p.image_places()).unwrap_or_default()
+    }
+
     pub(super) fn open_images(&mut self) -> Task<Message> {
-        let Some(root) = self.root() else { return Task::none() };
+        if self.root().is_none() {
+            return Task::none();
+        }
         let small = std::mem::take(&mut self.gallery.small);
         // Those of files that are gone need not stay forever.
         let small = if small.len() > 1000 { HashMap::new() } else { small };
-        self.gallery = Gallery { library: Library::load(&root), small, loading: std::mem::take(&mut self.gallery.loading), ..Gallery::default() };
+        self.gallery = Gallery { library: Library::everywhere(&self.image_places()), small, loading: std::mem::take(&mut self.gallery.loading), ..Gallery::default() };
         self.extras.page = Some(Page::Images);
         self.extras.timeline = false;
         Task::batch([operation::focus(Id::new("nothing")), self.go(Spot::Images), self.paint()])
@@ -184,8 +190,8 @@ impl App {
 
     /// The files may have changed.
     pub(super) fn renew_images(&mut self) -> Task<Message> {
-        if let Some(root) = self.root().filter(|_| self.extras.page == Some(Page::Images)) {
-            self.gallery.renew(Library::load(&root));
+        if self.root().is_some() && self.extras.page == Some(Page::Images) {
+            self.gallery.renew(Library::everywhere(&self.image_places()));
             return self.load_images();
         }
         Task::none()
@@ -428,7 +434,9 @@ impl App {
             }
             Some(Ask::Category { old, name }) => {
                 let (old, name) = (old.clone(), name.clone());
-                self.change_images(false, move |root| images::category(root, old.as_deref(), &name))
+                let there = old.as_deref().and_then(|o| self.gallery.library.category(o));
+                let files: Vec<_> = there.map(|c| c.pictures.iter().map(|p| p.file.clone()).collect()).unwrap_or_default();
+                self.change_images(false, move |root| images::category(root, old.as_deref(), &name, &files))
             }
             Some(Ask::Delete { files, folder, .. }) => {
                 let (files, folder) = (files.clone(), folder.clone());

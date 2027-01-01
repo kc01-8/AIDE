@@ -296,7 +296,11 @@ fn whose(copy: &Path) -> Option<(Project, String, usize)> {
 fn hello(project: &Project, me: &str, i: usize) -> String {
     let copy = if project.git { format!(" You work in your own copy of it, on the branch aide/{me}. Commit there after each finished step, without being asked, with a message that says what changed. Use that history to look back or undo.") } else { String::new() };
     let port = project.port(i, me.ends_with("-2"));
-    let images = images::briefing(project.root()).map(|i| format!("\n- The person saved reference images {i}. Look at those that fit your task.")).unwrap_or_default();
+    let images = images::briefing(project.root()).map(|i| format!(" They saved these {i}. Look at those that fit your task.")).unwrap_or_default();
+    let images = format!(
+        "\n- Reference images are pictures the person wants you to go by. Save any you are asked to add as {}, with that full path, not in your own copy.{images}",
+        images::belongs(project.root())
+    );
     let show = keep::show_script().map(|f| f.display().to_string()).unwrap_or_default();
     format!(
         "You are {}, one of up to four agents that work on this project for one person, in AIDE.{copy}\n\

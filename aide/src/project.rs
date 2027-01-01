@@ -349,10 +349,16 @@ impl Project {
         })
     }
 
+    /// Where reference images can be: in the project, and in the agents' copies until their work is accepted.
+    pub fn image_places(&self) -> Vec<PathBuf> {
+        let copies = (0..4).filter(|_| self.git).filter_map(|i| self.place(i).ok());
+        std::iter::once(self.root.clone()).chain(copies).collect()
+    }
+
     /// Changes when the roadmap or the change log is saved, or a reference image comes or goes. Cheap.
     pub fn documents(&self) -> [Option<std::time::SystemTime>; 3] {
         let time = |name| std::fs::metadata(board::file(&self.root, name)).and_then(|m| m.modified()).ok();
-        [time("ROADMAP.md"), time("CHANGELOG.md"), crate::images::stamp(&self.root)]
+        [time("ROADMAP.md"), time("CHANGELOG.md"), self.image_places().iter().filter_map(|p| crate::images::stamp(p)).max()]
     }
 
     /// What is used of the account and of each agent's context. Cheap: reads five small files.

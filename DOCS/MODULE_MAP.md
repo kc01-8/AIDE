@@ -116,7 +116,7 @@
 ### src/graphs.rs — `Sheet { page, dpi, version }` puts a painted page on the window; `Picker { place, at }` is the list (`.view(...)`, `.scroll(...)`)
 
 ### src/agent.rs — `name(i)`, `name_in(place, i)`, `within(place, work)`, `visit(place)`, `rename(place, names)`, `named(word)`, `bad_name(name)`, `color(i)`, `State { Unknown, Ready, Working, Waiting, Finished }` (`::read(word)`, `.words()`, `.busy()`)
-- `Work { commits, files }` (`.any()`, `.words()`). `resume_key(letters)`: what to press when Claude Code asks whether to resume.
+- `Work { commits, files }` (`.any()`, `.words()`). `resume_key(letters)`: what to press when Claude Code asks whether to resume. `Choice`, `limit_choice(letters, key)`, `same_choice(letters, choice)`: the question at the usage limit.
 
 ### src/scene.rs — what is behind the graphs in some styles: `Scene { World, Weather }`, `Weather`, `weather(steps)`, `lit(look, weather)`
 - `Wanted { scene, size, growth, weather, step, ... }`, `paint(&Wanted) -> Handle`, `FRAME`.
@@ -150,7 +150,7 @@
 
 ### src/fonts.rs — `load()`: gives the interface its font, which comes with AIDE, and terminals the system's. Before anything is drawn
 
-### src/images.rs — the reference images in `DOCS/reference`: `Library::load(root)`, `.files()`, `folder`, `stamp`, `briefing(root)` (for agents and the master prompt), `add`, `keep` (from the clipboard), `rename`, `category`, `delete`, `load(file, size)`
+### src/images.rs — the reference images in `DOCS/reference`: `Library::load(root)`, `Library::everywhere(places)`, `.files()`, `belongs(root)`, `folder`, `stamp`, `briefing(root)` (for agents and the master prompt), `add`, `keep` (from the clipboard), `rename`, `category`, `delete`, `load(file, size)`
 
 ### src/images_page.rs — their window: `Gallery` (its state), `Act` (its messages), `grid(size)`, `App::{open_images, images, image_key, load_images, images_page}`
 
@@ -182,7 +182,7 @@
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
 - Slow, run git: `.work(i)`, `.changes(i) -> Result<diff>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`, `.save_turn(i)` (commits after a turn), `.save_loose(i, about)`, `.renew(i, claims)`.
 - `AGENTS`, `branch(i)`, `accepted(title, by, second)` (whose work a merge brought in), `retitled(title, i, name)`, `TRAILER`. `hash` names folders on disk and must never change.
-- `copy_of(agent)`: the folder of an agent's copy, by the last part of its branch
+- `image_places()`: the project and the agents' copies. `copy_of(agent)`: the folder of an agent's copy, by the last part of its branch
 
 ### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, layout, team, names, colors, actions, keys, master, suggestions, background, ... }`
 - `change(file, &[Change])` — writes settings and keeps the user's comments. `Change::new(path, value)`, `::none(path)`.
@@ -204,7 +204,7 @@
 ### src/session.rs — the running program
 - `Session::new(program, args, folder) -> (Session, UnboundedReceiver<Event>)`; the program starts at the first `.resize`.
 - `.handle(Event) -> Reply { Nothing, Title, Copy, CopySelected, Ended(Option<why>) }` — answers the program itself.
-- `.send(bytes)`, `.paste(text)`, `.letters()` (the screen without spaces), `.reader()` (the same for another thread), `.resize(Grid)`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
+- `.send(bytes)`, `.paste(text)`, `.letters()` (the screen without spaces), `.reader()` (the same for another thread), `.answered()` (the screen and the key when the user answered something), `.resize(Grid)`, `.size()`, `.drawing()` (call before reading the screen), `.term`.
 - `Proxy` — event listener that limits wake-ups. `Grid { columns, lines, cell }`.
 
 ### src/links.rs — `at(term, point, folder)` is the `Link { to, start, end }` there, `Target { Web, File }`. `file(text, folder)` finds a path with its line (outside: `find_file`)

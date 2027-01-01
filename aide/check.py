@@ -177,6 +177,44 @@ try:
         time.sleep(0.2)
         keys = [open(f"{home}/{n}.key").read().strip() if os.path.exists(f"{home}/{n}.key") else None for n in ("long", "summary")]
         expect(f"questions about resuming are answered {keys}", keys == ["1", "2"])
+
+        # The usage limit: what is chosen in one agent goes to all that ask the same, also a little later.
+        def limit(name, marked=1):
+            choices = ["Stop and wait for limit to reset", "Upgrade your plan", "Switch to another model"]
+            lines = "\n".join(f"{'❯' if n == marked else ' '} {n}. {c}" for n, c in enumerate(choices, 1))
+            with open(f"{home}/limit-{name}.sh", "w") as f:
+                f.write(f"rm -f {home}/limit-{name}.key\nclear\ncat <<'E'\nWhat do you want to do?\n\n{lines}\n\nE\nprintf 'Enter to confirm · Esc to cancel'\n"
+                        f"read -rsn1 -t 25 k\nprintf '%s' \"${{k:-none}}\" > {home}/limit-{name}.key\nclear\n")
+
+        def chosen():
+            names = ("alpha", "bravo", "charlie", "delta")
+            return [open(f"{home}/limit-{n}.key").read() if os.path.exists(f"{home}/limit-{n}.key") else None for n in names]
+
+        def ask(*agents, marked=1):
+            for n, name in agents:
+                limit(name, marked)
+                key(f"Alt_L+{n}")
+                write(f"bash {home}/limit-{name}.sh\n")
+                time.sleep(0.3)
+
+        time.sleep(1)
+        ask((1, "alpha"), (2, "bravo"), (3, "charlie"))
+        time.sleep(0.8)
+        shot("limit")
+        write("1")
+        time.sleep(2.5)
+        expect(f"a choice at the usage limit goes to the others {chosen()}", chosen() == ["1", "1", "1", None])
+        ask((4, "delta"),)
+        time.sleep(2.5)
+        expect(f"and to one that asks later {chosen()}", chosen() == ["1", "1", "1", "1"])
+        ask((1, "alpha"), (2, "bravo"), marked=2)
+        time.sleep(0.8)
+        write("2")
+        time.sleep(2.5)
+        expect(f"but not what costs money {chosen()}", chosen()[:2] == [None, "2"])
+        key("Alt_L+1")
+        write("3")
+        time.sleep(0.5)
         key("Alt_L+2")
         write("exit\n")
         time.sleep(0.6)
@@ -1784,6 +1822,15 @@ while True:
             time.sleep(0.3)
             rounds.append((cpu() - before) * 1000 / 120)
         expect(f"scrolling the settings is smooth: {min(rounds):.1f} ms of work for each step of the wheel", min(rounds) < 5)
+        # One tick of this clock is 10 ms, so a single odd one must not decide. Steady work shows every time.
+        def rest():
+            used = []
+            while len(used) < 3 and (not used or min(used) >= 0.02):
+                before = cpu()
+                time.sleep(3)
+                used.append(cpu() - before)
+            return min(used)
+
         # Buttons fade when the mouse comes and goes, and then nothing moves any more.
         # The three in the corner cannot be reached, so these are the agents at the top.
         time.sleep(0.5)
@@ -1795,9 +1842,8 @@ while True:
         print(f"     {each:.1f} ms of work each time the mouse goes to another button")
         expect("fading buttons cost little", each < 15)
         time.sleep(0.5)
-        before = cpu()
-        time.sleep(3)
-        expect("and nothing at rest", cpu() - before < 0.02)
+        used = rest()
+        expect(f"and nothing at rest: {used * 1000:.0f} ms in 3 s", used < 0.02)
 
         # A full-screen timeline of 3,000 commits, dragged back and forth.
         stream = "".join(
@@ -1823,9 +1869,8 @@ while True:
             print(f"     {each:.1f} ms of work for each step of dragging, {name} size")
             expect(f"dragging the timeline is smooth, {name} size", each < 12)
             time.sleep(1.5)
-        before = cpu()
-        time.sleep(3)
-        expect("and it costs nothing at rest", cpu() - before < 0.02)
+        used = rest()
+        expect(f"and it costs nothing at rest: {used * 1000:.0f} ms in 3 s", used < 0.02)
     elif WHAT == "settings":
         def click(x, y):
             move(x, y)
@@ -2432,7 +2477,12 @@ while True:
 
         app = start("--agents", "3")
         time.sleep(2)
+        # An agent that saves images in its own copy: they show as well.
+        picture(f"{copy('bravo')}/DOCS/reference/maps/cave.png", 4, "800x500")
         key("Alt_L+i")
+        time.sleep(1.5)
+        shot("images-copy")
+        shutil.rmtree(f"{copy('bravo')}/DOCS")
         time.sleep(1.5)
         shot("images")  # Two categories and the logo.
         key("Right")

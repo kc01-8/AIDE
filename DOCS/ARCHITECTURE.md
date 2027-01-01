@@ -118,6 +118,10 @@ Rules for everything built here:
   for the whole conversation in an agent's first minute (`agent::resume_key`, `App::resume`), only while the question is the last thing on its screen. `App::watch` looks on a
   thread of its own: `Event::Wakeup` comes once until the window is drawn, so the last output can go unseen, and a timer in the app costs work at rest.
   Resuming uses nothing by itself: the usage comes with the next message. With Resume on startup off, it asks.
+- **The usage limit is the account's,** so `App::share_choice` sends the user's choice to every agent that asks the same within a minute.
+  `agent::limit_question` reads the choices from the screen, because Claude Code has no hook for them. What may cost money is never passed on.
+- **Agents are always told where reference images go** (`in_use::hello`), also before there are any. They guessed, and Alt+I stayed empty. It shows those in
+  the agents' copies too (`Library::everywhere`).
 - **Hooks belong to a session from its start.** One that was open before an update keeps the old ones until it is closed and opened again.
 - **A claim is a ref,** `refs/aide/claims/KEY`, because Git makes a ref only once, here and on the server (`--force-with-lease` with
   nothing expected). KEY is a hash of the title, so `claim::key` and `same` must never change. The ref points to a commit of its own
@@ -420,6 +424,8 @@ AIDE=/usr/bin/aide aide/check.py use       # one check on an installed AIDE
   website changes, `site.yml` copies the apt source that is online, after `packaging/apt-copy.sh` has checked its key, signature, sums and version.
 - **`packaging/aide.gpg` is the public half of the signing key,** and users get exactly that file. Older versions of GnuPG can write a key in a way
   Debian 13 refuses, so it is never exported in CI. `packaging/apt-check.sh` installs from every new source on three systems before it goes online.
+- **GitHub Pages shows only the first upload of a commit** and calls the second one a success. So `site.yml` does not run on commits named `Release …`,
+  and takes the apt source from the release's own upload while GitHub keeps it.
 - **People on Arch install `aide-git` from the AUR.** `packaging/aur/aide-bin/PKGBUILD` waits for the adoption: after a release, put its checksum there.
 - **The website is plain HTML, CSS and JS in `site/`,** without a build step or anything from other servers. Its styles come from the app:
   run `tools/site_styles.py` after changing one, or GitHub's tests fail. Its video is made by `tools/demo.py site/demo.mp4`.

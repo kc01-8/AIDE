@@ -303,6 +303,8 @@ enum Message {
     Deliver(Delivery),
     /// Agent, run and how often it was answered.
     Resume(usize, u32, u8),
+    /// Agent, run and key: what the user chose at the usage limit in another agent.
+    Limit(usize, u32, String),
     States([State; 4]),
     Usage(Box<Usage>),
     Plan(Plan),
@@ -752,7 +754,7 @@ impl Message {
     fn within(self, serial: u32) -> Self {
         use Message::*;
         match self {
-            Found(..) | Trusted | Ready(..) | Terminal(..) | Resume(..) | Accepted(..) | Discarded(..) | Changes(..) | Fresh(..) | Using(..) | GitHub(..) | Pulled(..) | Deliver(..) | States(..) | Usage(..)
+            Found(..) | Trusted | Ready(..) | Terminal(..) | Resume(..) | Limit(..) | Accepted(..) | Discarded(..) | Changes(..) | Fresh(..) | Using(..) | GitHub(..) | Pulled(..) | Deliver(..) | States(..) | Usage(..)
             | Board(..) | Steps(..) | Counted(..) | Moved | History(..) | Look(..) | Work(..) | Chosen(..) | Crew(..) | Offered(..) | Moving(..) => In(serial, Box::new(self)),
             other => other,
         }
@@ -1455,6 +1457,11 @@ impl App {
             }
             Message::Terminal(i, run, event) => return self.terminal(i, run, event),
             Message::Resume(i, run, left) => return self.resume(i, run, left),
+            Message::Limit(i, run, key) => {
+                if let Corner::Open { session, run: now, .. } = &self.here.corners[i] && *now == run {
+                    session.send(key.into_bytes());
+                }
+            }
             Message::Focus(i) => {
                 self.here.focus = i;
                 return self.go(Spot::Agent);
@@ -3012,7 +3019,11 @@ impl App {
             return Task::none();
         }
         match session.handle(event) {
-            Reply::Nothing => {}
+            Reply::Nothing => {
+                if let Some(choice) = session.answered().and_then(|(letters, key)| agent::limit_choice(&letters, &key)) {
+                    return Task::batch([self.share_choice(i, &choice), self.look(i)]);
+                }
+            }
             Reply::Title(new) => *title = new,
             Reply::Copy(text) => return clipboard::write(text),
             Reply::CopySelected(text) => return clipboard::write_primary(text),
@@ -3071,6 +3082,27 @@ impl App {
             }
         });
         Task::run(rx, |m| m)
+    }
+
+    /// The usage limit is the account's, so what the user chose in agent `i` goes to all that ask the same, now or soon.
+    fn share_choice(&self, i: usize, choice: &agent::Choice) -> Task<Message> {
+        let others = (0..4).filter(|&j| j != i).filter_map(|j| {
+            let Corner::Open { session, run, .. } = &self.here.corners[j] else { return None };
+            let (letters, run, choice) = (session.reader(), *run, choice.clone());
+            let (tx, rx) = iced::futures::channel::mpsc::unbounded();
+            std::thread::spawn(move || {
+                for _ in 0..LOOKS {
+                    let Some(letters) = letters() else { return };
+                    if let Some(key) = agent::same_choice(&letters, &choice) {
+                        let _ = tx.unbounded_send(Message::Limit(j, run, key));
+                        return;
+                    }
+                    std::thread::sleep(LOOK);
+                }
+            });
+            Some(Task::run(rx, |m| m))
+        });
+        Task::batch(others.collect::<Vec<_>>())
     }
 
     /// Takes the last agent out of the window. Its session stays, so it comes back as it was.
@@ -3634,7 +3666,7 @@ impl App {
                 }
                 strip = strip
                     .push(ui::button_in(label, color, if review.is_some() { Kind::On } else { Kind::Bare }).padding([2, 9]).on_press(look))
-                    .push(press(if self.here.moving[i] { "Merging…" } else { "Accept" }, color, Kind::Main).on_press_maybe(may(Message::Give(Order::Accept(i)))))
+                    .push_maybe(self.here.moving[i].then(|| quiet("Merging…".into())))
                     .push(match self.here.reviews[i].count() {
                         0 => press("Send back", style::ink(), Kind::Plain).on_press(Message::SendBack(i)),
                         1 => press("Send 1 comment", style::accent(), Kind::Main).on_press(Message::SendComments(Some(i))),

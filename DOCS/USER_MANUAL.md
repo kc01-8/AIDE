@@ -74,13 +74,18 @@ AIDE knows which files each agent is changing and checks before every edit.
 
 Documents in `DOCS/` are left out, because AIDE merges them line by line. Without Git, a file is free again when the agent stops working.
 
+#### When the usage limit is reached
+The limit counts for your whole account, so every agent asks what to do. What you choose in one goes to all that ask the same, also a minute
+later. Choices that cost money, such as a bigger plan, stay with the agent you made them in.
+
 #### Accept, send back or discard their work
+Type `accept alpha` in the master prompt to save an agent's work and merge it into the branch your project is on. The agent's title bar then says
+what was merged, or why it was not. It does not push. If the work conflicts with newer work in your project, nothing changes and AIDE tells you.
+
 An agent with new work shows these once it has stopped working:
 
 - **The tests:** passed, failed, not tested, or changed since they ran.
 - **The count,** such as "2 commits, 1 changed file", shows the changes line by line.
-- **Accept** saves the work and merges it into the branch your project is on. The agent's title bar then says what was merged, or why it was not. It does not push. If the work conflicts with newer
-  work in your project, nothing changes and AIDE tells you.
 - **Send back** starts a message to that agent.
 - **Discard** asks first, then puts the copy back to where your project is. Files that Git ignores stay.
 
@@ -110,7 +115,7 @@ For projects on GitHub, with GitHub's own program `gh` installed and logged in (
 - **When a check fails,** **Fix** sends the agent the names of the failed checks and how to read their logs. `fix checks` does the same, and
   works for your own branch too.
 - **On the timeline,** a commit on your branch turns green or red when GitHub's checks are through.
-- **Merged on GitHub?** Accept brings it into your branch, and the agent starts again from there.
+- **Merged on GitHub?** `accept alpha` brings it into your branch, and the agent starts again from there.
 
 Settings, GitHub turns all of this off.
 
@@ -163,7 +168,8 @@ One line at the top of the window for all agents. Alt+Up goes there. On the righ
 | `stop everything`, `stop bravo` | Stop them. Their work is kept |
 | `open cart.rs`, `open cart.rs:20 from bravo` | Open a file in your editor |
 | `open delta`, `full alpha` | Open an agent, or show it full screen |
-| `changes alpha`, `accept alpha`, `discard alpha` | The same as the agent's own buttons |
+| `accept alpha` | Merges its work into your project |
+| `changes alpha`, `discard alpha` | The same as the agent's own buttons |
 | `graphs`, `settings`, `roadmap`, `keys` | Open or close them |
 
 Tab picks an agent yourself, or all of them. Up brings back the last line you sent. An agent that is asking you something does not get the
@@ -287,7 +293,8 @@ Without one, the agent is told to look at the image and use it for its work.
 
 #### What agents know
 Agents hear which images there are when they start, and about new ones while they work. The master prompt knows them too: `have bravo build the
-menu like the header image`. The files are in your project, in `DOCS/reference/CATEGORY/NAME.png`. AIDE does not commit them, so that is up to you.
+menu like the header image`. The files are in your project, in `DOCS/reference/CATEGORY/NAME.png`. You can also tell an agent to add some: it knows
+where they go, and those it saved in its own copy of the project show too. AIDE does not commit them, so that is up to you.
 
 ### Graphs, usage and roadmap
 

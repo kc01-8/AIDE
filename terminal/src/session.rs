@@ -96,6 +96,8 @@ pub struct Session {
     failed: RefCell<Option<String>>,
     /// When the user last typed something that is not sent yet.
     typed: Cell<Option<std::time::Instant>>,
+    /// The screen when the user last pressed a key that can answer a question, and that key.
+    answered: RefCell<Option<(String, Vec<u8>)>>,
 }
 
 impl Session {
@@ -114,7 +116,7 @@ impl Session {
             drain_on_exit: true,
             ..Default::default()
         };
-        (Self { term, input: OnceCell::new(), options, proxy, size: Cell::new(size), failed: RefCell::default(), typed: Cell::default() }, events)
+        (Self { term, input: OnceCell::new(), options, proxy, size: Cell::new(size), failed: RefCell::default(), typed: Cell::default(), answered: RefCell::default() }, events)
     }
 
     fn start(&self, size: Grid) -> std::io::Result<EventLoopSender> {
@@ -139,6 +141,9 @@ impl Session {
 
     /// What the user typed themselves.
     pub(crate) fn type_in(&self, bytes: Vec<u8>) {
+        if matches!(bytes[..], [b'\r' | 27 | b'1'..=b'9'] | [27, b'[', b'2', b'7', ..]) {
+            self.answered.replace(Some((self.letters(), bytes.clone())));
+        }
         match bytes[..] {
             [b'\r' | 3, ..] => self.typed.set(None),
             [27, ..] | [] => {}
@@ -180,7 +185,12 @@ impl Session {
         letters(&self.term.lock())
     }
 
-    /// The same for another thread. None once the session is gone.
+    /// The screen when the user pressed a digit, Enter or Escape, and that key. Once for each.
+    pub fn answered(&self) -> Option<(String, Vec<u8>)> {
+        self.answered.take()
+    }
+
+    /// The letters for another thread. None once the session is gone.
     pub fn reader(&self) -> impl Fn() -> Option<String> + Send + 'static {
         let term = Arc::downgrade(&self.term);
         move || Some(letters(&term.upgrade()?.lock()))

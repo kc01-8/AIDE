@@ -159,6 +159,58 @@ pub fn resume_key(letters: &str) -> Option<&'static str> {
     }
 }
 
+/// What the user chose when Claude Code asked what to do at the usage limit.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Choice {
+    Cancel,
+    /// Its number, and its words as far as they could be read.
+    Number(char, String),
+}
+
+/// The choices of that question, if it is the last thing on the screen: number, words, and whether it is marked.
+fn limit_question(letters: &str) -> Option<Vec<(char, String, bool)>> {
+    let waits = ["Stopandwaitforlimit", "Waithere,thencontinue", "Waitforlimittoreset", "Don'tcontinueautomatically", "Don\u{2019}tcontinueautomatically"];
+    let from = letters.char_indices().rev().nth(700).map_or(0, |(at, _)| at);
+    let end = &letters[from..];
+    let starts: Vec<usize> = end.match_indices('.').filter(|(at, _)| end[..*at].ends_with(|c: char| c.is_ascii_digit())).map(|(at, _)| at).collect();
+    let item = |n: usize| {
+        let at = starts[n];
+        let stop = starts.get(n + 1).map_or(end.len(), |next| next - 1);
+        let number = end[..at].chars().next_back()?;
+        let words = end[at + 1..stop.max(at + 1)].trim_end_matches('\u{276f}');
+        let words = words.split("Enterto").next()?.split("enterto").next()?;
+        Some((number, words.to_owned(), end[..at - 1].ends_with('\u{276f}')))
+    };
+    let all: Vec<_> = (0..starts.len()).filter_map(item).collect();
+    // An earlier list in the conversation is none of it.
+    let first = all.iter().rposition(|(_, _, marked)| *marked)?;
+    let first = (0..=first).rev().take_while(|&n| n == first || all[n].0 < all[n + 1].0).last()?;
+    let all = all[first..].to_vec();
+    all.iter().any(|(_, words, _)| waits.iter().any(|w| words.starts_with(w))).then_some(all)
+}
+
+/// What a key chose in that question. None for what costs money: that is for the agent it was chosen in alone.
+pub fn limit_choice(letters: &str, key: &[u8]) -> Option<Choice> {
+    let all = limit_question(letters)?;
+    let chosen = match key {
+        [b'\r'] => all.into_iter().find(|(_, _, marked)| *marked)?,
+        [digit @ b'1'..=b'9'] => all.into_iter().find(|(number, ..)| *number == *digit as char)?,
+        _ => return Some(Choice::Cancel),
+    };
+    let free = ["Stop", "Wait", "Don", "Switch"].iter().any(|w| chosen.1.starts_with(w));
+    free.then_some(Choice::Number(chosen.0, chosen.1))
+}
+
+/// The key that chooses the same in another agent, while it asks the same.
+pub fn same_choice(letters: &str, choice: &Choice) -> Option<String> {
+    let all = limit_question(letters)?;
+    let Choice::Number(number, words) = choice else { return Some("\x1b".into()) };
+    // A small terminal does not show them all.
+    let seen = all.iter().find(|(_, w, _)| w == words).map(|(n, ..)| *n);
+    let other = all.iter().any(|(n, w, _)| n == number && w != words);
+    seen.or((!other).then_some(*number)).map(String::from)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,5 +226,23 @@ mod tests {
         assert_eq!(resume_key(&format!("{ask}❯automodeon")), None);
         assert_eq!(resume_key("Trustthisfolder?1.Yes2.Noentertoconfirm·esctocancel"), None);
         assert_eq!(resume_key(&format!("{long}{}1.Yes2.Noentertoconfirm·esctocancel", "x".repeat(300))), None);
+    }
+
+    #[test]
+    fn a_choice_at_the_limit_goes_to_the_others() {
+        let ask = "1.Read2.EditWhatdoyouwanttodo?❯1.Stopandwaitforlimittoreset2.Upgradeyourplan3.Switchtoanothermodel" ;
+        let ask = &format!("{ask}Entertoconfirm·Esctocancel");
+        let stop = Choice::Number('1', "Stopandwaitforlimittoreset".into());
+        assert_eq!(limit_choice(ask, b"\r"), Some(stop.clone()));
+        assert_eq!(limit_choice(ask, b"1"), Some(stop.clone()));
+        assert_eq!(limit_choice(ask, b"2"), None);
+        assert_eq!(limit_choice(ask, b"\x1b"), Some(Choice::Cancel));
+        assert_eq!(limit_choice(&ask.replace("❯1", "1").replace("2.U", "❯2.U"), b"\r"), None);
+        assert_eq!(same_choice(ask, &stop).as_deref(), Some("1"));
+        let moved = "❯1.Upgradeyourplan2.StopandwaitforlimittoresetEntertoconfirm";
+        assert_eq!(same_choice(moved, &stop).as_deref(), Some("2"));
+        for other in ["❯1.Yes2.NoEntertoconfirm", "1.Stopandwaitforlimittoreset", ""] {
+            assert_eq!((limit_choice(other, b"\r"), same_choice(other, &stop)), (None, None), "{other}");
+        }
     }
 }

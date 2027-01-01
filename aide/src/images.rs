@@ -65,6 +65,27 @@ impl Library {
         Self { categories: inside(&place).into_iter().filter(|p| p.is_dir()).map(category).collect(), loose: pictures(&place) }
     }
 
+    /// Those of the project and those agents saved in their own copies of it, which are not accepted yet.
+    pub fn everywhere(places: &[PathBuf]) -> Self {
+        let mut all = places.iter().map(|p| Self::load(p));
+        let mut library = all.next().unwrap_or_default();
+        let add = |to: &mut Vec<Picture>, more: Vec<Picture>| {
+            let new = more.into_iter().filter(|m| !to.iter().any(|p| p.file.file_name() == m.file.file_name())).collect::<Vec<_>>();
+            to.extend(new);
+        };
+        for more in all {
+            add(&mut library.loose, more.loose);
+            for c in more.categories.into_iter().filter(|c| !c.pictures.is_empty()) {
+                match library.categories.iter_mut().find(|old| old.name == c.name) {
+                    Some(old) => add(&mut old.pictures, c.pictures),
+                    None => library.categories.push(c),
+                }
+            }
+        }
+        library.categories.sort_by_key(|c| c.name.to_lowercase());
+        library
+    }
+
     pub fn category(&self, name: &str) -> Option<&Category> {
         self.categories.iter().find(|c| c.name == name)
     }
@@ -83,6 +104,11 @@ pub fn stamp(root: &Path) -> Option<SystemTime> {
     let place = folder(root);
     let all = std::fs::read_dir(&place).ok()?.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
     all.filter_map(|e| time(&e.path())).chain(time(&place)).max()
+}
+
+/// Where agents are to save them.
+pub fn belongs(root: &Path) -> String {
+    format!("{}/CATEGORY/NAME.png (or jpg or webp)", folder(root).display())
 }
 
 /// What agents and the master prompt are told. None without images.
@@ -160,8 +186,8 @@ pub fn rename(root: &Path, file: &Path, name: &str, category: &str) -> Result<Op
     Ok(Some(new))
 }
 
-/// Makes a category, or gives `old` another name.
-pub fn category(root: &Path, old: Option<&str>, name: &str) -> Result<Option<PathBuf>, String> {
+/// Makes a category, or gives `old` another name. `files` are those in it.
+pub fn category(root: &Path, old: Option<&str>, name: &str, files: &[PathBuf]) -> Result<Option<PathBuf>, String> {
     let name = proper(name)?;
     let new = folder(root).join(&name);
     if old == Some(name.as_str()) {
@@ -172,7 +198,16 @@ pub fn category(root: &Path, old: Option<&str>, name: &str) -> Result<Option<Pat
     }
     match old {
         None => place(root, &name).map(|_| ())?,
-        Some(old) => std::fs::rename(folder(root).join(old), &new).map_err(|e| format!("Could not rename it: {e}"))?,
+        Some(old) => {
+            let here = folder(root).join(old);
+            if here.is_dir() {
+                std::fs::rename(&here, &new).map_err(|e| format!("Could not rename it: {e}"))?;
+            }
+            // Those in an agent's copy come here.
+            for file in files.iter().filter(|f| f.parent() != Some(&here)) {
+                self::rename(root, file, &file.file_stem().unwrap_or_default().to_string_lossy(), &name)?;
+            }
+        }
     }
     Ok(Some(new))
 }
@@ -183,7 +218,7 @@ pub fn delete(files: &[PathBuf], category: Option<&Path>) -> Result<Option<PathB
     for file in files {
         std::fs::remove_file(file).map_err(|e| format!("Could not delete {}: {e}", file.display()))?;
     }
-    if let Some(folder) = category {
+    if let Some(folder) = category.filter(|f| f.exists()) {
         std::fs::remove_dir(folder).map_err(|_| format!("{} has other files in it, so the folder stays.", folder.display()))?;
     }
     Ok(None)
@@ -252,9 +287,9 @@ mod tests {
         assert!(keep(root, "", b"x", "image/jpeg").unwrap().unwrap().ends_with("reference/image.jpg"));
         assert_eq!(Library::load(root).files(), ["ui/Header 2.png", "web pages/top.png", "image.jpg"]);
         assert!(briefing(root).unwrap().ends_with("ui/Header 2.png, web pages/top.png, image.jpg"));
-        assert!(category(root, Some("ui"), "web pages").is_err());
-        category(root, Some("ui"), "screens").unwrap();
-        category(root, None, "empty").unwrap();
+        assert!(category(root, Some("ui"), "web pages", &[]).is_err());
+        category(root, Some("ui"), "screens", &[]).unwrap();
+        category(root, None, "empty", &[]).unwrap();
         assert_eq!(Library::load(root).categories.iter().map(|c| c.name.as_str()).collect::<Vec<_>>(), ["empty", "screens", "web pages"]);
         // What is not an image is never deleted.
         std::fs::write(folder(root).join("web pages/notes.md"), "keep").unwrap();
@@ -275,5 +310,23 @@ mod tests {
         assert_eq!(size((1000, 1000)), (40, 40));
         std::fs::write(&file, "no image").unwrap();
         assert!(load(&file, (10, 10)).is_err());
+    }
+
+    #[test]
+    fn images_in_an_agents_copy_count_too() {
+        let (dir, copy) = (Dir::new("shared"), Dir::new("copy"));
+        let (root, copy) = (dir.0.as_path(), copy.0.as_path());
+        for (place, file) in [(root, "ui/menu.png"), (copy, "ui/menu.png"), (copy, "ui/bag.png"), (copy, "maps/cave.png")] {
+            std::fs::create_dir_all(folder(place).join(file).parent().unwrap()).unwrap();
+            png(&folder(place).join(file), 4, 4);
+        }
+        std::fs::create_dir_all(folder(copy).join("empty")).unwrap();
+        let places = [root.to_owned(), copy.to_owned(), root.join("missing")];
+        let library = Library::everywhere(&places);
+        assert_eq!(library.files(), ["maps/cave.png", "ui/menu.png", "ui/bag.png"]);
+        assert!(library.category("ui").unwrap().pictures[0].file.starts_with(root));
+        let files: Vec<_> = library.category("maps").unwrap().pictures.iter().map(|p| p.file.clone()).collect();
+        category(root, Some("maps"), "places", &files).unwrap();
+        assert!(folder(root).join("places/cave.png").exists() && !files[0].exists());
     }
 }
