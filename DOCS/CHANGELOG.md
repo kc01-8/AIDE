@@ -13,6 +13,8 @@
 
 ---
 
+<!-- released 0.1.1 -->
+
 ## 2027-01-01 — New users no longer get stuck on the first start
 
 - **No setup screen.** AIDE only asks for the project. Names, style and shortcuts start with the defaults and are in Settings.

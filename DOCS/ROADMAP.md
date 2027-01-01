@@ -42,7 +42,7 @@ starting, claim what you take, and don't duplicate.
 | Test results beside Accept | 🚧 to check | kc / main |  |
 | Two workspaces | 🚧 to check | kc / main | Load when used, unload if left without an agent |
 | Tray | 🚧 to check | kc / main | Closing the window sends it to the tray. Starting from the menu brings it back, with one icon |
-| First start: only asks for the project | 🚧 to check | kc / main | The setup screen is gone. Bold text was missing on Ubuntu. Goes out with 0.1.1 |
+| First start: only asks for the project | ✅ | kc / main | The setup screen is gone. Bold text was missing on Ubuntu |
 | Own agent names in notifications, commits and the timeline | 🚧 to check | kc / main | Goes out with 0.1.1 |
 | Paste a folder into the master prompt to set the project | 🚧 to check | kc / main | Asks [Y/n] first |
 | Clickable links in terminals | 🚧 to check | kc / main | Ctrl and a click |
@@ -98,7 +98,7 @@ starting, claim what you take, and don't duplicate.
 ## Infra / dev
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.0 is on GitHub and in our apt source. AUR: `aide-bin` is restored and waits for a Package Maintainer to approve the adoption; `aide-git` is ready to push |
+| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.0 is on GitHub and in our apt source, 0.1.1 is on its way. AUR: `aide-bin` is restored and waits for a Package Maintainer to approve the adoption; `aide-git` goes up with 0.1.1 |
 | Landing page at kc01-8.github.io/AIDE | 🚧 online, to check | kc / main | https://kc01-8.github.io/AIDE/ |
 | Laptop test | 🔲 | — | `bench.sh` in `timeline-test/`, `terminal-test/` and `aide/` on a machine without a graphics card |
 | Offer the renderer patches to System76's Iced | 🧊 | — | Then `vendor/` can go |
