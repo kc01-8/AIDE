@@ -16,8 +16,10 @@ export GIT_SSH_COMMAND="ssh -i $keys/key -o IdentitiesOnly=yes -o UserKnownHosts
 for name in "$@"; do
   work=$(mktemp -d)
   git clone -q "ssh://aur@aur.archlinux.org/$name.git" "$work/repo"
-  cp "$root/packaging/aur/$name/PKGBUILD" "$work/repo/"
   cd "$work/repo"
+  # Files of a former package under the same name.
+  git rm -qr --ignore-unmatch .
+  cp "$root/packaging/aur/$name/PKGBUILD" .
   sed -i "s/^pkgver=.*/pkgver=$version/" PKGBUILD
   [ "$name" = aide-bin ] && sed -i "s/^sha256sums=.*/sha256sums=('$sum')/" PKGBUILD
   chown -R builder "$work"

@@ -48,6 +48,9 @@ jobs:
 
   aur:
     needs: github
+    strategy:
+      fail-fast: false
+      matrix: { package: [aide-bin, aide-git] }
     runs-on: ubuntu-24.04
     environment: release
     container: archlinux:base-devel
@@ -59,7 +62,7 @@ jobs:
         with: { name: packages, path: dist }
       - env:
           AUR_SSH_KEY: ${{ secrets.AUR_SSH_KEY }}
-        run: packaging/aur/publish.sh aide-bin aide-git
+        run: packaging/aur/publish.sh ${{ matrix.package }}
 
   # The apt source: a signed folder on GitHub Pages. Older versions stay in the releases.
   apt:

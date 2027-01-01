@@ -254,7 +254,7 @@
 ### site.sh — `FOLDER`: puts the website together: `site/`, the logo and the picture for links
 ### apt-copy.sh — `FOLDER VERSION`: copies the apt source that is online, and fails if anything about it is not ours
 ### aur/build.sh — `aide-bin|aide-git FOLDER`: builds the AUR package from this checkout
-### aur/publish.sh — `PACKAGE...`: sets version and checksum, and pushes to the AUR
+### aur/publish.sh — `PACKAGE...`: sets version and checksum, removes files of a former package, and pushes to the AUR
 ### aur/*/PKGBUILD, aide.desktop — what gets packaged
 
 ## .github/workflows/ — `test.yml` (every push), `release.yml` (tags `v*`), `site.yml` (the website changed)

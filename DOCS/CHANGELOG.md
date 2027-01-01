@@ -13,6 +13,10 @@
 
 ---
 
+## 2026-12-31 — AUR packages published separately
+
+- `release.yml` publishes `aide-bin` and `aide-git` in separate jobs, and `publish.sh` removes files of a former package.
+
 ## 2026-12-31 — A website
 - **https://kc01-8.github.io/AIDE/** has a small AIDE you can try in the browser, a video of the real one, every style, and how to install it.
 - The README has install commands for Ubuntu, Debian, Arch and Omarchy.

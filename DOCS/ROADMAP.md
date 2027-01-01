@@ -97,7 +97,7 @@ starting, claim what you take, and don't duplicate.
 ## Infra / dev
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.0 is on GitHub and in our apt source. AUR: `aide-bin` was deleted there in the past, kc decides |
+| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.0 is on GitHub and in our apt source. AUR: `aide-bin` is restored and waits for a Package Maintainer to approve the adoption; `aide-git` is ready to push |
 | Landing page at kc01-8.github.io/AIDE | 🚧 online, to check | kc / main | https://kc01-8.github.io/AIDE/ |
 | Laptop test | 🔲 | — | `bench.sh` in `timeline-test/`, `terminal-test/` and `aide/` on a machine without a graphics card |
 | Offer the renderer patches to System76's Iced | 🧊 | — | Then `vendor/` can go |
