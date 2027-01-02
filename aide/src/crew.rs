@@ -15,6 +15,8 @@ pub enum Ask {
     Show,
     Send(String, String),
     Read(String),
+    /// Takes back what it gave an agent.
+    End(String),
     /// What is new since the last time. Empty if nothing is.
     News,
 }
@@ -61,6 +63,7 @@ impl Ask {
         match words {
             [] | ["help" | "list" | "status"] => Some(Self::Show),
             ["send", name, text @ ..] if !text.is_empty() => Some(Self::Send((*name).into(), text.join(" "))),
+            ["end", name] => Some(Self::End((*name).into())),
             ["read", name] => Some(Self::Read((*name).into())),
             ["news"] => Some(Self::News),
             _ => None,
@@ -84,6 +87,22 @@ pub fn run(args: &[String]) -> Option<i32> {
     }
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
     let session = std::env::var("SHPOOL_SESSION_NAME").unwrap_or_default();
+    // For every agent, and without the window.
+    if let ["ready" | "waits", ..] = words[..] {
+        let here = std::path::Path::new(".");
+        crate::in_use::know_names(here);
+        let found = crate::in_use::whose(here).ok_or("This works only for an agent in AIDE, in its own copy of the project.".to_owned());
+        return Some(match found.and_then(|(project, me, i)| crate::says::say(&project, &me, i, here, &words)) {
+            Ok(text) => {
+                println!("{text}");
+                0
+            }
+            Err(why) => {
+                eprintln!("{why}");
+                1
+            }
+        });
+    }
     let early = (words.first() == Some(&"send")).then(|| crate::claim::cannot_lend(std::path::Path::new("."))).flatten();
     if let Some(why) = early {
         eprintln!("{why}");
@@ -92,7 +111,7 @@ pub fn run(args: &[String]) -> Option<i32> {
     let done = match (Project::set_of(&session), Project::agent_of(&session)) {
         (Some(set), Some(from)) if words == ["wait"] => wait(&set, from),
         (Some(set), Some(from)) if Ask::read(&words).is_some() => ask(&set, from, &words),
-        (Some(_), Some(_)) => Err(format!("Use: {0}   {0} send NAME \"TEXT\"   {0} read NAME   {0} wait", script())),
+        (Some(_), Some(_)) => Err(format!("Use: {0}   {0} send NAME \"TEXT\"   {0} read NAME   {0} end NAME   {0} wait   {0} ready   {0} waits NAME \"FOR WHAT\"", script())),
         _ => Err("This works only for agents in AIDE.".into()),
     };
     Some(match done {

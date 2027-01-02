@@ -13,6 +13,16 @@ Older entries: [archive/CHANGELOG-archive-01.md](archive/CHANGELOG-archive-01.md
 
 ---
 
+## 2027-01-02 — Agents work together with fewer hold-ups
+
+- **Work from agent 1 stays allowed** until it is reported done or taken back. Before, any other message ended it, even a notice of Claude Code.
+- **Agents can build on each other's work before you accept it.** A row after another one can start once the first is ready. AIDE has the first accepted first.
+- **Agents say how it stands when they stop:** `work ready` or `waits for Delta`, in the top bar, on the timeline and to each other. They all counted as done before.
+- **Files changed by shell commands count right away,** and both agents are told if they changed the same one.
+- **Accepting closes only the rows that are finished,** if an agent has more than one and says which.
+- Agents hear of claims and of each other only when something changed. Rows with very long titles can be claimed.
+- Code: `says.rs`, `crew ready`, `crew waits`, `crew end`, `claim::{close, comes_first, end_job}`, `in_use::clashes`, `Project::merge_into`.
+
 <!-- released 0.1.12 -->
 ## 2027-01-02 — No false warnings about the same files
 

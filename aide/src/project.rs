@@ -529,6 +529,9 @@ git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv
         if git(&self.root, &["rev-parse", "--verify", "MERGE_HEAD"]).is_ok() {
             return Err("the project is in the middle of a merge. Finish that first".into());
         }
+        if let Some((who, title)) = claim::comes_first(self, i) {
+            return Err(format!("it builds on {who}'s work on \"{title}\", which has to be accepted first"));
+        }
         self.save_loose(i, about)?;
         let docs = self.docs_merge(copy.with_file_name("attributes"))?;
         let with = |args: &[&str]| git(&self.root, &[&["-c", &docs[0], "-c", &docs[1]], args].concat());
@@ -549,6 +552,14 @@ git -c core.quotePath=false diff --cached --no-color --no-ext-diff --no-textconv
         in_use::clear(self, &self.agent(i));
         github::forget(self, i);
         git(&copy, &["merge", "-q", "--ff-only", &on]).map(drop)
+    }
+
+    /// Merges a branch into an agent's copy, or leaves that as it was.
+    pub fn merge_into(&self, copy: &Path, branch: &str) -> Result<(), String> {
+        let docs = self.docs_merge(copy.with_file_name("attributes"))?;
+        git(copy, &["-c", &docs[0], "-c", &docs[1], "merge", "-q", "--no-edit", branch]).map(drop).inspect_err(|_| {
+            let _ = git(copy, &["merge", "--abort"]);
+        })
     }
 
     /// The same after each turn, so that the history has every step. Not while a merge or the like is

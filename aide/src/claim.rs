@@ -8,6 +8,7 @@
 
 use crate::agent::State;
 use crate::project::{AGENTS, Project};
+use crate::says::{self, Says};
 use serde_json::Value;
 use std::collections::HashMap;
 use std::io::Read;
@@ -25,6 +26,10 @@ const SHARED: &str = "refs/aide/shared/";
 const DONE: &str = "refs/aide/accepted/";
 const PATIENCE: Duration = Duration::from_secs(25);
 const ROADMAP: &str = "DOCS/ROADMAP.md";
+/// Nobody writes a longer title.
+const LONG: usize = 1000;
+/// Said on with what an agent still has after its work was accepted. Without it, `settle` takes what rests for done.
+const KEPT: &str = "refs/aide/going/";
 /// Stands in for the user's address.
 const NOBODY: &str = "claims@aide.invalid";
 
@@ -87,7 +92,8 @@ fn key(title: &str) -> String {
 
 /// A title without what does not tell it apart: formatting, capitals and spaces.
 fn same(title: &str) -> String {
-    plain(&title.replace(['*', '`'], ""), 200).to_lowercase()
+    // Longer ones are cut in claims, and have to match there too.
+    plain(&title.replace(['*', '`'], ""), 120).trim_end().to_lowercase()
 }
 
 /// Git that asks nothing, does not wait forever, and leaves the project's own hooks alone.
@@ -241,39 +247,42 @@ fn lead_of(agent: &str) -> Option<String> {
     (lead != agent).then_some(lead)
 }
 
-/// Holds the text of the job that agent 1 gave to this session.
+/// Holds the keys of agent 1's claims that the job it gave to this session belongs to.
 fn job_file(session: &str) -> Option<PathBuf> {
     Some(terminal::keep::claims_file(session).ok()?.with_extension("job"))
 }
 
-/// Agent `i` was given this by agent 1, so it works under agent 1's claim and needs none of its own.
-pub fn lend(project: &Project, i: usize, text: &str) {
-    if let Some(file) = job_file(&project.session_of(&project.agent(i))) {
-        let _ = std::fs::write(file, text);
-    }
+/// Agent `i` was given something by agent 1, so it works under agent 1's claims of now and needs none of its own.
+/// Until it says that it is ready, agent 1 takes the job back, or those claims are closed.
+pub fn lend(project: &Project, i: usize) {
+    let agent = project.agent(i);
+    let (Some(file), Some(lead)) = (job_file(&project.session_of(&agent)), lead_of(&agent)) else { return };
+    let keys: Vec<String> = all(project).into_iter().filter(|c| c.is_of(&lead)).map(|c| c.key).collect();
+    let _ = std::fs::write(file, keys.join("\n"));
+    note(project, &agent);
 }
 
-fn begins(text: &str) -> String {
-    text.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect()
-}
-
-/// It was given something else now.
-fn end_job(project: &Project, agent: &str, prompt: &str) {
+/// It is done with the job from agent 1, or that one took it back.
+pub fn end_job(project: &Project, agent: &str) {
     let Some(file) = job_file(&project.session_of(agent)) else { return };
-    if std::fs::read_to_string(&file).is_ok_and(|job| begins(&job) != begins(prompt)) {
-        let _ = std::fs::remove_file(file);
+    if std::fs::remove_file(file).is_ok() {
         note(project, agent);
     }
+}
+
+/// Whether a claim with this key is among those of a job. Before 0.1.13 the job's text was there.
+fn covers(job: &str, key: &str) -> bool {
+    let is_key = |l: &str| l.len() == 16 && l.bytes().all(|b| b.is_ascii_hexdigit());
+    job.lines().any(|l| l == key) || !job.is_empty() && !job.lines().all(is_key)
 }
 
 /// What an agent may work on: its own claims, or for a job from agent 1 those of agent 1.
 fn held(project: &Project, agent: &str) -> Vec<String> {
     let all = all(project);
-    let of = |agent: &str| all.iter().filter(|c| c.is_of(agent)).map(|c| c.title.clone()).collect::<Vec<_>>();
-    let own = of(agent);
-    let has_job = || job_file(&project.session_of(agent)).is_some_and(|f| f.is_file());
+    let own: Vec<String> = all.iter().filter(|c| c.is_of(agent)).map(|c| c.title.clone()).collect();
+    let job = || std::fs::read_to_string(job_file(&project.session_of(agent))?).ok();
     match lead_of(agent) {
-        Some(lead) if own.is_empty() && has_job() => of(&lead),
+        Some(lead) if own.is_empty() && let Some(job) = job() => all.iter().filter(|c| c.is_of(&lead) && covers(&job, &c.key)).map(|c| c.title.clone()).collect(),
         _ => own,
     }
 }
@@ -357,7 +366,7 @@ fn needs(line: &str) -> Vec<String> {
     for part in line.split("After:").skip(1) {
         let mut rest = part.trim_start_matches([' ', '`', '*']);
         while let Some((title, more)) = rest.strip_prefix('"').and_then(|r| r.split_once('"')) {
-            titles.push(plain(title, 120));
+            titles.push(plain(title, LONG));
             rest = more.trim_start_matches([' ', ',', '`']);
             rest = rest.strip_prefix("and ").unwrap_or(rest);
         }
@@ -365,14 +374,17 @@ fn needs(line: &str) -> Vec<String> {
     titles
 }
 
-/// Which of the rows that have to come first is not in the project yet. `roadmap` is the project's own.
-fn blocked(line: &str, roadmap: &str, claims: &[Claim]) -> Option<String> {
+/// Which of the rows that have to come first is not in the project yet. `roadmap` is the project's own. What is `ready`
+/// can be built on before that.
+fn blocked(line: &str, roadmap: &str, claims: &[Claim], ready: impl Fn(&Claim) -> bool) -> Option<String> {
     let rows = rows(roadmap).0;
     needs(line).into_iter().find(|title| {
-        let going = claims.iter().any(|c| c.is(title) && !c.done);
+        if let Some(going) = claims.iter().find(|c| c.is(title) && !c.done) {
+            return !ready(going);
+        }
         // Those that are done may be gone. An agent's mark is only there once its work was accepted.
-        let ready = |r: &Row| finished(&r.status) || r.status.starts_with('🚧') && of_agent(&r.owner);
-        going || rows.iter().find(|r| same(&r.title) == same(title)).is_some_and(|r| !ready(r))
+        let is_in = |r: &Row| finished(&r.status) || r.status.starts_with('🚧') && of_agent(&r.owner);
+        rows.iter().find(|r| same(&r.title) == same(title)).is_some_and(|r| !is_in(r))
     })
 }
 
@@ -433,7 +445,7 @@ fn names_of_mine(project: &Project) -> Vec<String> {
 /// Claims a row for the agent whose copy this is: makes sure nobody else has it, and commits it to the
 /// roadmap there. Returns what to tell the agent.
 fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, new: bool) -> Result<String, String> {
-    let title = plain(title, 120);
+    let title = plain(title, LONG);
     if title.is_empty() {
         return Err("Give the title of the row.".into());
     }
@@ -460,7 +472,7 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
         let near = if near.is_empty() { String::new() } else { format!(" Similar ones:\n{}", near.join("\n")) };
         return Err(format!("There is no row called \"{title}\".{near}\nUse the exact title of a row, or add one with: claim --new \"TITLE\""));
     }
-    let title = row.map_or(title, |r| plain(&r.title, 120));
+    let title = row.map_or(title, |r| plain(&r.title, LONG));
 
     let (me, mine) = (me(), names_of_mine(project));
     let mut elsewhere = vec![std::fs::read_to_string(project.root().join(ROADMAP)).unwrap_or_default()];
@@ -473,14 +485,17 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
     settle(project, mode);
     let line = row.and_then(|r| text.lines().nth(r.line)).unwrap_or_default();
     let claims = all(project);
-    if let Some(first) = blocked(line, &elsewhere[0], &claims) {
+    let ready = |c: &Claim| c.mine && c.agent != agent && says::of(project, &c.agent) == Some(Says::Ready);
+    if let Some(first) = blocked(line, &elsewhere[0], &claims, ready) {
         let why = match claims.iter().find(|c| c.is(&first) && !c.done) {
-            Some(c) if c.mine => format!("{}'s work on it has not been accepted in AIDE yet. Pushing makes no difference", c.called),
+            Some(c) if c.mine => format!("{}'s work on it is not ready yet. It says so with: {} ready", c.called, crate::crew::script()),
             Some(c) => format!("{} / {} still has it", c.owner, c.called),
             None => "its row in the project's roadmap is not finished".into(),
         };
         return Err(format!("\"{title}\" waits for \"{first}\": {why}. Pick another row, or ask the user."));
     }
+    let needed = needs(line);
+    let bases: Vec<Claim> = claims.iter().filter(|c| !c.done && needed.iter().any(|t| c.is(t))).cloned().collect();
     let own = |c: &Claim| c.is_of(agent);
     let holder = |key: &str| all(project).into_iter().find(|c| c.key == key);
     let key = key(&title);
@@ -492,9 +507,20 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
         None => {}
     }
 
+    // What it builds on comes into the copy first.
+    for base in &bases {
+        if !Project::git_in(copy, &["status", "--porcelain"])?.is_empty() {
+            return Err(format!("\"{title}\" builds on {}'s work, which has to come into your copy first. Commit your own changes, then claim it again.", base.called));
+        }
+        let branch = project.branch_of(&base.agent);
+        project.merge_into(copy, &branch).map_err(|_| format!("\"{title}\" builds on {}'s work, which changes the same lines as yours. Merge {branch} into your branch, solve that, then claim it again.", base.called))?;
+    }
+    let text = if bases.is_empty() { text } else { std::fs::read_to_string(&file).map_err(|e| format!("Could not read {ROADMAP}: {e}"))? };
+
+    let short = plain(&title, 120).trim_end().to_owned();
     // Without the user's address, because everyone who can read the project sees it.
     let tree = project.git_with(&["mktree"], &[])?;
-    let message = format!("{MESSAGE}{title}\n\nowner: {me}\nagent: {agent}\nname: {}\nplace: {}\n", called(agent), place(project)?);
+    let message = format!("{MESSAGE}{short}\n\nowner: {me}\nagent: {agent}\nname: {}\nplace: {}\n", called(agent), place(project)?);
     let who = [("GIT_AUTHOR_NAME", me.as_str()), ("GIT_AUTHOR_EMAIL", NOBODY), ("GIT_COMMITTER_NAME", &me), ("GIT_COMMITTER_EMAIL", NOBODY)];
     let id = project.git_with(&["commit-tree", "--no-gpg-sign", "-m", &message, &tree], &who)?;
     if project.git(&["update-ref", &format!("{HERE}{key}"), &id, ""]).is_err() {
@@ -527,18 +553,21 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
     let committed = mark(&text, &title, &owner).ok_or("The roadmap has no table with a Status column.".to_owned()).and_then(|text| {
         std::fs::write(&file, text).map_err(|e| format!("Could not write {ROADMAP}: {e}"))?;
         // Empty if the row said so already.
-        Project::git_in(copy, &["commit", "-q", "--no-verify", "--allow-empty", "-m", &format!("{MESSAGE}{title}"), "--", ROADMAP])
+        Project::git_in(copy, &["commit", "-q", "--no-verify", "--allow-empty", "-m", &format!("{MESSAGE}{short}"), "--", ROADMAP])
     });
     if let Err(why) = committed {
         give_back(project, &made, server.as_ref());
         return Err(format!("Not claimed. {why}"));
     }
     note(project, agent);
-    Ok(format!("Claimed \"{title}\" and committed it to {ROADMAP}.{shared} Go ahead."))
+    let on: Vec<&str> = bases.iter().map(|b| b.called.as_str()).collect();
+    let on = if on.is_empty() { String::new() } else { format!(" It builds on the work of {}, which is in your copy now and has to be accepted before yours.", on.join(" and ")) };
+    Ok(format!("Claimed \"{title}\" and committed it to {ROADMAP}.{shared}{on} Go ahead."))
 }
 
 fn drop_here(project: &Project, claim: &Claim) -> Result<(), String> {
     let _ = project.git(&["update-ref", "-d", &format!("{DONE}{}", claim.key)]);
+    let _ = project.git(&["update-ref", "-d", &format!("{KEPT}{}", claim.key)]);
     project.git(&["update-ref", "-d", &format!("{HERE}{}", claim.key), &claim.id]).map(drop)
 }
 
@@ -571,11 +600,38 @@ pub fn discarded(project: &Project, agent: &str, mode: Mode) {
 /// Agent's work is in the project now. Others need to know that somebody did it until the server has
 /// it too, or they would begin again.
 pub fn accepted(project: &Project, agent: &str, mode: Mode) {
-    for c in all(project).iter().filter(|c| c.is_of(agent)) {
-        done(project, c, mode);
-    }
+    let own: Vec<Claim> = all(project).into_iter().filter(|c| c.is_of(agent)).collect();
+    close(project, &roadmap(project), &own, &own, mode);
     note(project, agent);
     settle(project, mode);
+}
+
+/// The titles an agent still has.
+pub fn of(project: &Project, agent: &str) -> Vec<String> {
+    all(project).into_iter().filter(|c| c.is_of(agent)).map(|c| c.title).collect()
+}
+
+/// The project's own roadmap, as it is committed.
+fn roadmap(project: &Project) -> Vec<Row> {
+    rows(&project.git(&["show", &format!("HEAD:{ROADMAP}")]).unwrap_or_default()).0
+}
+
+/// Whether the row says that the work is done. Its claim added it, so if it is gone, it was taken off as done.
+fn over(rows: &[Row], c: &Claim) -> bool {
+    rows.iter().find(|r| key(&r.title) == c.key).is_none_or(|r| finished(&r.status))
+}
+
+/// Closes `some` of an agent's claims, whose work is in the project. If its roadmap tells which are finished, it goes
+/// on with the others. If it tells of none, all are.
+fn close(project: &Project, rows: &[Row], some: &[Claim], own: &[Claim], mode: Mode) {
+    let tells = own.iter().any(|c| over(rows, c));
+    for c in some {
+        if over(rows, c) || !tells {
+            done(project, c, mode);
+        } else {
+            let _ = project.git(&["update-ref", &format!("{KEPT}{}", c.key), &c.id]);
+        }
+    }
 }
 
 fn done(project: &Project, c: &Claim, mode: Mode) {
@@ -592,17 +648,44 @@ pub fn settle(project: &Project, mode: Mode) {
     if open.is_empty() {
         return;
     }
-    let roadmap = project.git(&["show", &format!("HEAD:{ROADMAP}")]).unwrap_or_default();
-    let rows = rows(&roadmap).0;
-    for c in open.iter().filter(|c| is_in(project, c)) {
+    let rows = roadmap(project);
+    let kept = project.git(&["for-each-ref", "--format=%(refname)", KEPT]).unwrap_or_default();
+    let within: Vec<Claim> = open.into_iter().filter(|c| is_in(project, c)).collect();
+    let (mut agents, mut closing): (Vec<&str>, Vec<Claim>) = (Vec::new(), Vec::new());
+    for c in &within {
         // Before its row is finished the agent may still be at it.
-        let ready = rows.iter().any(|r| key(&r.title) == c.key && finished(&r.status));
         let busy = || terminal::keep::status_file(&project.session_of(&c.agent)).ok().and_then(|f| std::fs::read_to_string(f).ok()).is_some_and(|s| State::read(&s).busy());
-        if ready || !busy() {
-            done(project, c, mode);
-            note(project, &c.agent);
+        let goes_on = || kept.lines().any(|k| k.strip_prefix(KEPT) == Some(&c.key)) || matches!(says::of(project, &c.agent), Some(Says::Waits(..))) || busy();
+        if over(&rows, c) || !goes_on() {
+            closing.push(c.clone());
+            if !agents.contains(&c.agent.as_str()) {
+                agents.push(&c.agent);
+            }
         }
     }
+    for agent in agents {
+        let of = |all: &[Claim]| all.iter().filter(|c| c.agent == agent).cloned().collect::<Vec<_>>();
+        close(project, &rows, &of(&closing), &of(&within), mode);
+        note(project, agent);
+    }
+}
+
+/// Agent `i`'s claimed row comes after one that is not accepted yet, and that one's work is in its branch. Accepting it
+/// would bring that along without the user having said so. Returns who has to come first, and with what.
+pub fn comes_first(project: &Project, i: usize) -> Option<(String, String)> {
+    if i == crate::crew::LEAD {
+        // Collects the others' work on purpose.
+        return None;
+    }
+    let (me, branch) = (project.agent(i), project.branch(i));
+    let all = all(project);
+    let text = project.git(&["show", &format!("{branch}:{ROADMAP}")]).ok()?;
+    let own = rows(&text).0.into_iter().filter(|r| all.iter().any(|c| c.is_of(&me) && c.is(&r.title)));
+    let first: Vec<String> = own.filter_map(|r| text.lines().nth(r.line)).flat_map(needs).collect();
+    let mut open = all.iter().filter(|c| c.mine && !c.done && c.agent != me && first.iter().any(|t| c.is(t))).peekable();
+    open.peek()?;
+    let log = project.git(&["log", "--format=%s", &format!("HEAD..{branch}")]).ok()?;
+    open.find(|c| log.lines().any(|l| l.strip_prefix(MESSAGE) == Some(&c.title))).map(|c| (c.called.clone(), c.title.clone()))
 }
 
 /// Whether all the agent did since it made this claim is in the project.
@@ -695,18 +778,44 @@ fn how() -> String {
     format!("{claim} \"TITLE\"")
 }
 
+/// The claims of others that an agent was told of already.
+fn taken_file(project: &Project, agent: &str) -> Option<PathBuf> {
+    Some(terminal::keep::claims_file(&project.session_of(agent)).ok()?.with_extension("taken"))
+}
+
+/// Has the next message tell it of all claims, because its conversation begins or was shortened.
+pub fn forget_told(project: &Project, agent: &str) {
+    taken_file(project, agent).into_iter().for_each(|f| drop(std::fs::remove_file(f)));
+}
+
+/// What changed about the claims of others since `before`, which has one per line.
+fn taken_now(before: &str, now: &[String]) -> Option<String> {
+    let new: Vec<&str> = now.iter().map(String::as_str).filter(|n| !before.lines().any(|b| b == *n)).collect();
+    let free: Vec<&str> = before.lines().filter(|b| !now.iter().any(|n| n == b)).collect();
+    let more = if new.len() > 12 { format!(" and {} more", new.len() - 12) } else { String::new() };
+    let new = (!new.is_empty()).then(|| format!("Taken by others, so leave these alone: {}{more}", new[..new.len().min(12)].join(", ")));
+    let free = (!free.is_empty()).then(|| format!("Not taken any more: {}", free.join(", ")));
+    Some(new.into_iter().chain(free).collect::<Vec<_>>().join("\n")).filter(|t| !t.is_empty())
+}
+
 /// What an agent is told with each message from the user.
 fn brief(project: &Project, agent: &str) -> String {
     let (own, others): (Vec<Claim>, Vec<Claim>) = all(project).into_iter().partition(|c| c.is_of(agent));
     let titles = |claims: &[Claim]| claims.iter().map(Claim::words).collect::<Vec<_>>().join(", ");
     let job = if own.is_empty() { held(project, agent) } else { Vec::new() };
     let mut text = match own.is_empty() {
-        true if !job.is_empty() => format!("This is part of \"{}\", which agent 1 has claimed. You need no claim for it, also to run or change something.", job.join("\", \"")),
+        true if !job.is_empty() => format!("This is part of \"{}\", which agent 1 has claimed. You need no claim for it, also to run or change something. If this is about something else, first claim its row of {ROADMAP}: {}", job.join("\", \""), how()),
         true => format!("Before you change anything, claim a row of {ROADMAP} by its exact title: {}\nWithout a fitting row, add one: put --new before the title. You can read and answer questions without a claim.", how()),
         false => format!("You claimed {}. If this is about something else, first claim its row of {ROADMAP}: {}", titles(&own), how()),
     };
-    if !others.is_empty() {
-        text += &format!("\nTaken by others, so leave these alone: {}", titles(&others[..others.len().min(12)]));
+    // Its own that were accepted are not anybody else's.
+    let now: Vec<String> = others.iter().filter(|c| !(c.mine && c.agent == agent)).map(Claim::words).collect();
+    if let Some(file) = taken_file(project, agent) {
+        let before = std::fs::read_to_string(&file).unwrap_or_default();
+        if let Some(words) = taken_now(&before, &now) {
+            let _ = std::fs::write(&file, now.join("\n"));
+            text += &format!("\n{words}");
+        }
     }
     text
 }
@@ -721,7 +830,7 @@ fn harmless(tool: &str, input: &Value) -> bool {
 }
 
 /// Whether a shell command only reads, or makes a claim. Says no when in doubt.
-fn reads(command: &str) -> bool {
+pub fn reads(command: &str) -> bool {
     const READERS: [&str; 24] = [
         "ls", "cat", "head", "tail", "wc", "grep", "rg", "egrep", "fgrep", "tree", "stat", "file", "pwd", "echo", "cd", "uniq", "cut",
         "diff", "jq", "true", "basename", "dirname", "realpath", "which",
@@ -801,13 +910,9 @@ pub fn run(args: &[String]) -> Option<i32> {
             2
         }
         ("--brief", [copy]) => {
-            let mut text = String::new();
-            let _ = std::io::stdin().read_to_string(&mut text);
-            let given: Value = serde_json::from_str(&text).unwrap_or_default();
             let copy = Path::new(copy);
             crate::in_use::know_names(copy);
             if needed(copy) && let Ok((project, agent, _)) = whose(copy) {
-                end_job(&project, &agent, given["prompt"].as_str().unwrap_or_default());
                 println!("{}", brief(&project, &agent));
             }
             if let Some(words) = crate::in_use::briefing(copy) {
@@ -873,11 +978,55 @@ mod tests {
         assert_eq!(needs("| B | 🔲 | — | src/a.rs. After: \"Tea\", \"Coffee\" |"), ["Tea", "Coffee"]);
         assert!(needs("| B | 🔲 | — | After lunch |").is_empty());
         let after = |title: &str| format!("| B | 🔲 | — | After: \"{title}\" |");
-        let held = |roadmap: &str, title: &str| blocked(&after(title), roadmap, &[]).is_some();
+        let held = |roadmap: &str, title: &str| blocked(&after(title), roadmap, &[], |_| false).is_some();
         assert!(held(ROADMAP, "tea") && held(ROADMAP, "Coffee") && !held(ROADMAP, "Gone"));
         assert!(!held(&ROADMAP.replace("Sam / feat", "Sam / aide/bravo"), "Coffee"));
         assert!(!held(&ROADMAP.replace("Sam / feat", "sam/bravo"), "Coffee"));
         assert!(!held(&ROADMAP.replace("🔲", "✅"), "Tea") && !held(&ROADMAP.replace("🚧", "🚧 to check"), "Coffee"));
+    }
+
+    fn claimed(title: &str, agent: &str) -> Claim {
+        let text = String::new;
+        Claim { title: title.into(), owner: text(), agent: agent.into(), called: text(), mine: true, done: false, time: 0, key: key(title), id: text() }
+    }
+
+    #[test]
+    fn ready_work_can_be_built_on() {
+        let (line, going) = ("| B | 🔲 | — | After: \"Coffee\", \"Tea\" |", [claimed("Coffee", "bravo")]);
+        let tea = ROADMAP.replace("🔲", "✅");
+        assert_eq!(blocked(line, &tea, &going, |_| false).as_deref(), Some("Coffee"));
+        assert_eq!(blocked(line, &tea, &going, |c| c.agent == "bravo"), None);
+        assert_eq!(blocked(line, ROADMAP, &going, |_| true).as_deref(), Some("Tea"));
+    }
+
+    #[test]
+    fn long_titles_are_the_same_when_cut() {
+        let long = "A very long row about the walls of the base ".repeat(5);
+        assert_eq!(key(&long), key(&plain(&long, 120)));
+        let text = format!("| Item | Status |\n|---|---|\n| **{}** | 🔲 |\n", long.trim());
+        assert!(mark(&text, &long, "sam/alpha").unwrap().contains(&format!("| **{}** | 🚧 |", long.trim())));
+        assert!(claimed(&long, "alpha").is(&plain(&long, 120)));
+    }
+
+    #[test]
+    fn rows_tell_what_is_over() {
+        let rows = rows(&ROADMAP.replace("🔲", "✅")).0;
+        assert!(over(&rows, &claimed("Tea", "a")) && over(&rows, &claimed("Gone", "a")) && !over(&rows, &claimed("Coffee", "a")));
+    }
+
+    #[test]
+    fn a_job_belongs_to_the_claims_of_its_time() {
+        let (tea, coffee) = (key("Tea"), key("Coffee"));
+        assert!(covers(&tea, &tea) && !covers(&tea, &coffee) && !covers("", &tea) && covers(&format!("{tea}\n{coffee}"), &coffee));
+        assert!(covers("From Alpha: Measure it", &tea));
+    }
+
+    #[test]
+    fn claims_of_others_are_told_once() {
+        let now = ["a".to_owned(), "b".to_owned()];
+        assert_eq!(taken_now("", &now).as_deref(), Some("Taken by others, so leave these alone: a, b"));
+        assert_eq!(taken_now("a\nb", &now), None);
+        assert_eq!(taken_now("a\nc", &now).as_deref(), Some("Taken by others, so leave these alone: b\nNot taken any more: c"));
     }
 
     #[test]

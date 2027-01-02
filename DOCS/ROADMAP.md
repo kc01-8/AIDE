@@ -101,13 +101,13 @@ starting, claim what you take, and don't duplicate.
 ## Infra / dev
 | Item | Status | Owner | Notes |
 |------|--------|-------|-------|
-| Work from agent 1 stays allowed until it is reported done or taken back | 🚧 | kc / main | |
-| Files changed by shell commands count too, and both agents are told | 🚧 | kc / main | |
-| Accepting closes only the finished rows | 🚧 | kc / main | |
-| Agents say whether they wait for another one or are ready | 🚧 | kc / main | |
-| Build on another agent's ready work, and accept both in order | 🚧 | kc / main | |
-| Agents hear only what changed about claims and each other | 🚧 | kc / main | |
-| Rows with titles over 120 characters can be claimed | 🚧 | kc / main | |
+| Work from agent 1 stays allowed until it is reported done or taken back | 🚧 to check | — | |
+| Files changed by shell commands count too, and both agents are told | 🚧 to check | — | |
+| Accepting closes only the finished rows | 🚧 to check | — | |
+| Agents say whether they wait for another one or are ready | 🚧 to check | — | |
+| Build on another agent's ready work, and accept both in order | 🚧 to check | — | |
+| Agents hear only what changed about claims and each other | 🚧 to check | — | |
+| Rows with titles over 120 characters can be claimed | 🚧 to check | — | |
 | Messages between all agents, also to busy ones | 🔲 | — | Only agent 1 can send now, and only to free agents |
 | Ask the agent that holds a file to put something in | 🔲 | — | Whole files are reserved now |
 | `crew wait` also tells of commits and load | 🔲 | — |  |

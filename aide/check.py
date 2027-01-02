@@ -782,7 +782,7 @@ try:
         git("-C", bravo, "commit", "-q", "-am", "Cups are done")
         git("-C", alpha, "merge", "-q", "check/bravo")
         code, said = aide(charlie, "--claim", "Plates")
-        expect(f"a row waits for the one before it: {said}", code == 1 and "has not been accepted" in said)
+        expect(f"a row waits for the one before it: {said}", code == 1 and "is not ready yet" in said)
         time.sleep(3)
         key("Alt_L+Up")
         write("accept alpha")
@@ -800,6 +800,71 @@ try:
         git("-C", charlie, "reset", "-q", "--hard", git("rev-parse", "HEAD").strip())
         code, said = aide(charlie, "--claim", "Plates")
         expect(f"a claim that was stuck already comes loose: {said}", code == 0)
+        # Delta builds on what Charlie says is ready, before either is accepted.
+        aide(charlie, "--claim", "--release")
+        rows = "| Walls | 🔲 | — | |\n| Roof | 🔲 | — | After: \"Walls\" |\n| Doors | 🔲 | — | |\n| " + "A very long row about the walls of the base " * 4 + "| 🔲 | — | |\n"
+        with open(f"{repo}/DOCS/ROADMAP.md", "a") as f:
+            f.write(rows)
+        git("commit", "-q", "-am", "House")
+        for where in (alpha, bravo, charlie):
+            git("-C", where, "reset", "-q", "--hard", git("rev-parse", "HEAD").strip())
+
+        def crew(agent, *words):
+            return aide(copy(agent), "--crew", *words, env=dict(env, SHPOOL_SESSION_NAME=f"{folder}-{agent}"))
+
+        def finish(agent, row, status="✅"):
+            with open(f"{copy(agent)}/DOCS/ROADMAP.md") as f:
+                text = f.read()
+            with open(f"{copy(agent)}/DOCS/ROADMAP.md", "w") as f:
+                f.write(text.replace(f"| {row} | 🚧", f"| {row} | {status}"))
+
+        code, said = aide(bravo, "--claim", "A very long row about the walls of the base " * 4)
+        expect(f"a row with a very long title can be claimed: {said[:60]}", code == 0 and guard(bravo, "Edit")[0] == 0)
+        aide(bravo, "--claim", "--release")
+        git("-C", bravo, "reset", "-q", "--hard", git("rev-parse", "HEAD").strip())
+        aide(charlie, "--claim", "Walls")
+        with open(f"{charlie}/walls.txt", "w") as f:
+            f.write("walls\n")
+        code, said = crew("charlie", "ready")
+        expect(f"nothing is ready that is not committed: {said}", code == 1 and "Commit" in said)
+        finish("charlie", "Walls")
+        git("-C", charlie, "add", "-A")
+        git("-C", charlie, "commit", "-q", "-m", "Walls stand")
+        code, said = aide(bravo, "--claim", "Roof")
+        expect(f"Bravo cannot build on it yet: {said}", code == 1 and "not ready yet" in said)
+        expect("then it is ready", crew("charlie", "ready")[0] == 0)
+        code, said = aide(bravo, "--claim", "Roof")
+        expect(f"and Bravo builds on it: {said}", code == 0 and os.path.exists(f"{bravo}/walls.txt") and not os.path.exists(f"{repo}/walls.txt"))
+        with open(f"{bravo}/roof.txt", "w") as f:
+            f.write("roof\n")
+        finish("bravo", "Roof")
+        git("-C", bravo, "add", "-A")
+        git("-C", bravo, "commit", "-q", "-m", "Roof is on")
+
+        def accept(agent):
+            return aide(copy(agent), "--accept", "it", env=dict(env, SHPOOL_SESSION_NAME=f"{folder}-{agent}"))
+
+        code, said = accept("bravo")
+        expect(f"the walls come first: {said}", code == 1 and "accepted first" in said and not os.path.exists(f"{repo}/roof.txt"))
+        # Charlie has begun something else meanwhile, which stays its own.
+        aide(charlie, "--claim", "Doors")
+        code, said = accept("charlie")
+        expect(f"Charlie keeps what is not finished: {said}", code == 0 and 'still have "Doors"' in said and guard(charlie, "Edit")[0] == 0)
+        code, said = accept("bravo")
+        expect(f"then the roof: {said}", code == 0 and os.path.exists(f"{repo}/roof.txt"))
+        code, said = guard(bravo, "Edit")
+        expect(f"Bravo needs a claim again, and is told of others: {said[-60:]}", code == 2 and '"Doors" (check / Charlie)' in said)
+        with open(f"{home}/run/aide/{folder}-charlie.status", "w") as f:
+            f.write("finished\n")
+        aide(bravo, "--claim", "Nothing like it")
+        aide(bravo, "--claim", "Roof")
+        expect("also while it rests", guard(charlie, "Edit")[0] == 0)
+        said = aide(bravo, "--brief", bravo)[1]
+        expect("once", "Doors" not in said)
+        finish("charlie", "Doors")
+        git("-C", charlie, "commit", "-q", "-am", "Doors are in")
+        accept("charlie")
+        expect("once they are finished too, Charlie has nothing left", guard(charlie, "Edit")[0] == 2)
         # Work that only began stays claimed.
         aide(alpha, "--claim", "--new", "Spoons")
         aide(bravo, "--claim", "Nothing like it")
@@ -1817,8 +1882,44 @@ while True:
             news("alpha")
         each = (time.time() - began) * 100
         expect(f"asking takes little ({each:.0f} ms)", each < 150)
-        hook("bravo", "--brief", prompt="Paint it blue")
-        expect("for something else from the user, Bravo needs a claim again", not measure("bravo"))
+        hook("bravo", "--brief", prompt="<task-notification>The bench is done</task-notification>")
+        hook("bravo", "--brief", prompt="Go on")
+        expect("other messages do not end the job", measure("bravo"))
+        # A shell command changes what Alpha changes too. Nothing was asked before.
+        hook("alpha", "--using", tool_name="Edit", tool_input={"file_path": f"{copy('alpha')}/walls.js"})
+        for agent in ("alpha", "bravo"):
+            with open(f"{copy(agent)}/walls.js", "w") as f:
+                f.write(agent)
+        news("alpha"), news("bravo")
+        done = {"hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": {"command": "python build.py"}}
+        began = time.time()
+        said = hook("bravo", "--news", **done)[1]
+        took = (time.time() - began) * 1000
+        expect(f"Bravo hears that Alpha has that file too ({took:.0f} ms): {said[-170:]}", "You and Alpha have both changed: walls.js" in said and took < 400)
+        said = news("alpha")
+        expect("and so does Alpha", "You and Bravo have both changed: walls.js" in said)
+        expect("once each", "both changed" not in news("alpha") + hook("bravo", "--news", **done)[1])
+        # It stops, but is not done.
+        said = crew_in("bravo", "waits", "delta", "the", "base")
+        say("finished", "bravo")
+        expect(f"Bravo waits for Delta: {said}", "waits for Delta: the base" in news("alpha") and "- Bravo: waits for Delta: the base" in crew())
+        shot("crew-waits")
+        expect("and for nobody it does not know", "No such agent" in crew_in("bravo", "waits", "zulu"))
+        say("working", "bravo")
+        hook("bravo", "--brief", prompt="Delta is done")
+        say("finished", "bravo")
+        expect("until it goes on", "has not said whether it is done" in news("alpha"))
+        said = crew("end", "bravo")
+        expect(f"agent 1 takes the job back: {said}", "Taken back" in said and not measure("bravo"))
+        crew_in("alpha", "send", "bravo", "Measure again")
+        time.sleep(1)
+        expect("and gives out the next", measure("bravo"))
+        subprocess.run(["git", "-C", copy("bravo"), "add", "-A"], check=True)
+        subprocess.run(["git", "-C", copy("bravo"), "commit", "-q", "-m", "Measured"], env=env, check=True)
+        said = crew_in("bravo", "ready")
+        expect(f"which ends when Bravo says that it is ready: {said}", "ready" in said and not measure("bravo"))
+        time.sleep(1)
+        expect("Alpha hears that", "Bravo: ready" in news("alpha"))
         waits = crew("wait", wait=False)
         app.terminate()
         app.wait()

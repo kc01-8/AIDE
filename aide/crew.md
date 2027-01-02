@@ -8,6 +8,7 @@ You are {me}. The person gave you this to work out with the others.
 ## Commands
 - `{crew} send NAME "TEXT"` gives an agent work or a question. It sees only that text, so say what to do, where, and what to leave alone.
 - `{crew} read NAME` shows its last answer.
+- `{crew} end NAME` takes back what you gave an agent. Until then, or until it says that it is ready, it may work under your claim.
 - `{crew} wait` ends as soon as an agent is done with what you gave it, needs the person, or the person accepted some work. Run it in the background and end your turn: you are called when it ends.
 
 ## How

@@ -104,7 +104,10 @@ Rules for everything built here:
   begins with "From NAME:", so that nobody takes it for the user's. `crew wait` asks once a second, which the socket's own thread
   answers, so nothing is drawn. What it waits for is in `Space.news`, and is lost when the window closes: then `wait` ends and says so.
 - **`After: "TITLE"` in a roadmap row** makes `claim::blocked` refuse it until that row is in the project's own roadmap as done, or as an
-  agent's row that was accepted. A row that is gone counts as done.
+  agent's row that was accepted. A row that is gone counts as done. Work that its agent says is ready can be built on: the claim merges that branch into
+  the copy, and `claim::comes_first` has the first one accepted before the second. Agent 1 is left out, because it merges everyone's on purpose.
+- **What an agent says when it stops** is in `SESSION.says` (`says.rs`, `crew ready` and `crew waits NAME`), for every agent and without the window. Claude Code only tells that a turn
+  ended. "Ready" holds the commit it was said about, and is void once there is another. "Waits" ends with the next message.
 - **A suggestion by Claude** (`Job::Suggest`) is asked for in `App::wonder`: only in the empty prompt, once per finished turn, because it
   counts toward the user's plan. `order::suggests` lets nothing through that loses work.
 - **`ksni` stays at 0.3.7** until 0.4 has been out for a while.
@@ -115,10 +118,12 @@ Rules for everything built here:
 - **Agents of the same project in the second workspace are named `alpha-2`** and so on (`Project::agent`), in folders, branches, sessions and merges.
 - **No agent changes anything without a claim** (`claim.rs`). A `PreToolUse` hook with `onFailure: "block"` asks `aide --guard`, unless
   `SESSION.claims` in the runtime folder says there is one. `harmless` lists what works without, and says no when in doubt.
-- **A job from agent 1 needs no claim of its own** (`claim::held`). `App::crew` writes its text to `SESSION.job`, and agent 1's claims count for that
-  agent until it gets another message (`--brief` compares). `crew send` is refused while agent 1 has no claim itself.
+- **A job from agent 1 needs no claim of its own** (`claim::held`). `claim::lend` writes the keys of agent 1's claims to `SESSION.job`, and those count for
+  that agent until it says `crew ready`, agent 1 says `crew end NAME`, or they are closed. Messages do not end it, because notices of Claude Code are
+  messages too. `crew send` is refused while agent 1 has no claim itself.
 - **Agents hear of each other before and after every tool** (`aide --news`, `in_use::news`): only lines that changed since the last time, which are in
-  `SESSION.news`. Helpers of an agent hear nothing. It takes about 6 ms.
+  `SESSION.news`. Helpers of an agent hear nothing. It takes about 6 ms. Claims of others are told once too (`SESSION.taken`, with `--brief`). `SessionStart`
+  forgets both, because it also comes after a conversation was shortened.
 - **A new session gets `--resume ID`** (`Project::conversation`): the newest record of this agent that has an answer in it, as Claude Code refuses one
   without. A session that still runs is only attached to.
 - **Claude Code asks whether to resume a long conversation after a break,** in one of two ways, and no setting of its own stops both. AIDE answers
@@ -137,6 +142,7 @@ Rules for everything built here:
   until the server has that merge, or others would begin again. `.git/aide-place` tells this clone's claims from others'.
 - **A claim is done once its work is in the project, not once its agent was accepted:** agent 1 merges the others' work. `claim::settle` closes those whose
   first commit and branch are both in HEAD, if the row is finished or the agent is not busy. It runs before a row is refused, and with each sync.
+  An agent with several rows keeps those that its roadmap does not call finished (`claim::close`). `refs/aide/going/` marks them, or its next rest would close them.
 - **Everything about claims that uses the network is in `claim::net`:** it asks for no password, gives up after 25 s, and skips the
   project's own hooks.
 - **Everything about GitHub goes through the program `gh`** (`github.rs`), so AIDE holds no login. One thread per project asks every 60 s, or
@@ -150,7 +156,8 @@ Rules for everything built here:
   file or refuses it with exit code 2. A busy agent's file is always refused; one that waits to be accepted, or that is newer in the project,
   once per file (`SESSION.told`). `DOCS/*.md` are left out.
 - **The lists follow Git:** `Project::work` calls `in_use::refresh`, which takes off what has no changes, but never while the agent is busy,
-  since the hook runs before the edit. Changes made through the shell get in there too, so they show but are not prevented.
+  since the hook runs before the edit. Changes made through the shell get in there too, so they show but are not prevented. `--news` refreshes
+  the list after each shell command that does more than read, and `in_use::clashes` tells both agents once about each file they share.
 - **Only an agent's own commits count** (`in_use::own`), by their author, because agents merge each other's branches and would all seem to have
   changed the same files. Of a merge only what was settled by hand counts (`git log --remerge-diff`), and what an unfinished one staged does not.
   Commits with an author nobody has, as after a change of names, count on the branch where they were made.

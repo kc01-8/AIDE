@@ -31,6 +31,7 @@ mod places;
 mod press;
 mod project;
 mod review;
+mod says;
 mod scene;
 mod screen;
 mod settings_page;
@@ -319,6 +320,7 @@ enum Message {
     Board(Board),
     Steps([Vec<Step>; 4], [Coming; 4], [String; 4]),
     Using([Vec<String>; 4]),
+    Says([Option<says::Says>; 4]),
     /// A file on an agent's screen was clicked.
     ShowFile(PathBuf, Option<u32>),
     Setup(String),
@@ -697,7 +699,14 @@ fn watch(project: &Project, on: impl Fn() -> bool, tell: impl Fn(Message)) {
     let mut using = Default::default();
     let mut followers: [Follower; 4] = Default::default();
     let mut records: [Option<String>; 4] = Default::default();
+    let mut says = Default::default();
     while on() {
+        // Before the states, because what an agent says goes with its stopping.
+        let now = std::array::from_fn(|i| says::of(project, &project.agent(i)));
+        if now != says {
+            says = now.clone();
+            tell(Message::Says(now));
+        }
         let now = project.states();
         if now != states {
             states = now;
@@ -768,7 +777,7 @@ impl Message {
     fn within(self, serial: u32) -> Self {
         use Message::*;
         match self {
-            Found(..) | Trusted | Ready(..) | Terminal(..) | Resume(..) | Limit(..) | Accepted(..) | Discarded(..) | Changes(..) | Fresh(..) | Using(..) | GitHub(..) | Pulled(..) | Deliver(..) | States(..) | Usage(..)
+            Found(..) | Trusted | Ready(..) | Terminal(..) | Resume(..) | Limit(..) | Accepted(..) | Discarded(..) | Changes(..) | Fresh(..) | Using(..) | Says(..) | GitHub(..) | Pulled(..) | Deliver(..) | States(..) | Usage(..)
             | Board(..) | Steps(..) | Counted(..) | Moved | History(..) | Look(..) | Work(..) | Chosen(..) | Crew(..) | Offered(..) | Moving(..) => In(serial, Box::new(self)),
             other => other,
         }
@@ -988,7 +997,10 @@ impl App {
         let words = match state {
             State::Waiting if before != State::Unknown => "needs you",
             // Agent 1 hears about those it gave work, and is done itself later.
-            State::Finished if before.busy() && !self.here.led[i] => "has finished",
+            State::Finished if before.busy() && !self.here.led[i] => match &self.here.says[i] {
+                Some(waits @ says::Says::Waits(..)) => &waits.words(),
+                _ => "has finished",
+            },
             _ => {
                 self.close_note(at);
                 return Task::none();
@@ -1653,7 +1665,11 @@ impl App {
                     match new[i] {
                         State::Finished => {
                             self.here.led[i] = false;
-                            self.tell_lead(format!("{0} is done. Its answer: {1} read {0}", agent::name(i), crew::script()));
+                            let how = match &self.here.says[i] {
+                                Some(waits @ says::Says::Waits(..)) => waits.whole(),
+                                _ => "is done".into(),
+                            };
+                            self.tell_lead(format!("{0} {how}. Its answer: {1} read {0}", agent::name(i), crew::script()));
                         }
                         State::Waiting => self.tell_lead(format!("{} needs the person.", agent::name(i))),
                         _ => {}
@@ -1672,6 +1688,7 @@ impl App {
                 return Task::batch(tasks);
             }
             Message::Using(new) => self.here.using = new,
+            Message::Says(new) => self.here.says = new,
             Message::GitHub(news) => return self.checked(news),
             Message::Pulled(i, result) => {
                 self.here.moving[i] = false;
@@ -3002,12 +3019,19 @@ impl App {
                     let from = agent::name(crew::LEAD);
                     let job = format!("From {from}: {}", text.trim());
                     if let Some(project) = &self.here.project {
-                        claim::lend(project, i, &job);
+                        claim::lend(project, i);
                     }
                     task = self.tell(i, &job);
                     self.here.led[i] = true;
                     self.here.notice = Some(format!("{from} to {}: {}", agent::name(i), master::short(&text, 80)));
                     Ok(format!("{} has it.", agent::name(i)))
+                }),
+                crew::Ask::End(name) => self.mate(&name).map(|i| {
+                    if let Some(project) = &self.here.project {
+                        claim::end_job(project, &project.agent(i));
+                    }
+                    self.here.led[i] = false;
+                    format!("Taken back. Until {0} claims a row itself, it may change nothing.", agent::name(i))
                 }),
             }
         } else {
@@ -3041,13 +3065,15 @@ impl App {
         let agents: Vec<String> = (1..4)
             .map(|i| {
                 let mut parts = vec![match self.here.states[i] {
-                    _ if !self.is_open(i) => "closed",
-                    State::Waiting => "needs the person",
-                    State::Unknown => "not ready yet",
-                    state if state.busy() || self.here.led[i] => "working",
-                    _ => "free",
-                }
-                .to_owned()];
+                    _ if !self.is_open(i) => "closed".into(),
+                    State::Waiting => "needs the person".into(),
+                    State::Unknown => "not ready yet".into(),
+                    state if state.busy() || self.here.led[i] => "working".into(),
+                    _ => match &self.here.says[i] {
+                        Some(says) => says.whole(),
+                        None => "free".into(),
+                    },
+                }];
                 if self.is_open(i) {
                     let task = self.here.steps[i].iter().rev().find(|s| s.act == steps::Act::Task);
                     parts.extend(task.map(|t| format!("last given \"{}\"", master::short(&t.words, 120))));
@@ -3388,16 +3414,24 @@ impl App {
         stack![sheet, around, list].into()
     }
 
+    /// What agent `i` does, or what it said when it stopped.
+    fn state_words(&self, i: usize) -> String {
+        match (self.here.states[i], &self.here.says[i]) {
+            (State::Finished, Some(says)) => says.words(),
+            (state, _) => state.words().into(),
+        }
+    }
+
     fn bar(&self) -> Element<'_, Message> {
         let mut line = row![].spacing(8).align_y(MIDDLE);
         for i in 0..4 {
             let color = agent::color(i);
             let open = self.is_open(i);
-            let words = match (&self.here.corners[i], self.here.states[i]) {
-                (Corner::Empty, _) => "open it",
-                (Corner::Opening, _) if self.here.held.contains(&i) => "waits",
-                (Corner::Opening, _) => "opening",
-                (_, state) => state.words(),
+            let words: String = match (&self.here.corners[i], self.here.states[i]) {
+                (Corner::Empty, _) => "open it".into(),
+                (Corner::Opening, _) if self.here.held.contains(&i) => "waits".into(),
+                (Corner::Opening, _) => "opening".into(),
+                _ => self.state_words(i),
             };
             let words = text(words).size(12).color(if open && self.here.states[i] == State::Waiting { style::attention() } else { style::quiet() });
             let name = text(agent::name(i)).size(13).color(color);
@@ -3609,7 +3643,7 @@ impl App {
     fn timeline(&self, dpi: f32) -> Element<'_, Message> {
         let Some(history) = &self.here.history else { return space().into() };
         let notes = std::array::from_fn(|i| {
-            let mut note = format!("{}  {}", agent::name(i), self.here.states[i].words());
+            let mut note = format!("{}  {}", agent::name(i), self.state_words(i));
             if self.here.work[i].any() {
                 note += &format!("  {}", self.here.work[i].words());
             }

@@ -5,6 +5,7 @@ use crate::github;
 use crate::review::Review;
 use crate::instance;
 use crate::project::Project;
+use crate::says::Says;
 use crate::ui::{self, Kind, words};
 use crate::{App, Corner, MIDDLE, Message, agent, board, style, usage};
 use crate::timeline::history::History;
@@ -59,6 +60,8 @@ pub struct Space {
     pub coming: [Coming; 4],
     /// The files each agent is changing, the last one at the end.
     pub using: [Vec<String>; 4],
+    /// What they said about that when they stopped.
+    pub says: [Option<Says>; 4],
     /// Their changes, with comments on them.
     pub reviews: [Review; 4],
     /// What each agent said last.
@@ -147,6 +150,7 @@ impl Space {
             steps: Default::default(),
             coming: Default::default(),
             using: Default::default(),
+            says: Default::default(),
             reviews: Default::default(),
             said: Default::default(),
             led: [false; 4],

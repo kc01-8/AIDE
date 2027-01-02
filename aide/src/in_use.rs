@@ -7,6 +7,7 @@
 
 use crate::agent::{self, State};
 use crate::project::{AGENTS, Project, author};
+use crate::says::{self, Says};
 use crate::{claim, images, look, settings_path, team};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -135,6 +136,37 @@ fn joined(old: &[String], there: Vec<String>, keep_all: bool) -> Vec<String> {
     new
 }
 
+/// Which files two agents have both changed, by who has them too and the file, that this agent did not hear of yet. Shell
+/// commands change files without asking first, so both of them have to hear of it after.
+fn clashes(project: &Project, me: &str) -> Option<String> {
+    let session = project.session_of(me);
+    let file = keep::using_file(&session).ok()?.with_extension("both");
+    let _lock = lock();
+    let own = read(&session);
+    let others = if own.iter().all(|f| shared(f)) { Vec::new() } else { others(project, me) };
+    let now: Vec<(String, String)> = others.iter().flat_map(|o| own.iter().filter(|f| !shared(f) && o.files.contains(f)).map(|f| (o.name.clone(), f.clone()))).collect();
+    let list: String = now.iter().map(|(name, f)| format!("{name}\t{f}\n")).collect();
+    let before = std::fs::read_to_string(&file).unwrap_or_default();
+    if list != before {
+        let _ = std::fs::write(&file, &list);
+    }
+    // What it was told about when it asked for the file is no news.
+    let known = told(&session).and_then(|f| std::fs::read_to_string(f).ok()).unwrap_or_default();
+    let is_new = |name: &str, f: &str| !before.lines().any(|l| l.split_once('\t') == Some((name, f))) && !known.lines().any(|l| l == f);
+    both(&now.iter().filter(|(name, f)| is_new(name, f)).cloned().collect::<Vec<_>>())
+}
+
+fn both(new: &[(String, String)]) -> Option<String> {
+    let mut names: Vec<&str> = new.iter().map(|(name, _)| name.as_str()).collect();
+    names.dedup();
+    let line = |name: &str| {
+        let files: Vec<&str> = new.iter().filter(|(n, _)| n == name).map(|(_, f)| f.as_str()).collect();
+        let more = if files.len() > 8 { format!(" and {} more", files.len() - 8) } else { String::new() };
+        format!("You and {name} have both changed: {}{more}. Change no more in there than you must, and tell the person if the two do not fit together.\n", files[..files.len().min(8)].join(", "))
+    };
+    (!names.is_empty()).then(|| names.into_iter().map(line).collect())
+}
+
 /// Agent's work is in the project, or was thrown away.
 pub fn clear(project: &Project, agent: &str) {
     let session = project.session_of(agent);
@@ -237,6 +269,15 @@ fn within(copy: &Path, file: &str) -> Option<String> {
     (!name.contains('\n') && !name.starts_with(".git/")).then_some(name)
 }
 
+/// What is known of an agent that is not working.
+fn resting(says: Option<Says>) -> String {
+    match says {
+        Some(Says::Ready) => "ready, and not in the project yet".into(),
+        Some(waits) => waits.whole(),
+        None => "stopped, and has not said whether it is done".into(),
+    }
+}
+
 /// The last commit on each agent's branch that the project does not have yet. Runs git once.
 fn last_commits(project: &Project) -> HashMap<String, String> {
     let ids = ["", "-2"].into_iter().flat_map(|end| AGENTS.iter().map(move |a| format!("refs/heads/{}", project.branch_of(&(a.to_lowercase() + end)))));
@@ -263,7 +304,7 @@ fn doing(project: &Project, me: &str) -> Vec<String> {
             return None;
         }
         files.sort();
-        let mut line = format!("- {}{end}: {}", agent::name(i), if busy { "working" } else { "done, waits to be accepted" });
+        let mut line = format!("- {}{end}: {}", agent::name(i), if busy { "working".into() } else { resting(says::of(project, &id)) });
         if !claims.is_empty() {
             line += &format!(" on \"{claims}\"");
         }
@@ -279,8 +320,18 @@ fn doing(project: &Project, me: &str) -> Vec<String> {
     .collect()
 }
 
-/// What changed with the others since this agent last heard of them. `all` tells everything again.
-fn news(project: &Project, me: &str, all: bool) -> Option<String> {
+/// Has an agent hear everything again, because its conversation begins or was shortened.
+fn forget_told(project: &Project, me: &str) {
+    if let Ok(file) = keep::using_file(&project.session_of(me)) {
+        for end in ["news", "both"] {
+            let _ = std::fs::remove_file(file.with_extension(end));
+        }
+    }
+    claim::forget_told(project, me);
+}
+
+/// What changed with the others since this agent last heard of them.
+fn news(project: &Project, me: &str) -> Option<String> {
     let file = keep::using_file(&project.session_of(me)).ok()?.with_extension("news");
     let _lock = lock();
     let now = doing(project, me);
@@ -290,8 +341,8 @@ fn news(project: &Project, me: &str, all: bool) -> Option<String> {
         let _ = std::fs::write(&file, now.iter().map(|l| format!("{l}\n")).collect::<String>());
     }
     let name = |line: &str| line.split_once(':').map(|(name, _)| name.to_owned()).unwrap_or_default();
-    let mut lines: Vec<String> = now.iter().filter(|l| all || !before.contains(&l.as_str())).cloned().collect();
-    let gone = before.iter().filter(|b| !all && !now.iter().any(|n| name(n) == name(b)));
+    let mut lines: Vec<String> = now.iter().filter(|l| !before.contains(&l.as_str())).cloned().collect();
+    let gone = before.iter().filter(|b| !now.iter().any(|n| name(n) == name(b)));
     lines.extend(gone.map(|b| format!("{}: nothing open any more", name(b))));
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
@@ -324,7 +375,7 @@ pub fn note_place(project: &Project) {
 }
 
 /// This session's project and agent.
-fn whose(copy: &Path) -> Option<(Project, String, usize)> {
+pub fn whose(copy: &Path) -> Option<(Project, String, usize)> {
     let session = std::env::var("SHPOOL_SESSION_NAME").ok()?;
     let i = Project::agent_of(&session)?;
     let mut project = Project::find(copy).ok()?.of_session(&session);
@@ -361,12 +412,17 @@ fn hello(project: &Project, me: &str, i: usize) -> String {
         String::new()
     };
     let show = keep::show_script().map(|f| f.display().to_string()).unwrap_or_default();
+    let crew = crate::crew::script();
+    let says = format!(
+        "\n- When you stop, say how it stands, so that the others can plan. Once your work is finished, tested and committed: {crew} ready. \
+         That ends a job another agent gave you, and lets others build on your branch. If you cannot go on until another agent did something: {crew} waits NAME \"for what\"."
+    );
     format!(
         "You are {}, one of up to four agents that work on this project for one person, in AIDE.{copy}\n\
          - Servers: use the ports {port} to {} and no others, because the other agents run theirs too. $AIDE_PORT is the first.\n\
          - To show the person a file in their own editor: {show} FILE:LINE\n\
          - AIDE checks each edit, and refuses files that another agent is working on.\n\
-         - Before and after everything you do, AIDE tells you what changed with the other agents.{accept}{images}",
+         - Before and after everything you do, AIDE tells you what changed with the other agents.{says}{accept}{images}",
         agent::name(i),
         port + 4
     )
@@ -440,7 +496,8 @@ pub fn know_names(copy: &Path) {
 pub fn briefing(copy: &Path) -> Option<String> {
     let (project, me, _) = whose(copy)?;
     names(project.workspace);
-    news(&project, &me, true).map(|n| format!("The other agents now, so work elsewhere:\n{n}"))
+    says::goes_on(&project, &me);
+    news(&project, &me).map(|n| format!("The other agents now, as far as it changed. Work elsewhere:\n{n}"))
 }
 
 /// Puts the work of the agent this runs for into the project. The user said yes to the agent.
@@ -458,7 +515,11 @@ fn accept(about: &str) -> Result<String, String> {
     let about = if about.is_empty() { format!("work of {}", agent::name(i)) } else { about };
     let on = project.git(&["branch", "--show-current"])?;
     match project.accept(i, &about, claim::mode()) {
-        Ok(()) => Ok(format!("Done. Your work is on the branch {on} of the project now. Nothing was pushed.")),
+        Ok(()) => {
+            let left = claim::of(&project, &me);
+            let left = if left.is_empty() { String::new() } else { format!(" You still have \"{}\", because the roadmap does not say that it is finished.", left.join("\", \"")) };
+            Ok(format!("Done. Your work is on the branch {on} of the project now. Nothing was pushed.{left}"))
+        }
         Err(why) if why.contains("the same lines") => {
             Err(format!("Not yet, and nothing changed: your work changes the same lines as newer work in the project. Merge {on} into your branch, solve it, test it, and run this again. The person's yes still counts."))
         }
@@ -498,10 +559,18 @@ pub fn run(args: &[String]) -> Option<i32> {
             let _ = std::io::stdin().read_to_string(&mut text);
             let call: Value = serde_json::from_str(&text).unwrap_or_default();
             // Its helpers have no use for it.
-            if call["agent_id"].is_null() && let Some((project, me, i)) = whose(Path::new(copy)) {
+            let found = whose(Path::new(copy));
+            // Also those of its helpers, which work in its copy.
+            let changed = call["hook_event_name"] != "PreToolUse" && call["tool_input"]["command"].as_str().is_some_and(|c| !claim::reads(c));
+            if let Some((project, me, i)) = found.as_ref().filter(|(p, ..)| changed && p.git) {
+                let mut project = project.clone();
+                project.second = me.ends_with("-2");
+                refresh(&project, *i, true);
+            }
+            if call["agent_id"].is_null() && let Some((project, me, i)) = found {
                 names(project.workspace);
-                let other = [renamed(&project, &me, i), new_images(&project, &me)].into_iter().flatten().collect::<String>();
-                let news = news(&project, &me, false);
+                let other = [renamed(&project, &me, i), new_images(&project, &me), clashes(&project, &me)].into_iter().flatten().collect::<String>();
+                let news = news(&project, &me);
                 let news = news.map(|n| format!("News from the other agents. Keep out of what they are changing, and build on what they finished:\n{n}"));
                 if !other.is_empty() || news.is_some() {
                     let news = other + &news.unwrap_or_default();
@@ -513,6 +582,7 @@ pub fn run(args: &[String]) -> Option<i32> {
         ["--hello", copy] => {
             if let Some((project, me, i)) = whose(Path::new(copy)) {
                 names(project.workspace);
+                forget_told(&project, &me);
                 let _ = (renamed(&project, &me, i), new_images(&project, &me));
                 sign_commands(&project, &me, i);
                 println!("{}", hello(&project, &me, i));
@@ -648,6 +718,14 @@ mod tests {
         assert_eq!(loose(status, || true), ["own.rs", "both.rs", "new.rs"]);
         assert_eq!(loose(status, || false), ["merged.rs", "own.rs", "both.rs", "new.rs", "b c.rs"]);
         assert_eq!(loose("M own.rs", || panic!("nothing is staged")), ["own.rs"]);
+    }
+
+    #[test]
+    fn shared_changes_are_told_by_agent() {
+        let of = |name: &str, file: &str| (name.to_owned(), file.to_owned());
+        assert_eq!(both(&[]), None);
+        let said = both(&[of("Bravo", "a.rs"), of("Bravo", "b.rs"), of("Delta", "a.rs")]).unwrap();
+        assert!(said.contains("You and Bravo have both changed: a.rs, b.rs.") && said.contains("You and Delta have both changed: a.rs."));
     }
 
     #[test]

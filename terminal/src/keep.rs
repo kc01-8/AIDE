@@ -118,7 +118,7 @@ fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Opti
         add("PreToolUse", "", json!({"type": "command", "command": asks.before_tool, "timeout": 20, "onFailure": "block"}));
         add("PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", json!({"type": "command", "command": asks.before_edit, "timeout": 20}));
         // What the others did meanwhile, before and after everything it does.
-        for event in ["PreToolUse", "PostToolUse"] {
+        for event in ["PreToolUse", "PostToolUse", "PostToolUseFailure"] {
             add(event, "", json!({"type": "command", "command": asks.around_tool, "timeout": 10}));
         }
         add("UserPromptSubmit", "", json!({"type": "command", "command": asks.with_prompt, "timeout": 20}));

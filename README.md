@@ -115,6 +115,7 @@ AIDE knows which files each agent is changing and checks before every edit.
 - A file that another agent is working on is refused. The agent does its other parts first, or tells you that it waits.
 - If the other agent is done but you have not accepted its work yet, or the file changed in your project meanwhile, the agent is told once and
   then decides.
+- Files that a shell command changes cannot be checked before. When two agents have changed the same one that way, both are told right after.
 - When two agents have still changed the same file, a yellow bar joins their lines on the timeline and names it. Work that one agent merged from
   another counts only for the agent that did it.
 
@@ -216,7 +217,8 @@ in the roadmap they have.
 <summary>When a claim ends</summary>
 <blockquote>
 
-A claim ends when you discard the work, or accept it and push. Accepting agent 1 is enough for work it merged from the others. An agent can also give it back if you tell it to. Settings, Roadmap claims can
+A claim ends when you discard the work, or accept it and push. If an agent has several rows and has marked only some as finished, it keeps the others.
+Accepting agent 1 is enough for work it merged from the others. An agent can also give it back if you tell it to. Settings, Roadmap claims can
 keep claims on this PC or turn them off.
 
 </blockquote>
@@ -372,9 +374,29 @@ gives them work, hears when they are done, and reads their answers. The prompt s
 
 - `research tray libraries with everyone`: the agents look into it, and agent 1 puts it together.
 - `plan splitting main.rs into parts`: agent 1 writes the parts as rows on the roadmap. Look at them, and accept its work if you agree.
-  Then it hands them out. A row can wait for another one: accept that one, and agent 1 gives out the next.
+  Then it hands them out.
 
 What agent 1 hands out runs under its own roadmap claim, so the others can run programs, measure and test right away. Agent 1 claims a row first.
+The others may work under it until they report that they are ready, or agent 1 takes the job back. Messages in between change nothing.
+
+<details>
+<summary>Rows that build on each other</summary>
+<blockquote>
+
+A row with `After: "TITLE"` in its notes comes after another one. An agent can start on it as soon as the agent before it says that its work is ready.
+AIDE puts that work into its copy. You still accept both, the first one first.
+
+</blockquote>
+</details>
+
+<details>
+<summary>Ready, or waiting for another agent</summary>
+<blockquote>
+
+When an agent stops, the top bar and the timeline show what it says about its work: `work ready`, or `waits for Delta`. Agent 1 and the others see that too.
+
+</blockquote>
+</details>
 
 <details>
 <summary>What agent 1 cannot do</summary>

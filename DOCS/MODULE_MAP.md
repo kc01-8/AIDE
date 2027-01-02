@@ -130,7 +130,7 @@
 
 ### src/claim.rs — roadmap claims, `settle(project, mode)` closes those whose work is in: `Claim { title, owner, agent, mine, done }`, `Mode { Shared, Local, Off }`
 `all(project)` — cheap, no network. `sync(project)` — with the Git server, slow. `accepted`, `discarded`. `run(args)` — `--claim TITLE`,
-`--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `lend(project, i, text)`: a job from agent 1, `cannot_lend(folder)`. `MESSAGE` begins its commits.
+`--claim --new TITLE`, `--claim --release`, `--claim --list`, `--guard COPY` (before a tool) and `--brief COPY` (with each message). `lend(project, i)`: a job from agent 1, `end_job(project, agent)`, `cannot_lend(folder)`. `of(project, agent)`: the titles it has, `comes_first(project, i)`, `reads(command)`, `forget_told`. `MESSAGE` begins its commits.
 
 ### src/github.rs — pull requests and checks through `gh`: `follow(project, asked, tell)` (a thread's loop), `pull(project, i, about)`, `bring(project, i, claims)`, `forget(project, i)`, `has_all(project, i, pull)`, `fix(failed, what)`, `set(on)`; `News { pulls, commits }`, `Pull`, `Checked`, `Checks { None, Running, Passed, Failed }`, `Failure`
 ### src/review.rs — an agent's changes with comments on lines: `Review` (`.load(diff)`, `.step(by)`, `.next_file()`, `.press(On, control)`, `.keep()`, `.message()`, `.clear()`), `Sheet` draws it
@@ -160,7 +160,8 @@
 
 ### src/code_rain.rs — the falling letters of the `code` fill: `CELL`, `dots(column, row, step)`, `light(column, row, step)`, `sparse(column)`
 
-### src/crew.rs — how agent 1 works with the others: `run(args)` is the `crew` command in its session, `call(text, answer) -> Option<Call>` reads it in the app, `Ask { Show, Send, Read, News }`, `task(line)`, `guide(..)`, `refused(text)`, `LEAD`
+### src/says.rs — what an agent says when it stops: `Says { Ready, Waits(who, what) }` (`.words()`, `.whole()`), `of(project, agent)`, `say(project, me, i, copy, words)`, `goes_on(project, agent)`
+### src/crew.rs — how agent 1 works with the others: `run(args)` is the `crew` command in its session, `call(text, answer) -> Option<Call>` reads it in the app, `Ask { Show, Send, Read, End, News }`, `task(line)`, `guide(..)`, `refused(text)`, `LEAD`
 ### crew.md, crew-git.md, crew-plain.md — what `crew` alone prints: the agents now, the commands, how to plan
 
 ### src/commands.rs — the commands: `ALL`, `find(text) -> Option<Command>`, `Command { name, send }`
@@ -179,6 +180,7 @@
 - `Order { Tell(who, message), Run(who, Command), Which(what), Stop(who), Open(who), Full(i), Changes(i), Accept(i), Discard(i), Graphs, Settings, Roadmap, Keys }`.
 
 ### src/project.rs — the project and, with Git, each agent's copy. `Project.git` says which; `SHARED` is why there is nothing to accept
+- `.merge_into(copy, branch)`: into an agent's copy, or not at all.
 - `person()`, `author(place, i)`, `.author(i)`: who an agent's commits are by, as in `sam:Alpha`.
 - `Project::find(folder)`, `.running() -> Result<Vec<usize>>`, `.open(i, program) -> Result<command>` (slow).
 - `.remember(open)`, `.remembered()` — which agents were open. `.set()`, `Project::set_of(session)`. `.records(i, now)` — its session records so far.
