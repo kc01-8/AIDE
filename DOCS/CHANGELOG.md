@@ -13,12 +13,14 @@ Older entries: [archive/CHANGELOG-archive-01.md](archive/CHANGELOG-archive-01.md
 
 ---
 
+<!-- released 0.1.11 -->
 ## 2027-01-01 — Tags on reference images
 
 - **Agents find reference images by their tags,** without opening them all again. A category says what an image is a reference for, and tags say what is in it.
   Agents tag what they save, and any without tags that they open.
 - **Edit** in the image window has the tags beside the name and the category. It was called Rename.
 - Agents save images into the project without a permission question for each.
+- Agents hear about all new images, not only the first 20, and no longer that one they saved themselves came from you.
 - Tags are in `NAME.tags` beside each image, and go along when it is renamed, moved or deleted.
 - Code: `images::{tag, find, save_all, tag_all}`, `keep::{images_script, scripts}`, `aide --images`.
 

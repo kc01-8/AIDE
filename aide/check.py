@@ -2653,6 +2653,8 @@ while True:
         expect(f"they tag several at once, also in another copy: {said!r}", "Tagged 2" in said and "robot.jpg: robot, rust" in images("rust") and "maps/cave.png: cave, water" in images("water"))
         said = images("--add", new, "maps/old cave", "cave, torch", "--add", new, "maps/new cave", "cave")
         expect(f"they save one with its tags, in the project itself: {said!r}", os.path.exists(f"{place}/maps/old cave.png") and os.path.exists(f"{place}/maps/new cave.png") and "old cave.png: cave, torch" in images("torch"))
+        expect("the one who saved them hears nothing of it", "cave" not in hook("--news"))
+        expect("an option it does not have is refused", "--add FILE" in images("--help"))
         expect("an image that is not there is refused", "no reference image" in images("--tag", "ui/nothing.png", "x"))
         overview = images()
         expect(f"without words they get an overview: {overview[:200]!r}", "concept art (3)" in overview and "robot (1)" in overview and "without tags" in overview)
@@ -2783,6 +2785,13 @@ exec bash --norc
         time.sleep(3)
         shot("anywhere-trusted")
         expect(f"after a yes they open ({questions()})", questions() == 5)
+        picture = f"{home}/some.png"
+        subprocess.run([*(MAGICK or ["convert"]), "-size", "80x60", "xc:teal", picture], check=True)
+        write(f"{home}/run/aide/images --add {picture} ui/menu dark,menu\n")
+        time.sleep(0.8)
+        shot("anywhere-images")
+        saved = f"{home}/today/DOCS/reference/ui/menu"
+        expect("its own command saves images, also without Git", os.path.exists(saved + ".png") and open(saved + ".tags").read() == "dark, menu\n")
         close()
 
         # Claude Code does not count trust in a folder above a repository, and never keeps it for the home folder.

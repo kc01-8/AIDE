@@ -207,7 +207,7 @@ Rules for everything built here:
   paths, and a rule in their settings lets Claude Code read that folder without asking (`reads` of `keep::command`). Committing them is left to the
   user, because they may be somebody else's pictures and the project may be public.
 - **Tags are a text file beside each image,** `NAME.tags`, one line with commas. One file for all would have four agents writing to it at once. Everything in
-  `images.rs` that moves, deletes or replaces an image does the same with its tags.
+  `images.rs` that moves, deletes or replaces an image does the same with its tags, unless another of the same name (`a.jpg` beside `a.png`) still has them.
 - **Agents use the command `images` for them** (`aide --images`): `images WORDS` finds, `--add FILE CATEGORY/NAME TAGS` saves, `--tag FILE TAGS` tags. Their own text
   search skips what `.gitignore` names, which reference images often are, and Claude Code asks the user each time an agent writes outside its copy.
   All such commands are in `keep::scripts`, which is what may run without asking and without a claim.

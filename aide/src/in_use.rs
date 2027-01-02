@@ -343,8 +343,9 @@ fn new_images(project: &Project, me: &str) -> Option<String> {
         let _ = std::fs::write(&file, &list);
     }
     let before = before?;
-    let new: Vec<_> = now.into_iter().filter(|n| !before.lines().any(|b| b == n)).take(20).collect();
-    (!new.is_empty()).then(|| format!("New reference images from the person in {}: {}\n", images::folder(project.root()).display(), new.join(", ")))
+    let new: Vec<_> = now.into_iter().filter(|n| !before.lines().any(|b| b == n)).collect();
+    let more = if new.len() > 20 { format!(" and {} more", new.len() - 20) } else { String::new() };
+    (!new.is_empty()).then(|| format!("New reference images in {}: {}{more}\n", images::folder(project.root()).display(), new[..new.len().min(20)].join(", ")))
 }
 
 /// For an agent whose name is not the one it was told.
@@ -490,7 +491,7 @@ pub fn run(args: &[String]) -> Option<i32> {
             }
         }),
         ["--images", ref rest @ ..] => {
-            let Some((project, ..)) = whose(Path::new(".")) else {
+            let Some((project, me, _)) = whose(Path::new(".")) else {
                 eprintln!("This works only for an agent in AIDE, in its own copy of the project.");
                 return Some(1);
             };
@@ -498,8 +499,15 @@ pub fn run(args: &[String]) -> Option<i32> {
             // Some repeat the flag before each picture.
             let rest: Vec<&str> = rest.iter().enumerate().filter(|(i, w)| *i == 0 || Some(*w) != rest.first() || !w.starts_with("--")).map(|(_, w)| *w).collect();
             let done = match &rest[..] {
-                ["--add", all @ ..] => images::save_all(project.root(), all).map(|saved| format!("Saved {}.", saved.join(", "))),
+                ["--add", all @ ..] => {
+                    let _ = new_images(&project, &me);
+                    let saved = images::save_all(project.root(), all);
+                    // Its own are no news to it.
+                    let _ = new_images(&project, &me);
+                    saved.map(|saved| format!("Saved {}.", saved.join(", ")))
+                }
                 ["--tag", pairs @ ..] => images::tag_all(&library, pairs).map(|n| format!("Tagged {n}.")),
+                [flag, ..] if flag.starts_with('-') => Err("Give words to look for, --add FILE CATEGORY/NAME TAGS, or --tag CATEGORY/NAME.png TAGS".into()),
                 words => Ok(images::find(project.root(), &library, words)),
             };
             Some(match done {

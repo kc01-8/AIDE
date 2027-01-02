@@ -73,6 +73,12 @@ pub fn tag(image: &Path, tags: &str) -> Result<(), String> {
     std::fs::write(&new, tags + "\n").and_then(|()| std::fs::rename(&new, &file)).map_err(wrong)
 }
 
+/// For an image that is gone. Its tags go too, unless they are also those of one like `a.jpg` beside `a.png`.
+fn untag(gone: &Path) -> Result<(), String> {
+    let others = gone.file_stem().zip(gone.parent()).is_some_and(|(name, place)| pictures(place).iter().any(|p| p.name == name.to_string_lossy()));
+    if others { Ok(()) } else { tag(gone, "") }
+}
+
 fn inside(folder: &Path) -> Vec<PathBuf> {
     let all = std::fs::read_dir(folder).into_iter().flatten().flatten().map(|e| e.path());
     let mut all: Vec<_> = all.filter(|p| !hidden(p)).collect();
@@ -182,7 +188,7 @@ pub fn tag_all(library: &Library, pairs: &[&str]) -> Result<usize, String> {
     }
     let mut all = Vec::new();
     for pair in pairs.chunks(2) {
-        let named = |p: &&Picture| p.file == Path::new(pair[0]) || p.file.ends_with(pair[0].trim_start_matches("./"));
+        let named = |p: &&Picture| !pair[0].is_empty() && p.file == Path::new(pair[0]) || p.file.ends_with(pair[0].trim_start_matches("./"));
         let pictures = library.categories.iter().flat_map(|c| &c.pictures).chain(&library.loose);
         match pictures.filter(named).collect::<Vec<_>>()[..] {
             [one] => all.push((one.file.clone(), pair[1])),
@@ -214,8 +220,13 @@ pub fn save_all(root: &Path, all: &[&str]) -> Result<Vec<String>, String> {
                 return Err("There already is one with that name.".to_owned());
             }
             let new = place.join(format!("{name}.{kind}"));
-            std::fs::copy(from, &new).map_err(|e| format!("Could not copy it: {e}"))?;
-            tag(&new, tags)?;
+            // Under a hidden name until it is complete, because the window shows what is there.
+            let part = place.join(format!(".{name}.{}", std::process::id()));
+            let copied = std::fs::copy(from, &part).and_then(|_| tag(&new, tags).map_err(std::io::Error::other)).and_then(|()| std::fs::rename(&part, &new));
+            copied.map_err(|e| {
+                let _ = std::fs::remove_file(&part);
+                format!("Could not copy it: {e}")
+            })?;
             Ok(format!("{category}/{name}.{kind}"))
         })();
         match done {
@@ -315,7 +326,7 @@ pub fn rename(root: &Path, file: &Path, name: &str, category: &str) -> Result<Op
         }
         let tags = std::fs::read_to_string(tags_file(file)).unwrap_or_default();
         std::fs::rename(file, &new).map_err(|e| format!("Could not rename it: {e}"))?;
-        tag(file, "")?;
+        untag(file)?;
         tag(&new, &tags)?;
     }
     Ok(Some(new))
@@ -352,7 +363,7 @@ pub fn category(root: &Path, old: Option<&str>, name: &str, files: &[PathBuf]) -
 pub fn delete(files: &[PathBuf], category: Option<&Path>) -> Result<Option<PathBuf>, String> {
     for file in files {
         std::fs::remove_file(file).map_err(|e| format!("Could not delete {}: {e}", file.display()))?;
-        tag(file, "")?;
+        untag(file)?;
     }
     if let Some(folder) = category.filter(|f| f.exists()) {
         // Tags whose image somebody moved away by hand.
@@ -468,6 +479,14 @@ mod tests {
             assert!(save(no).is_err(), "{no:?}");
         }
         category(root, Some("maps"), "places", &[]).unwrap();
+        assert!(inside(&folder(root).join("places")).len() == 4 && std::fs::read_dir(folder(root).join("places")).unwrap().count() == 4, "nothing half copied stays");
+        // Two that differ only in kind have the same tags, until the last one goes.
+        png(&folder(root).join("places/12-cave.jpg"), 4, 4);
+        delete(&[folder(root).join("places/12-cave.png")], None).unwrap();
+        assert!(find(&["water"]).ends_with("places/12-cave.jpg: cave, water"));
+        rename(root, &folder(root).join("places/12-cave.jpg"), "hole", "places").unwrap();
+        assert!(find(&["water"]).ends_with("places/hole.jpg: cave, water") && !folder(root).join("places/12-cave.tags").exists());
+        assert!(tag_all(&["", "x"]).is_err());
         // One that is wrong, and none is tagged.
         assert!(tag_all(&["enemies/09.jpg", "bird", "ui/none.png", "x"]).is_err() && !find(&["bird"]).contains("09"));
         assert!(tag_all(&["08-crane.png", "x"]).unwrap_err().contains("More than one") && tag_all(&["ui/v1.2.png"]).is_err());
