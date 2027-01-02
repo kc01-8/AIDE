@@ -112,7 +112,7 @@ starting, claim what you take, and don't duplicate.
 | Agents' names in branches, claims and notifications too | 🚧 to check | — | Renamed agents still show as Alpha to other people |
 | Branches, claims and commits have the Linux username, as in `sam/alpha`, not `aide/` | 🚧 to check | — | |
 | AIDE remembers its window size | 🚧 to check | — | |
-| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | — | 0.1.8 is on GitHub, in our apt source and on the AUR as `aide-git`. `aide-bin` on the AUR waits for a Package Maintainer to approve the adoption |
+| Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | — | 0.1.10 is on GitHub, in our apt source and on the AUR as `aide-git`. `aide-bin` on the AUR waits for a Package Maintainer to approve the adoption |
 | Landing page at kc01-8.github.io/AIDE | 🚧 online, to check | — | https://kc01-8.github.io/AIDE/ |
 | Laptop test | 🔲 | — | `bench.sh` in `timeline-test/`, `terminal-test/` and `aide/` on a machine without a graphics card |
 | Offer the renderer patches to System76's Iced | 🧊 | — | Then `vendor/` can go |
