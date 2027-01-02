@@ -933,6 +933,30 @@ try:
         last = subprocess.run(["git", "-C", charlie, "rev-parse", "HEAD"], capture_output=True, text=True).stdout
         ask("charlie", "--save", charlie)
         expect("and nothing when there is nothing", subprocess.run(["git", "-C", charlie, "rev-parse", "HEAD"], capture_output=True, text=True).stdout == last)
+        # Both of the others take that in, which is not the same file changed twice.
+        for agent in ("alpha", "bravo"):
+            state(agent, "finished")
+            name = env | {"GIT_AUTHOR_NAME": f"check:{agent.title()}"}
+            subprocess.run(["git", "-C", copy(agent), "merge", "-q", "--no-ff", "-m", "Merge Charlie", "check/charlie"], env=name, check=True, capture_output=True)
+        state("charlie", "finished")
+
+        def used(agent):
+            if not os.path.exists(f"{home}/run/aide/{folder}-{agent}.files"):
+                return []
+            with open(f"{home}/run/aide/{folder}-{agent}.files") as f:
+                return sorted(f.read().split("\n")[:-1])
+
+        for _ in range(40):
+            time.sleep(0.25)
+            lists = [used(a) for a in ("alpha", "bravo", "charlie")]
+            if lists[2] == ["new.txt", "src/menu.rs"]:
+                break
+        time.sleep(1.5)
+        lists = [used(a) for a in ("alpha", "bravo", "charlie")]
+        expect(f"merged work still counts as Charlie's alone: {lists}", lists[2] == ["new.txt", "src/menu.rs"] and not {"new.txt", "src/menu.rs"} & {*lists[0], *lists[1]} and "src/cart.rs" in lists[0])
+        shot("overlap-merged")  # The only bar is the one for cart.rs.
+        for agent in ("alpha", "bravo"):
+            subprocess.run(["git", "-C", copy(agent), "reset", "-q", "--keep", "HEAD~1"], check=True)
         change("charlie", "new.txt")
         halfway = subprocess.run(["git", "-C", charlie, "rev-parse", "--git-path", "MERGE_HEAD"], capture_output=True, text=True).stdout.strip()
         halfway = os.path.join(charlie, halfway)

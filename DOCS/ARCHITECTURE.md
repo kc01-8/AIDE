@@ -151,6 +151,9 @@ Rules for everything built here:
   once per file (`SESSION.told`). `DOCS/*.md` are left out.
 - **The lists follow Git:** `Project::work` calls `in_use::refresh`, which takes off what has no changes, but never while the agent is busy,
   since the hook runs before the edit. Changes made through the shell get in there too, so they show but are not prevented.
+- **Only an agent's own commits count** (`in_use::own`), by their author, because agents merge each other's branches and would all seem to have
+  changed the same files. Of a merge only what was settled by hand counts (`git log --remerge-diff`), and what an unfinished one staged does not.
+  Commits with an author nobody has, as after a change of names, count on the branch where they were made.
 - **Agents commit without being asked.** `--hello` tells them to after each step, and a `Stop` hook (`aide --save`, `Project::save_turn`) commits the
   rest. The hook runs without AIDE's window too. It skips a merge or rebase that is not finished, and names the commit after the claim and
   the files, never after what the user typed, because commits can become public.

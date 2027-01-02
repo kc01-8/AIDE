@@ -6,7 +6,7 @@
 //! see the list only once the work was accepted.
 
 use crate::agent::{self, State};
-use crate::project::{AGENTS, Project};
+use crate::project::{AGENTS, Project, author};
 use crate::{claim, images, look, settings_path, team};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -59,6 +59,40 @@ pub fn overlaps(all: &[Vec<String>; 4]) -> Vec<Overlap> {
     pairs.map(|agents| Overlap { agents, files: both(agents) }).filter(|o| !o.files.is_empty()).collect()
 }
 
+/// The files in a branch's commits that are the agent's own. What it merged from another agent is that one's,
+/// and so is not changed twice. `log` is from `LOG`, newest first. A commit with an author nobody here has
+/// counts if it was made on this branch, and not merged into it.
+fn own<'a>(log: &'a str, me: &str, others: &[String]) -> HashSet<&'a str> {
+    let mut files = HashSet::new();
+    let mut next = None;
+    for commit in log.split('\0').filter(|c| !c.is_empty()) {
+        let mut lines = commit.lines();
+        let Some((ids, author)) = lines.next().and_then(|l| l.split_once('\t')) else { continue };
+        let mut ids = ids.split(' ');
+        let (id, parent) = (ids.next(), ids.next());
+        let here = next.is_none() || next == id;
+        if here {
+            next = parent;
+        }
+        if author == me || here && !others.iter().any(|o| o == author) {
+            files.extend(lines.filter(|l| !l.is_empty()));
+        }
+    }
+    files
+}
+
+/// For each commit itself, its parents, who made it and what it changed: for a merge, what was settled by hand.
+const LOG: [&str; 7] = ["-c", "core.quotePath=false", "log", "--topo-order", "--remerge-diff", "--name-only", "--format=%x00%H %P%x09%an"];
+
+/// Changed files in what `git status --porcelain` says. In a merge that is not finished, what came with it is left out.
+fn loose(status: &str, merging: impl FnOnce() -> bool) -> Vec<String> {
+    // The first line may have lost a space at its start, so a second one after the letter tells what is only staged.
+    let parts: Vec<&str> = status.lines().filter_map(|l| Some(l.trim_start().split_once(' ')?.1)).collect();
+    let skip = parts.iter().any(|p| p.starts_with(' ')) && merging();
+    let parts = parts.into_iter().filter(|p| !skip || !p.starts_with(' '));
+    parts.filter_map(|p| Some(p.trim_start().rsplit(" -> ").next()?.trim_matches('"').to_owned())).collect()
+}
+
 /// Has the list say what Git says. An agent at work may be about to write a file that is on it already,
 /// so then nothing is taken off. Slow: runs git.
 pub fn refresh(project: &Project, i: usize, busy: bool) {
@@ -66,11 +100,16 @@ pub fn refresh(project: &Project, i: usize, busy: bool) {
     let Ok(copy) = project.place(i) else { return };
     let branch = format!("HEAD...{}", project.branch(i));
     let made = project.git(&["-c", "core.quotePath=false", "diff", "--name-only", &branch]);
-    let loose = Project::git_in(&copy, &["-c", "core.quotePath=false", "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]);
-    let (Ok(made), Ok(loose)) = (made, loose) else { return };
-    // The first line may have lost a space at its start.
-    let loose = loose.lines().filter_map(|l| Some(l.trim_start().split_once(' ')?.1.trim_start().rsplit(" -> ").next()?.trim_matches('"')));
-    let there: Vec<String> = made.lines().chain(loose).map(str::to_owned).collect();
+    let status = Project::git_in(&copy, &["-c", "core.quotePath=false", "--no-optional-locks", "status", "--porcelain", "--untracked-files=all"]);
+    let (Ok(made), Ok(status)) = (made, status) else { return };
+    let log = if made.is_empty() { Ok(String::new()) } else { project.git(&[&LOG[..], &[&format!("HEAD..{}", project.branch(i))]].concat()) };
+    let me = project.author(i);
+    let others: Vec<String> = (0..2).flat_map(|place| (0..4).map(move |i| author(place, i))).filter(|a| *a != me).collect();
+    // A Git too old for that says nothing, and then all of it counts.
+    let own = log.as_ref().ok().map(|log| own(log, &me, &others));
+    let made = made.lines().filter(|f| own.as_ref().is_none_or(|own| own.contains(f))).map(str::to_owned);
+    let merging = || Project::git_in(&copy, &["rev-parse", "-q", "--verify", "MERGE_HEAD"]).is_ok();
+    let there: Vec<String> = made.chain(loose(&status, merging)).collect();
     let _lock = lock();
     let old = read(&session);
     let new = joined(&old, there, busy);
@@ -582,6 +621,33 @@ mod tests {
         let found: Vec<_> = overlaps(&all).into_iter().map(|o| (o.agents, o.files.join(" "))).collect();
         assert_eq!(found, [((0, 2), "a.rs".into()), ((1, 2), "b.rs".into())]);
         assert!(shared("game/DOCS/CHANGELOG.md") && !shared("README.md") && !shared("DOCS/a.rs"));
+    }
+
+    #[test]
+    fn merged_work_stays_with_who_did_it() {
+        let others = list(&["sam:Bravo", "sam:Charlie"]);
+        // Alpha merged Bravo, and settled one file by hand.
+        let log = "\0m a b\tsam:Alpha\n\nboth.rs\n\0b r\tsam:Bravo\n\nbravo.rs\nboth.rs\n\0a r\tsam:Alpha\n\nalpha.rs\n";
+        let sorted = |log, me| {
+            let mut files: Vec<_> = own(log, me, &others).into_iter().collect();
+            files.sort_unstable();
+            files
+        };
+        assert_eq!(sorted(log, "sam:Alpha"), ["alpha.rs", "both.rs"]);
+        // Names nobody has any more: what was made on the branch counts, and what was merged does not.
+        let old = log.replace("sam:", "old:");
+        assert_eq!(sorted(&old, "sam:Alpha"), ["alpha.rs", "both.rs"]);
+        // Moved forward to what Bravo did, without a merge.
+        assert_eq!(sorted("\0b a\tsam:Bravo\n\nbravo.rs\n\0a r\tsam:Alpha\n\nalpha.rs\n", "sam:Alpha"), ["alpha.rs"]);
+        assert!(own("", "sam:Alpha", &others).is_empty());
+    }
+
+    #[test]
+    fn a_merge_under_way_is_not_the_agents_own() {
+        let status = "M  merged.rs\n M own.rs\nUU both.rs\n?? new.rs\nR  a.rs -> \"b c.rs\"";
+        assert_eq!(loose(status, || true), ["own.rs", "both.rs", "new.rs"]);
+        assert_eq!(loose(status, || false), ["merged.rs", "own.rs", "both.rs", "new.rs", "b c.rs"]);
+        assert_eq!(loose("M own.rs", || panic!("nothing is staged")), ["own.rs"]);
     }
 
     #[test]

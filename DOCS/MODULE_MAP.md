@@ -179,6 +179,7 @@
 - `Order { Tell(who, message), Run(who, Command), Which(what), Stop(who), Open(who), Full(i), Changes(i), Accept(i), Discard(i), Graphs, Settings, Roadmap, Keys }`.
 
 ### src/project.rs — the project and, with Git, each agent's copy. `Project.git` says which; `SHARED` is why there is nothing to accept
+- `person()`, `author(place, i)`, `.author(i)`: who an agent's commits are by, as in `sam:Alpha`.
 - `Project::find(folder)`, `.running() -> Result<Vec<usize>>`, `.open(i, program) -> Result<command>` (slow).
 - `.remember(open)`, `.remembered()` — which agents were open. `.set()`, `Project::set_of(session)`. `.records(i, now)` — its session records so far.
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.

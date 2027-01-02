@@ -13,6 +13,13 @@ Older entries: [archive/CHANGELOG-archive-01.md](archive/CHANGELOG-archive-01.md
 
 ---
 
+<!-- released 0.1.12 -->
+## 2027-01-02 — No false warnings about the same files
+
+- **When agents merge each other's branches, they no longer seem to have changed the same files.** The yellow bars and labels on the timeline are only for
+  files that two agents each changed themselves, and agents are no longer held back for the others.
+- Code: `in_use::{own, loose}`, `project::author`.
+
 ## 2027-01-02 — Animated styles
 
 - **LSD, Shroomz, Nyan Cat, Lava Lamp and Disco move,** in the graphs and behind them. Nyan Cat flies at the end of each line and bar.

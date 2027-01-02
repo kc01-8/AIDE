@@ -115,7 +115,8 @@ AIDE knows which files each agent is changing and checks before every edit.
 - A file that another agent is working on is refused. The agent does its other parts first, or tells you that it waits.
 - If the other agent is done but you have not accepted its work yet, or the file changed in your project meanwhile, the agent is told once and
   then decides.
-- When two agents have still changed the same file, a yellow bar joins their lines on the timeline and names it.
+- When two agents have still changed the same file, a yellow bar joins their lines on the timeline and names it. Work that one agent merged from
+  another counts only for the agent that did it.
 
 Documents in `DOCS/` are left out, because AIDE merges them line by line. Without Git, a file is free again when the agent stops working.
 

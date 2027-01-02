@@ -71,6 +71,11 @@ pub fn person() -> String {
     known.or_else(|| account().map(clean).filter(|n| !n.is_empty())).unwrap_or_else(|| "someone".into())
 }
 
+/// Who an agent's commits are by.
+pub fn author(place: usize, i: usize) -> String {
+    format!("{}:{}", person(), crate::agent::name_in(place, i))
+}
+
 /// The same from the system, for a start without the usual variables.
 fn account() -> Option<String> {
     let (mut entry, mut found) = (unsafe { std::mem::zeroed::<libc::passwd>() }, std::ptr::null_mut());
@@ -395,11 +400,15 @@ impl Project {
         keep::command(&self.session(i), program, Some(&copy), Some((docs::PLUGIN, &docs)), Some(script.as_path()).filter(|s| s.exists()), &vars, self.conversation(i).filter(|_| resume).as_deref(), Some(&crate::images::folder(&self.root)))
     }
 
+    pub fn author(&self, i: usize) -> String {
+        author(self.workspace, i)
+    }
+
     /// Has what agent `i` commits say so, as in "Sam:Alpha". The address stays the user's.
     pub fn signed(&self, i: usize) -> Vec<(&'static str, String)> {
         // Without one, Git asks the user to say who they are, and that should not go missing.
         let own = git(&self.root, &["config", "user.name"]).unwrap_or_default();
-        if own.is_empty() { Vec::new() } else { vec![("GIT_AUTHOR_NAME", format!("{}:{}", person(), crate::agent::name_in(self.workspace, i)))] }
+        if own.is_empty() { Vec::new() } else { vec![("GIT_AUTHOR_NAME", self.author(i))] }
     }
 
     pub fn place(&self, i: usize) -> Result<PathBuf, String> {
