@@ -371,7 +371,7 @@ fn blocked(line: &str, roadmap: &str, claims: &[Claim]) -> Option<String> {
     needs(line).into_iter().find(|title| {
         let going = claims.iter().any(|c| c.is(title) && !c.done);
         // Those that are done may be gone. An agent's mark is only there once its work was accepted.
-        let ready = |r: &Row| finished(&r.status) || r.status.starts_with('🚧') && r.owner.contains("aide/");
+        let ready = |r: &Row| finished(&r.status) || r.status.starts_with('🚧') && of_agent(&r.owner);
         going || rows.iter().find(|r| same(&r.title) == same(title)).is_some_and(|r| !ready(r))
     })
 }
@@ -400,12 +400,18 @@ fn mark(text: &str, title: &str, owner: &str) -> Option<String> {
     Some(lines.join("\n") + "\n")
 }
 
-/// Who has this row according to a roadmap, if that is somebody else.
-fn taken(roadmap: &str, title: &str, me: &str) -> Option<String> {
+/// Whether an agent wrote this owner. It is the branch alone, as in `sam/alpha`, and was `Sam / aide/alpha` before 0.1.10.
+fn of_agent(owner: &str) -> bool {
+    let branch = |o: &str| !o.contains(char::is_whitespace) && o.split_once('/').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty());
+    owner.contains("aide/") || branch(owner.trim().trim_matches('`'))
+}
+
+/// Who has this row according to a roadmap, if that is somebody else. `me` is every name the user goes by.
+fn taken(roadmap: &str, title: &str, me: &[String]) -> Option<String> {
     let row = rows(roadmap).0.into_iter().find(|r| same(&r.title) == same(title))?;
-    let who = row.owner.split('/').next().unwrap_or_default().trim().to_owned();
+    let who = row.owner.split('/').next().unwrap_or_default().trim_matches([' ', '`']).to_owned();
     let nobody = who.chars().all(|c| !c.is_alphanumeric());
-    (row.status.starts_with(['🚧', '🟡']) && !nobody && !who.eq_ignore_ascii_case(me)).then(|| plain(&row.owner, 60))
+    (row.status.starts_with(['🚧', '🟡']) && !nobody && !me.iter().any(|m| who.eq_ignore_ascii_case(m))).then(|| plain(&row.owner, 60))
 }
 
 /// What the user calls the agent with that folder.
@@ -414,10 +420,14 @@ fn called(agent: &str) -> String {
     i.map_or(agent.to_owned(), |i| plain(crate::agent::name(i), 40))
 }
 
-fn me(project: &Project) -> String {
-    let name = project.git(&["config", "user.name"]).ok().or_else(|| std::env::var("USER").ok());
-    let name = plain(&name.unwrap_or_default().replace('/', " "), 40);
-    if name.is_empty() { "someone".into() } else { name }
+fn me() -> String {
+    plain(&crate::project::person(), 40)
+}
+
+/// What the user may be called in a roadmap: also by the name in Git, which claims had before 0.1.10.
+fn names_of_mine(project: &Project) -> Vec<String> {
+    let git = project.git(&["config", "user.name"]).map(|n| plain(&n.replace('/', " "), 40)).ok();
+    [me(), crate::project::branch_owner()].into_iter().chain(git).collect()
 }
 
 /// Claims a row for the agent whose copy this is: makes sure nobody else has it, and commits it to the
@@ -452,12 +462,12 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
     }
     let title = row.map_or(title, |r| plain(&r.title, 120));
 
-    let me = me(project);
+    let (me, mine) = (me(), names_of_mine(project));
     let mut elsewhere = vec![std::fs::read_to_string(project.root().join(ROADMAP)).unwrap_or_default()];
     if let Some(server) = &server {
         elsewhere.push(project.git(&["show", &format!("{}:{ROADMAP}", server.tracking())]).unwrap_or_default());
     }
-    if let Some(who) = elsewhere.iter().find_map(|text| taken(text, &title, &me)) {
+    if let Some(who) = elsewhere.iter().find_map(|text| taken(text, &title, &mine)) {
         return Err(format!("\"{title}\" is taken: the roadmap says {who} has it. Pick another row, or ask the user."));
     }
     settle(project, mode);
@@ -512,7 +522,8 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
         }
     }
 
-    let owner = format!("{me} / {}", project.branch_of(agent));
+    let branch = project.branch_of(agent);
+    let owner = if branch.starts_with("aide/") { format!("{me} / {branch}") } else { branch };
     let committed = mark(&text, &title, &owner).ok_or("The roadmap has no table with a Status column.".to_owned()).and_then(|text| {
         std::fs::write(&file, text).map_err(|e| format!("Could not write {ROADMAP}: {e}"))?;
         // Empty if the row said so already.
@@ -849,11 +860,11 @@ mod tests {
 
     #[test]
     fn a_row_is_marked_and_the_rest_stays() {
-        let new = mark(ROADMAP, "tea", "kc / aide/alpha").unwrap();
-        assert_eq!(new, ROADMAP.replace("| **Tea** | 🔲 | — | hot |", "| **Tea** | 🚧 | kc / aide/alpha | hot |"));
-        let new = mark(ROADMAP, "Cake", "kc / aide/alpha").unwrap();
-        assert_eq!(new, ROADMAP.replace("Sam / feat | |\n", "Sam / feat | |\n| Cake | 🚧 | kc / aide/alpha |  |\n"));
-        assert_eq!(mark("nothing here\n", "Cake", "kc"), None);
+        let new = mark(ROADMAP, "tea", "kim/alpha").unwrap();
+        assert_eq!(new, ROADMAP.replace("| **Tea** | 🔲 | — | hot |", "| **Tea** | 🚧 | kim/alpha | hot |"));
+        let new = mark(ROADMAP, "Cake", "kim/alpha").unwrap();
+        assert_eq!(new, ROADMAP.replace("Sam / feat | |\n", "Sam / feat | |\n| Cake | 🚧 | kim/alpha |  |\n"));
+        assert_eq!(mark("nothing here\n", "Cake", "kim"), None);
         assert!(claimable(ROADMAP) && !claimable("| What | Else |\n|---|---|\n| a | b |\n"));
     }
 
@@ -865,14 +876,15 @@ mod tests {
         let held = |roadmap: &str, title: &str| blocked(&after(title), roadmap, &[]).is_some();
         assert!(held(ROADMAP, "tea") && held(ROADMAP, "Coffee") && !held(ROADMAP, "Gone"));
         assert!(!held(&ROADMAP.replace("Sam / feat", "Sam / aide/bravo"), "Coffee"));
+        assert!(!held(&ROADMAP.replace("Sam / feat", "sam/bravo"), "Coffee"));
         assert!(!held(&ROADMAP.replace("🔲", "✅"), "Tea") && !held(&ROADMAP.replace("🚧", "🚧 to check"), "Coffee"));
     }
 
     #[test]
     fn rows_of_other_people_are_taken() {
-        assert_eq!(taken(ROADMAP, "coffee", "kc").as_deref(), Some("Sam / feat"));
-        assert_eq!(taken(ROADMAP, "coffee", "sam"), None);
-        assert_eq!(taken(ROADMAP, "Tea", "kc"), None);
+        assert_eq!(taken(ROADMAP, "coffee", &["kim".into()]).as_deref(), Some("Sam / feat"));
+        assert_eq!(taken(ROADMAP, "coffee", &["kim".into(), "sam".into()]), None);
+        assert_eq!(taken(ROADMAP, "Tea", &["kim".into()]), None);
         assert_eq!(key("**Tea** "), key("tea"));
     }
 

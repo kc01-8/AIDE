@@ -33,6 +33,7 @@ for name, folder in (("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), ("XD
     env[name] = f"{home}/{folder}"
     os.mkdir(env[name], 0o700)
 env["PS1"] = "$ "
+env["USER"] = "check"  # Part of the names of branches.
 env["SHELL"] = "/bin/false"  # Nothing from the user's own shell.
 # Nothing from the user's own Git settings, and a name for the commits that Accept makes.
 env["GIT_CONFIG_GLOBAL"] = f"{home}/gitconfig"
@@ -163,7 +164,7 @@ try:
         for a, files in mine.items():
             expect(f"{a} wrote only in its own copy", sorted(files) == sorted([".git", a[0] + ".txt"]))
         expect("the project itself is untouched", os.listdir(repo) == [".git"])
-        expect("each has its branch", all(f"aide/{a}" in git("branch") for a in mine))
+        expect("each has its branch", all(f"check/{a}" in git("branch") for a in mine))
         key("Alt_L+4")
         shot("full")  # Delta over the whole window.
         key("Alt_L+1")
@@ -631,7 +632,7 @@ try:
         sam = f"{home}/sam"
         subprocess.run(["git", "clone", "-q", server_repo, f"{sam}/shop"], check=True)
         subprocess.run(["git", "-C", f"{sam}/shop", "config", "user.name", "Sam"], check=True)
-        sams = dict(env, XDG_RUNTIME_DIR=f"{sam}/run", XDG_DATA_HOME=f"{sam}/data", XDG_STATE_HOME=f"{sam}/state", XDG_CONFIG_HOME=f"{sam}/config")
+        sams = dict(env, USER="sam", XDG_RUNTIME_DIR=f"{sam}/run", XDG_DATA_HOME=f"{sam}/data", XDG_STATE_HOME=f"{sam}/state", XDG_CONFIG_HOME=f"{sam}/config")
         for folder in ("run", "data", "state", "config"):
             os.mkdir(f"{sam}/{folder}", 0o700)
         binary = os.path.abspath(PROGRAM)
@@ -666,7 +667,7 @@ try:
         expect(f"Alpha claims: {said}", code == 0)
         with open(f"{alpha}/DOCS/ROADMAP.md") as f:
             text = f.read()
-        expect("its first commit marks the row", "| Tea | 🚧 | check / aide/alpha | hot |" in text
+        expect("its first commit marks the row", "| Tea | 🚧 | check/alpha | hot |" in text
                and subprocess.run(["git", "-C", alpha, "log", "-1", "--format=%s"], capture_output=True, text=True).stdout == "Claim: Tea\n"
                and git("-C", alpha, "status", "--porcelain") == "")
         expect("now it can work", guard(alpha, "Edit")[0] == 0)
@@ -746,7 +747,7 @@ try:
         with open(f"{home}/run/aide/{folder}-bravo.status", "w") as f:
             f.write("waiting\n")
         git("-C", bravo, "commit", "-q", "-am", "Cups are done")
-        git("-C", alpha, "merge", "-q", "aide/bravo")
+        git("-C", alpha, "merge", "-q", "check/bravo")
         code, said = aide(charlie, "--claim", "Plates")
         expect(f"a row waits for the one before it: {said}", code == 1 and "has not been accepted" in said)
         time.sleep(3)
@@ -982,16 +983,16 @@ try:
             return subprocess.run([os.path.abspath(PROGRAM), *words], cwd=copy("bravo"), env=dict(env, SHPOOL_SESSION_NAME=f"{folder}-bravo", **more),
                                   input='{"hook_event_name": "PreToolUse"}', capture_output=True, text=True)
 
-        expect("the branch keeps its name while the agent works", "aide/bravo" in git("branch") and "aide/kim" not in git("branch"))
+        expect("the branch keeps its name while the agent works", "check/bravo" in git("branch") and "check/kim" not in git("branch"))
         as_bravo("--save", copy("bravo"))
-        expect(f"and has the new one after its turn {git('branch').split()}", "aide/kim" in git("branch") and "aide/bravo" not in git("branch"))
+        expect(f"and has the new one after its turn {git('branch').split()}", "check/kim" in git("branch") and "check/bravo" not in git("branch"))
         said = as_bravo("--news", copy("bravo")).stdout
-        expect(f"which the agent hears once: {said[:220]}", "branch is called aide/kim now" in said and "aide/kim" not in as_bravo("--news", copy("bravo")).stdout)
+        expect(f"which the agent hears once: {said[:220]}", "branch is called check/kim now" in said and "check/kim" not in as_bravo("--news", copy("bravo")).stdout)
         script = f"{home}/claude-env"
         greeting = as_bravo("--hello", copy("bravo"), CLAUDE_ENV_FILE=script).stdout
         signed = subprocess.run(["sh", "-c", f". {script}; echo $GIT_AUTHOR_NAME"], env=dict(env, GIT_AUTHOR_NAME="check:Bravo"), capture_output=True, text=True).stdout.strip()
         expect(f"its own commits are signed with it: {signed}", signed.endswith(":Kim"))
-        expect("it knows to ask, and how to merge after a yes", "You are Kim" in greeting and "aide/kim" in greeting and "/accept" in greeting)
+        expect("it knows to ask, and how to merge after a yes", "You are Kim" in greeting and "check/kim" in greeting and "/accept" in greeting)
 
         # A set of names, with one of them changed.
         with open(f"{home}/config/aide/settings.toml") as f:
@@ -1234,7 +1235,7 @@ elif args[:2] == ["run", "list"]:
         git("commit", "-q", "--allow-empty", "-m", "Not pushed")
         say("pull request alpha")
         shot("github-refused")
-        expect("no pull request while the user's own branch is not pushed", gh("pr", "create") == [] and on_server("aide/work-of-alpha") == "")
+        expect("no pull request while the user's own branch is not pushed", gh("pr", "create") == [] and on_server("check/work-of-alpha") == "")
         git("reset", "-q", "--hard", "HEAD~1")
         time.sleep(1)
 
@@ -1244,7 +1245,7 @@ elif args[:2] == ["run", "list"]:
         github(pulls=[pull])
         say("pull request alpha", 3)
         made = gh("pr", "create")
-        expect(f"the work is on GitHub, on a branch of its own", on_server("aide/work-of-alpha") == head() != first and on_server("aide/alpha") == "")
+        expect(f"the work is on GitHub, on a branch of its own", on_server("check/work-of-alpha") == head() != first and on_server("check/alpha") == "")
         expect(f"with a pull request {made}", len(made) == 1 and made[0][made[0].index("--base") + 1] == "main" and made[0][-1] == "sam/shop")
         shot("github-running")
         test.update(status="COMPLETED", conclusion="FAILURE")
@@ -1272,7 +1273,7 @@ elif args[:2] == ["run", "list"]:
         test.update(conclusion="SUCCESS")
         side = f"{home}/side"
         subprocess.run(["git", "clone", "-q", server_repo, side], check=True)
-        for args in (["merge", "-q", "--squash", "origin/aide/work-of-alpha"], ["-c", "user.name=Sam", "-c", "user.email=sam@localhost", "commit", "-q", "-m", "Two (#12)"], ["push", "-q"]):
+        for args in (["merge", "-q", "--squash", "origin/check/work-of-alpha"], ["-c", "user.name=Sam", "-c", "user.email=sam@localhost", "commit", "-q", "-m", "Two (#12)"], ["push", "-q"]):
             subprocess.run(["git", "-C", side, *args], check=True, capture_output=True)
         github()
         look()
@@ -2415,7 +2416,7 @@ while True:
 
         def copies():
             place = f"{home}/data/aide/worktrees"
-            return sorted(name for folder in os.listdir(place) for name in os.listdir(f"{place}/{folder}")) if os.path.exists(place) else []
+            return sorted(name for folder in os.listdir(place) for name in os.listdir(f"{place}/{folder}") if not name.endswith(".branch")) if os.path.exists(place) else []
 
         def paste(text):
             """Through a terminal, as there is no other program to copy from."""
@@ -2646,7 +2647,7 @@ while True:
         def copies(name):
             place = f"{home}/data/aide/worktrees"
             folders = [f for f in os.listdir(place) if f.startswith(name)] if os.path.exists(place) else []
-            return sorted(agent for f in folders for agent in os.listdir(f"{place}/{f}"))
+            return sorted(agent for f in folders for agent in os.listdir(f"{place}/{f}") if not agent.endswith(".branch"))
 
         def folder(name, **files):
             os.mkdir(f"{home}/{name}")

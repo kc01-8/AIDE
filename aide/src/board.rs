@@ -110,8 +110,8 @@ mod tests {
 
     #[test]
     fn reads_rows_by_their_mark() {
-        let roadmap = "| Item | Status | Owner |\n|---|---|---|\n| **One** | 🚧 | kc |\n| Two | 🚧 built, to check | kc |\n\
-            | `Three` | 🔲 | — |\n| Four | ✅ | kc |\n| Five | 🧊 | — |\n";
+        let roadmap = "| Item | Status | Owner |\n|---|---|---|\n| **One** | 🚧 | kim |\n| Two | 🚧 built, to check | kim |\n\
+            | `Three` | 🔲 | — |\n| Four | ✅ | kim |\n| Five | 🧊 | — |\n";
         let changes = "# Log\n## How to use\n## 2026-12-30 — [Graphs](x.md) added\n## v1.0\n";
         let b = Board::parse(roadmap, changes);
         assert_eq!((b.doing, b.check, b.todo, b.done), (vec!["One".into()], vec!["Two".into()], vec!["Three".into()], 1));

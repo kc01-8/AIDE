@@ -90,7 +90,7 @@ aide [OPTIONS] [FOLDER] [-- PROGRAM [ARGUMENTS...]]
 
 Opens the Git project in FOLDER (default: here) with four agents, or the ones that were open last time.
 Agents run claude, or PROGRAM, and keep running when the window closes. Each works in its own copy
-of the project, on its own branch, which has the agent's name, such as aide/alpha.
+of the project, on its own branch, which has your name and the agent's, such as sam/alpha.
 
   --agents N        open the first N agents, and any still running
   --settings FILE   default: ~/.config/aide/settings.toml. Next to it, graphs.toml describes the

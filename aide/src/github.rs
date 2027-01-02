@@ -314,7 +314,7 @@ pub fn pull(project: &Project, i: usize, about: &str) -> Result<String, String> 
         push(&[server, &format!("{from}:refs/heads/{branch}")])?;
         return Ok(format!("Pull request #{} updated", pull.number));
     }
-    let wanted = format!("aide/{}", short(about));
+    let wanted = format!("{}/{}", crate::project::branch_owner(), short(about));
     let mut result = Err(String::new());
     for n in 1..=6 {
         let branch = if n == 1 { wanted.clone() } else { format!("{wanted}-{n}") };

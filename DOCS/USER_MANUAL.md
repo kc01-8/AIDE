@@ -44,7 +44,7 @@ The bar above each terminal also shows its model and effort, how full its contex
 
 #### A copy of the project for each agent
 In a Git project, each agent works in its own Git worktree on its own branch. It has
-the agent's name, such as `aide/alpha`.
+your Linux username and the agent's name, such as `sam/alpha`.
 
 - The copies are in `~/.local/share/aide/worktrees/`. Nothing reaches your own branch until you accept it.
 - A new copy starts from your last commit. Changes you have not committed are not in it.
@@ -363,7 +363,7 @@ to what was saved. To keep your own set, give it a name and press Save. It becom
 **Each workspace has its own.** Choose Blue or Violet above the sets. Until you pick another one, the agents in Violet are called Mercury, Venus, Mars
 and Saturn, so that you can tell them from those in Blue.
 
-A name is one word, and it is used everywhere: in notifications, commits, roadmap claims and the name of the branch. An agent that is open takes it on after
+A name is one word, and it is used everywhere: in notifications, commits (`sam:Alpha`), roadmap claims and the name of the branch, together with your Linux username. An agent that is open takes it on after
 its current turn. The master prompt also knows the first name, and the folder of the copy keeps it.
 
 #### Backgrounds and transparency
@@ -458,7 +458,7 @@ Alt+Right goes to a second workspace, in violet, and Alt+Left back to the first 
 arrows and Enter, search, or type a folder. A project that is open already says `[running]`.
 
 If you choose one that is open in the other workspace, AIDE warns you first. Open it here too, and you get four more agents on it, with branches
-such as `aide/alpha-2`. Agents in the second workspace have names of their own, see Agent names and colors.
+such as `sam/mercury-2`. Agents in the second workspace have names of their own, see Agent names and colors.
 
 Going there and back without opening anything leaves nothing running. Once it has an agent, it keeps working while you are in the other one. Two
 lights beside Settings then show both, and a yellow one has an agent that needs you.

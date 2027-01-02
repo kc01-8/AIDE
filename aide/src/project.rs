@@ -64,7 +64,31 @@ fn git_with(folder: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String
     if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) }
 }
 
-/// An agent's name as the last part of a branch. None if nothing is left of it.
+/// The name of the user's account on this computer. Others see it on branches, claims and commits.
+pub fn person() -> String {
+    let clean = |name: String| name.chars().filter(|c| !c.is_control() && !"/:|".contains(*c)).collect::<String>().trim().to_owned();
+    let known = ["USER", "LOGNAME"].into_iter().filter_map(|v| std::env::var(v).ok()).map(clean).find(|n| !n.is_empty());
+    known.or_else(|| account().map(clean).filter(|n| !n.is_empty())).unwrap_or_else(|| "someone".into())
+}
+
+/// The same from the system, for a start without the usual variables.
+fn account() -> Option<String> {
+    let (mut entry, mut found) = (unsafe { std::mem::zeroed::<libc::passwd>() }, std::ptr::null_mut());
+    let mut room = vec![0 as libc::c_char; 16 * 1024];
+    let failed = unsafe { libc::getpwuid_r(libc::getuid(), &mut entry, room.as_mut_ptr(), room.len(), &mut found) };
+    if failed != 0 || found.is_null() || entry.pw_name.is_null() {
+        return None;
+    }
+    // It points into `room`, which is still there.
+    Some(unsafe { std::ffi::CStr::from_ptr(entry.pw_name) }.to_string_lossy().into_owned())
+}
+
+/// The first part of the user's branches.
+pub fn branch_owner() -> String {
+    branch_name(&person()).unwrap_or_else(|| "someone".into())
+}
+
+/// A name as one part of a branch. None if nothing is left of it.
 fn branch_name(name: &str) -> Option<String> {
     let plain: String = name.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
     Some(plain.split_whitespace().collect::<Vec<_>>().join("-")).filter(|n| !n.is_empty())
@@ -156,7 +180,7 @@ impl Project {
     /// The branch of the agent with that folder. Its name follows the agent's, because others see it, so it stands in a file.
     pub fn branch_of(&self, agent: &str) -> String {
         let known = self.branch_file(agent).and_then(|f| std::fs::read_to_string(f).ok());
-        let known = known.map(|b| b.trim().to_owned()).filter(|b| b.len() > 5 && b.starts_with("aide/"));
+        let known = known.map(|b| b.trim().to_owned()).filter(|b| b.split_once('/').is_some_and(|(a, b)| !a.is_empty() && !b.is_empty()));
         known.unwrap_or_else(|| format!("aide/{agent}"))
     }
 
@@ -164,12 +188,13 @@ impl Project {
         Some(self.copy_of(agent)?.with_extension("branch"))
     }
 
-    /// Calls agent `i`'s branch what the user calls the agent. Only while the agent runs nothing. Slow: runs git.
+    /// Calls agent `i`'s branch what the user and the agent are called, as in `sam/alpha`. Only while the agent runs nothing. Slow: runs git.
     /// If another branch has that name, or the agent is on another one or in the middle of something, it stays.
     pub fn name_branch(&self, i: usize) -> Result<(), String> {
         let agent = self.agent(i);
         let name = branch_name(crate::agent::name_in(self.workspace, i)).unwrap_or_else(|| AGENTS[i].to_lowercase());
-        let (now, new) = (self.branch_of(&agent), format!("aide/{name}{}", if self.second { SECOND } else { "" }));
+        let owner = branch_owner();
+        let (now, new) = (self.branch_of(&agent), format!("{owner}/{name}{}", if self.second { SECOND } else { "" }));
         if !self.git || now == new {
             return Ok(());
         }
@@ -178,7 +203,8 @@ impl Project {
         let on = if copy.join(".git").exists() { Some(git(&copy, &["branch", "--show-current"])?) } else { None };
         // It was called that already, and the file could not be written.
         let called = on.as_deref() == Some(new.as_str()) && !there(&now);
-        if !called && (there(&new) || on.is_some_and(|on| on != now)) {
+        // Git cannot have both `sam` and `sam/alpha`.
+        if !called && (there(&owner) || there(&new) || on.is_some_and(|on| on != now)) {
             return Ok(());
         }
         let renamed = !called && there(&now);
@@ -371,8 +397,9 @@ impl Project {
 
     /// Has what agent `i` commits say so, as in "Sam:Alpha". The address stays the user's.
     pub fn signed(&self, i: usize) -> Vec<(&'static str, String)> {
+        // Without one, Git asks the user to say who they are, and that should not go missing.
         let own = git(&self.root, &["config", "user.name"]).unwrap_or_default();
-        if own.is_empty() { Vec::new() } else { vec![("GIT_AUTHOR_NAME", format!("{own}:{}", crate::agent::name_in(self.workspace, i)))] }
+        if own.is_empty() { Vec::new() } else { vec![("GIT_AUTHOR_NAME", format!("{}:{}", person(), crate::agent::name_in(self.workspace, i)))] }
     }
 
     pub fn place(&self, i: usize) -> Result<PathBuf, String> {

@@ -198,9 +198,13 @@ fn within(copy: &Path, file: &str) -> Option<String> {
     (!name.contains('\n') && !name.starts_with(".git/")).then_some(name)
 }
 
-/// The last commit of each agent that the project does not have yet. Runs git once.
+/// The last commit on each agent's branch that the project does not have yet. Runs git once.
 fn last_commits(project: &Project) -> HashMap<String, String> {
-    let out = project.git(&["for-each-ref", "--format=%(refname:lstrip=3)%09%(contents:subject)", "--no-merged=HEAD", "refs/heads/aide/"]);
+    let ids = ["", "-2"].into_iter().flat_map(|end| AGENTS.iter().map(move |a| format!("refs/heads/{}", project.branch_of(&(a.to_lowercase() + end)))));
+    let ids: Vec<String> = ids.collect();
+    let mut args = vec!["for-each-ref", "--format=%(refname:lstrip=2)%09%(contents:subject)", "--no-merged=HEAD"];
+    args.extend(ids.iter().map(String::as_str));
+    let out = project.git(&args);
     let line = |l: &str| l.split_once('\t').map(|(agent, words)| (agent.to_owned(), words.chars().take(100).collect()));
     out.unwrap_or_default().lines().filter_map(line).collect()
 }
@@ -227,7 +231,7 @@ fn doing(project: &Project, me: &str) -> Vec<String> {
         if !files.is_empty() {
             let more = if files.len() > 8 { format!(" and {} more", files.len() - 8) } else { String::new() };
             line += &format!(". Changing {}{more}", files[..files.len().min(8)].join(", "));
-            if let Some(words) = commits.get(project.branch_of(&id).trim_start_matches("aide/")).filter(|w| !w.starts_with(claim::MESSAGE)) {
+            if let Some(words) = commits.get(&project.branch_of(&id)).filter(|w| !w.starts_with(claim::MESSAGE)) {
                 line += &format!(". Last commit: {words}");
             }
         }

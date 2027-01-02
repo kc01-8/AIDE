@@ -68,8 +68,8 @@ WORDS = ["Show totals per day", "Sort the cart", "Round prices", "Keep the cart 
          "Search by color", "Faster checkout", "Fix the date of an order", "Add gift cards", "Tidy the menu", "Remember the language"]
 os.makedirs(f"{repo}/DOCS")
 with open(f"{repo}/DOCS/ROADMAP.md", "w") as f:
-    f.write("# Roadmap\n\n| Item | Status | Owner | Notes |\n|---|---|---|---|\n| CSV export for reports | 🚧 | Sam / aide/alpha | |\n"
-            "| Login test fails now and then | 🚧 | Sam / aide/bravo | |\n| Docs for the orders API | 🚧 | Sam / aide/charlie | |\n| Faster product page | 🚧 | Sam / aide/delta | |\n"
+    f.write("# Roadmap\n\n| Item | Status | Owner | Notes |\n|---|---|---|---|\n| CSV export for reports | 🚧 | sam/alpha | |\n"
+            "| Login test fails now and then | 🚧 | sam/bravo | |\n| Docs for the orders API | 🚧 | sam/charlie | |\n| Faster product page | 🚧 | sam/delta | |\n"
             "| Gift cards | 🚧 to check | Sam | |\n| Search by color | 🚧 to check | Sam | |\n| Refunds | 🔲 | — | |\n| Dark mode | 🔲 | — | |\n| Wish lists | 🔲 | — | |\n"
             + "".join(f"| Done {n} | ✅ | Sam | |\n" for n in range(9)))
 with open(f"{repo}/DOCS/MODULE_MAP.md", "w") as f:

@@ -181,7 +181,7 @@
 - `.remember(open)`, `.remembered()` — which agents were open. `.set()`, `Project::set_of(session)`. `.records(i, now)` — its session records so far.
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
 - Slow, run git: `.work(i)`, `.changes(i) -> Result<diff>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`, `.save_turn(i)` (commits after a turn), `.save_loose(i, about)`, `.renew(i, claims)`.
-- `AGENTS`, `branch(i)`, `branch_of(agent)`, `name_branch(i)` (slow), `signed(i)`, `accepted(title, by, second)` (whose work a merge brought in), `retitled(title, i, name)`, `TRAILER`. `hash` names folders on disk and must never change.
+- `person()` (the Linux username), `branch_owner()`. `AGENTS`, `branch(i)`, `branch_of(agent)`, `name_branch(i)` (slow), `signed(i)`, `accepted(title, by, second)` (whose work a merge brought in), `retitled(title, i, name)`, `TRAILER`. `hash` names folders on disk and must never change.
 - `image_places()`: the project and the agents' copies. `copy_of(agent)`: the folder of an agent's copy, by the last part of its branch
 
 ### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, layout, team, names, colors, actions, keys, master, suggestions, background, ... }`

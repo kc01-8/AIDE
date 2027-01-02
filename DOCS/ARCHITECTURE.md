@@ -137,8 +137,8 @@ Rules for everything built here:
   project's own hooks.
 - **Everything about GitHub goes through the program `gh`** (`github.rs`), so AIDE holds no login. One thread per project asks every 60 s, or
   20 s while checks run, and only about branches that have a pull request, or a pushed commit whose checks are not through.
-- **An agent's work leaves this PC only in `github::pull`,** which only the user's order calls. The branch there is `aide/WORK`, not
-  `aide/alpha`, which another person's agent would have too. The copy's `branch.NAME.aidePull` in Git's config remembers it.
+- **An agent's work leaves this PC only in `github::pull`,** which only the user's order calls. The branch there is `sam/WORK`, after
+  what the work is about, not the agent's own branch. The copy's `branch.NAME.aidePull` in Git's config remembers it.
 - **A squashed merge has another commit than the agent's,** so Accept does not merge then. `github::bring` moves the user's branch
   forward and `Project::renew` starts the copy again there, keeping the old work under `refs/aide/discarded/`.
 - **Files in use** (`in_use.rs`) are names in `SESSION.files` in the runtime folder, the last changed one at the end. They are not in `DOCS/`,
@@ -192,7 +192,9 @@ Rules for everything built here:
 - **Only `master.rs` knows which program that is.** Another one needs its own `Talk`: text in, JSON lines out.
 - **An agent's name and colour:** the user's own (`[names]`, `[colors]`), else the agent style's (`team`), else, for a colour, the style's.
 - **Names and colours are looked up when a line is read,** so the prompt always knows what the settings say now.
-- **Other people see an agent's name, never its place:** in commits, claims (`name:`) and its branch. Folders and sessions use `project::AGENTS`, because
+- **Other people see an agent's name, never its place:** in commits, claims (`name:`) and its branch. Before
+  it stands the Linux username (`project::person`), not the name in Git. A roadmap's owner is the branch alone, `sam/alpha`; `of_agent` and `taken` in
+  `claim.rs` still know the `Sam / aide/alpha` of before 0.1.10. Git cannot have both `sam` and `sam/alpha`, so with a branch `sam` the old name stays. Folders and sessions use `project::AGENTS`, because
   Claude Code keeps conversations by folder. The branch is in `worktrees/ID/AGENT.branch`, so ask `Project::branch` and never build its name. It is renamed
   only when nothing is about to use the old one: before an agent opens, and after its turn (`name_branch`, `aide --save`).
 - **Agents merge their own work after a yes** (`aide --accept`, in the runtime folder as `accept`). They ask in their own prompt, so the title bar has no
@@ -270,7 +272,7 @@ project (without options, which can hold passwords). It counts toward the user's
 do not get mixed into new ones, and leaves memory after 5 minutes without a line.
 `aide --install-icon` writes `aide.desktop` and two icons to `$XDG_DATA_HOME`; nothing else does.
 Its own libraries: `serde_json` (Claude Code's JSON), `image` (backgrounds), `toml`, `toml_edit` and `serde` (settings), `tiny-skia` (graphs;
-BSD), the rest MIT or Apache 2.0. The styles and the look of the graphs are ported from Claude Customizer (MIT, by kc).
+BSD), the rest MIT or Apache 2.0. The styles and the look of the graphs are ported from Claude Customizer (MIT).
 `terminal-test` stores nothing. With `--keep`, `shpool` holds the sessions:
 one background process for all of them, with its socket, settings, and each session's Claude Code settings and status
 file in `$XDG_RUNTIME_DIR/aide/`. They end with the

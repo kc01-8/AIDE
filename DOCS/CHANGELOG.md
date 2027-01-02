@@ -13,6 +13,13 @@
 
 ---
 
+<!-- released 0.1.10 -->
+## 2027-01-01 — Branches, claims and commits have your Linux username
+
+- **Branches are `sam/alpha`, not `aide/alpha`,** and so are roadmap claims and the branches of pull requests. Commits are by `sam:Alpha`. Branches from
+  before are renamed when their agent opens or after its next turn. Claims from before still count as yours.
+- Code: `project::person`, `project::branch_owner`, `claim::of_agent`.
+
 <!-- released 0.1.9 -->
 ## 2027-01-01 — Agents ask before they merge, names everywhere, the window keeps its size
 
