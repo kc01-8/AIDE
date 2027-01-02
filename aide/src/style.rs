@@ -105,10 +105,10 @@ macro_rules! ours {
     ($($key:literal)*) => { [$(($key, include_str!(concat!("../styles/", $key, ".toml")))),*] };
 }
 
-pub const FILES: [(&str, &str); 28] = ours!(
+pub const FILES: [(&str, &str); 32] = ours!(
     "aide" "midnight" "forest" "ember" "orchid" "slate" "dracula" "nord" "gruvbox" "tokyo" "catppuccin" "corpo"
     "sunrise" "world" "weather" "campfire" "blackout" "quote" "abyss" "lsd" "shroomz" "nyan" "vaporwave" "matrix"
-    "doge" "hotdog" "lavalamp" "disco"
+    "doge" "hotdog" "lavalamp" "disco" "derp" "arcade" "sea" "space"
 );
 
 pub fn mix(a: Rgb8, b: Rgb8, share: f32) -> Rgb8 {
@@ -161,6 +161,12 @@ impl Look {
             return Err(format!("{} is too dim on the background", names[i]));
         }
         Ok(look)
+    }
+
+    /// Whether the graphs themselves move, and not only what is behind them.
+    pub fn alive(&self) -> bool {
+        let fill = matches!(self.fill, Fill::Code | Fill::Swirl | Fill::Rainbow | Fill::Mushrooms);
+        fill || self.scene.is_some_and(|s| crate::scene::guest(s, 0, 0).is_some())
     }
 
     pub fn hue(&self, hue: Hue) -> Rgb8 {
@@ -326,7 +332,7 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("aide-styles-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let (looks, wrong) = load(&folder);
-        assert_eq!((looks.len(), wrong.len(), looks[0].key.as_str()), (28, 0, "aide"));
+        assert_eq!((looks.len(), wrong.len(), looks[0].key.as_str()), (FILES.len(), 0, "aide"));
 
         let example = FILES[0].1;
         std::fs::write(folder.join("mine.toml"), example.replace("AIDE\"", "Mine\"")).unwrap();
@@ -335,7 +341,7 @@ mod tests {
         std::fs::write(folder.join("odd.toml"), example.replace("cyan =", "teal =")).unwrap();
         let (looks, wrong) = load(&folder);
         std::fs::remove_dir_all(&folder).unwrap();
-        assert_eq!((looks.len(), looks[28].name.as_str(), looks[28].own), (29, "Mine", true));
+        assert_eq!((looks.len(), looks[FILES.len()].name.as_str(), looks[FILES.len()].own), (FILES.len() + 1, "Mine", true));
         assert_eq!(looks.iter().find(|l| l.key == "nord").unwrap().name, "My Nord");
         assert_eq!(wrong.len(), 2);
         assert!(wrong[0].starts_with("styles/odd.toml, line ") && wrong[1].contains("too light"), "{wrong:?}");

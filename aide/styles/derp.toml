@@ -1,0 +1,15 @@
+name = "Derp"
+
+background = "#14062b"
+text = "#ffffff"
+red = "#ff4d6d"
+green = "#7dff3a"
+yellow = "#ffe81f"
+blue = "#4da6ff"
+magenta = "#ff4fd8"
+cyan = "#2ff5ff"
+
+fill = "swirl"
+raised = false
+outlines = false
+scene = "derp"

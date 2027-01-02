@@ -12,3 +12,4 @@ cyan = "#6fe0c8"
 fill = "mushrooms"
 raised = false
 outlines = false
+scene = "shrooms"

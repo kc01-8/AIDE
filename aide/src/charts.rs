@@ -3,6 +3,7 @@
 
 use crate::code_rain::{self, CELL};
 use crate::facts::{Form, Graph, short};
+use crate::scene::{self, Scene};
 use crate::style::{Fill, Hue, Look, Rgb8, mix};
 use iced::advanced::image::Handle;
 use iced::{Rectangle, Size};
@@ -45,7 +46,7 @@ pub struct Wanted {
     pub look: Look,
     /// How much of the shapes shows.
     pub clear: f32,
-    /// How far the falling code is.
+    /// How far what moves in them is.
     pub step: u32,
     pub cards: Vec<Option<Card>>,
 }
@@ -77,13 +78,15 @@ pub fn paint(wanted: Wanted) -> Page {
         outlines: look.outlines,
         ground: look.background,
         ink: look.text,
-        faint: mix(look.background, look.text, 0.62),
+        // Small words need more light when something passes behind them.
+        faint: mix(look.background, look.text, if look.scene.is_some() { 0.78 } else { 0.62 }),
         grid: mix(look.background, look.text, 0.13),
         rainbow: [red, yellow, green, cyan, blue, magenta],
         look,
         waves: None,
         dots: None,
         step: (wanted.step % 100_000) as i32,
+        number: 0,
         words: Vec::new(),
     };
     for (n, card) in wanted.cards.iter().enumerate() {
@@ -117,8 +120,10 @@ struct Painter<'a> {
     waves: Option<Pixmap>,
     /// White spots that repeat, in real pixels.
     dots: Option<Pixmap>,
-    /// How far the falling code is.
+    /// How far what moves is.
     step: i32,
+    /// Which graph on the page is being painted.
+    number: usize,
     words: Vec<Words>,
 }
 
@@ -161,6 +166,13 @@ fn lay(map: &mut Pixmap, (x, y): (i32, i32), (w, h): (i32, i32), color: Premulti
             *pixel = PremultipliedColorU8::from_rgba(r, g, b, a).unwrap_or(*pixel);
         }
     }
+}
+
+/// How high a line through these points is at `x`.
+fn height(points: &[(f32, f32)], x: f32) -> f32 {
+    let next = points.iter().position(|p| p.0 >= x).unwrap_or(points.len() - 1).max(1);
+    let (a, b) = (points[next - 1], points[next]);
+    a.1 + (b.1 - a.1) * ((x - a.0) / (b.0 - a.0).max(0.001)).clamp(0.0, 1.0)
 }
 
 /// Corners in the order top left, top right, bottom right, bottom left.
@@ -328,15 +340,16 @@ impl Painter<'_> {
     fn swirl(&mut self, path: &Path) {
         const COARSE: f32 = 7.0;
         let (w, h) = ((self.size.width / COARSE) as u32 + 2, (self.size.height / COARSE) as u32 + 2);
+        let t = self.step as f32 * 0.16;
         let waves = self.waves.take().or_else(|| {
             let mut map = Pixmap::new(w, h)?;
             for (i, pixel) in map.pixels_mut().iter_mut().enumerate() {
                 let (x, y) = ((i as u32 % w) as f32, (i as u32 / w) as f32);
                 let far = (x - w as f32 / 2.0).hypot(y - h as f32 / 2.0);
-                let bend = (x / 9.0 + 2.0 * (y / 11.0).sin()).sin()
-                    + (y / 7.0 + 2.0 * (x / 13.0).sin()).sin()
-                    + (far / 6.0).sin();
-                let at = (bend + 3.0) * 2.2;
+                let bend = (x / 9.0 + 2.0 * (y / 11.0 + t * 0.6).sin()).sin()
+                    + (y / 7.0 + 2.0 * (x / 13.0 - t * 0.5).sin()).sin()
+                    + (far / 6.0 - t).sin();
+                let at = (bend + 3.0) * 2.2 + t * 0.5;
                 let (this, next) = (at as usize % 6, (at as usize + 1) % 6);
                 let [r, g, b] = mix(self.rainbow[this], self.rainbow[next], at.fract());
                 *pixel = PremultipliedColorU8::from_rgba(r, g, b, 255)?;
@@ -410,6 +423,46 @@ impl Painter<'_> {
         }
     }
 
+    /// Six bands beside each other, in short pieces that go up and down in turn, as if they flew. `edge` is
+    /// where they begin.
+    fn bands(&mut self, area: Rectangle, across: bool, edge: impl Fn(f32) -> f32, thick: f32) {
+        const PIECE: f32 = 7.0;
+        let dpi = self.scale.sx;
+        let real = |v: f32| (v * dpi).round() as i32;
+        let (from, long) = if across { (area.x, area.width) } else { (area.y, area.height) };
+        // Nyan Cat's keep their order, and others run through.
+        let shift = if self.look.scene == Some(Scene::Nyan) { 0 } else { self.step as usize / 2 };
+        for piece in 0..(long / PIECE).ceil() as i32 {
+            let start = from + piece as f32 * PIECE;
+            let end = (start + PIECE).min(from + long);
+            let sway = if (piece + self.step).rem_euclid(4) < 2 { 0.0 } else { (thick * 0.4).min(1.5) };
+            let first = edge((start + end) / 2.0) + sway;
+            for i in 0..6 {
+                let (top, foot) = (first + i as f32 * thick, first + (i + 1) as f32 * thick);
+                let (top, foot) = if across { (top.min(area.y + area.height + 1.5), foot.min(area.y + area.height + 1.5)) } else { (top, foot) };
+                let color = at((self.rainbow[(i + shift) % 6], 1.0)).premultiply().to_color_u8();
+                let ((x0, y0), (x1, y1)) = if across { ((start, top), (end, foot)) } else { ((top, start), (foot, end)) };
+                lay(&mut self.map, (real(x0), real(y0)), (real(x1) - real(x0), real(y1) - real(y0)), color);
+            }
+        }
+    }
+
+    /// A creature, its right edge and its middle here. So many points high, in whole pixels.
+    fn guest(&mut self, (right, middle): (f32, f32), high: Option<f32>) {
+        let Some(guest) = self.look.scene.and_then(|s| scene::guest(s, self.step as u32, self.number)) else { return };
+        if high.is_some() && !guest.on_bars {
+            return;
+        }
+        let ((w, h), dpi) = (guest.size(), self.scale.sx);
+        let cell = high.map_or(guest.cell, |high| high / h);
+        let side = (cell * dpi).round().max(1.0) as i32;
+        let (x, y) = ((right * dpi) as i32 - w as i32 * side, (middle * dpi) as i32 - h as i32 * side / 2);
+        for (column, row, long, color) in guest.pieces() {
+            let color = at((color, 1.0)).premultiply().to_color_u8();
+            lay(&mut self.map, (x + column as i32 * side, y + row as i32 * side), (long as i32 * side, side), color);
+        }
+    }
+
     fn partner(&self, hue: Rgb8) -> Rgb8 {
         let [red, green, yellow, blue, magenta, cyan] = self.look.hues;
         let pairs = [(green, cyan), (blue, magenta), (cyan, blue), (magenta, cyan), (yellow, red), (red, yellow)];
@@ -432,15 +485,8 @@ impl Painter<'_> {
                 let other = self.partner(hue);
                 self.fill_path(shape, &run(value, foot, vec![(0.0, hue, 1.0), (1.0, other, 1.0)]), None);
             }
-            Fill::Rainbow => {
-                let stops = (0..6).flat_map(|i| {
-                    let c = self.rainbow[i];
-                    [(i as f32 / 6.0, c, 1.0), ((i + 1) as f32 / 6.0, c, 1.0)]
-                });
-                let to = if across { (0.0, y1) } else { (x1, 0.0) };
-                let from = if across { (0.0, area.y) } else { (area.x, 0.0) };
-                self.fill_path(shape, &run(from, to, stops.collect()), None);
-            }
+            // Only bars come here: a line has bands of its own.
+            Fill::Rainbow => self.bands(area, across, |_| if across { area.y } else { area.x }, if across { area.height } else { area.width } / 6.0),
         }
     }
 
@@ -507,16 +553,30 @@ impl Painter<'_> {
         // Small enough to stay inside the cap, so that they need no cutting off.
         const SPOTS: [(f32, f32, f32); 6] =
             [(0.5, 0.3, 0.11), (0.24, 0.58, 0.08), (0.77, 0.6, 0.085), (0.5, 0.74, 0.055), (0.33, 0.28, 0.04), (0.69, 0.28, 0.045)];
-        for (x, y, reach) in SPOTS {
+        for (i, (x, y, reach)) in SPOTS.into_iter().enumerate() {
+            let reach = reach * (1.0 + 0.16 * (self.step as f32 * 0.5 + i as f32 * 2.0).sin());
             let (rx, ry) = (reach * wide, (reach * wide * 0.8).min(cap * 0.2));
             let spot = Rect::from_xywh(x * wide - rx, y * cap - ry, rx * 2.0, ry * 2.0);
             if let Some(spot) = spot.and_then(PathBuilder::from_oval) {
                 self.map.fill_path(&spot, &solid([255, 250, 240], 1.0), rule, there, None);
             }
         }
+        // Those with room for it have a face, and blink.
+        let (eye, high) = (wide * 0.05, cap * 1.0 + wide * 0.16);
+        if !lying && wide >= 22.0 && tall > high + wide * 0.3 {
+            let shut = (self.step + area.x as i32).rem_euclid(17) == 0;
+            let tall = if shut { eye * 0.5 } else { eye * 2.4 };
+            let mouth = (middle - eye * 1.2, high + eye * 2.6, eye * 2.4, eye);
+            for (x, y, w, h) in [(middle - eye * 3.0, high - tall / 2.0, eye * 1.5, tall), (middle + eye * 1.5, high - tall / 2.0, eye * 1.5, tall), mouth] {
+                if let Some(part) = Rect::from_xywh(x, y, w, h).and_then(PathBuilder::from_oval) {
+                    self.map.fill_path(&part, &solid([40, 24, 30], 1.0), rule, there, None);
+                }
+            }
+        }
     }
 
     fn card(&mut self, area: Rectangle, number: usize, card: &Card) {
+        self.number = number;
         let hue = self.look.hue(card.hue);
         let edge = Rectangle { x: area.x + 0.5, y: area.y + 0.5, width: area.width - 1.0, height: area.height - 1.0 };
         if let Some(edge) = rounded(edge, [8.0; 4]) {
@@ -629,16 +689,9 @@ impl Painter<'_> {
         if self.fill == Fill::Rainbow {
             // Six bands under the line (nyan).
             let band = ((foot - top) / 22.0).max(3.0);
-            for i in 0..6 {
-                let shape = path(|p| {
-                    along(p, band * i as f32);
-                    points.iter().rev().for_each(|&(x, y)| p.line_to(x, (y + band * (i + 1) as f32).min(foot)));
-                    p.close();
-                });
-                if let Some(shape) = shape {
-                    self.fill_path(&shape, &solid(self.rainbow[i], 1.0), None);
-                }
-            }
+            let whole = Rectangle { x: left, y: top, width: right - left, height: foot - top };
+            self.bands(whole, true, |x| height(&points, x) - band * 2.0, band);
+            self.guest((right + 10.0, height(&points, right) + band), None);
             return self.under(left, right, foot, ticks);
         }
         let below = path(|p| {
@@ -662,20 +715,16 @@ impl Painter<'_> {
                 let deep = mix(hue, self.ground, 0.55);
                 self.fill_path(&below, &run((0.0, whole.y), (0.0, foot), vec![(0.0, hue, 1.0), (1.0, deep, 1.0)]), None);
                 let mask = self.mask(&below);
-                let middle = (left + (right - left) / 2.0, foot);
+                let drift = (self.step as f32 * 0.7) % 15.0;
+                let middle = (left + (right - left) / 2.0 + drift, foot);
                 self.crossed(flowers(whole, middle, 15.0), &solid([255, 250, 240], 0.3), mask.as_ref());
                 stroke = Some(mix(hue, [255; 3], 0.35));
             }
             Fill::Code => {
                 self.fill_path(&below, &run((0.0, whole.y), (0.0, foot), vec![(0.0, hue, 0.3), (1.0, hue, 0.05)]), None);
                 // Under the line where it is lowest above the cell.
-                let height = |x: f32| {
-                    let at = ((x - left) / (right - left) * (points.len() - 1) as f32).clamp(0.0, (points.len() - 1) as f32);
-                    let (a, b) = (points[at as usize], points[(at as usize + 1).min(points.len() - 1)]);
-                    a.1 + (b.1 - a.1) * at.fract()
-                };
                 let inside = |c: Rectangle| {
-                    let top = height(c.x).max(height(c.x + c.width));
+                    let top = height(&points, c.x).max(height(&points, c.x + c.width));
                     c.x >= left && c.x + 6.0 <= right && c.y + 1.0 >= top && c.y + 8.0 <= foot
                 };
                 self.code(whole, (0.0, 0.0), hue, 0.9, inside);
@@ -704,6 +753,8 @@ impl Painter<'_> {
                 }
             }
         }
+        let bob = 1.5 * (self.step as f32 * 0.8).sin();
+        self.guest((right + 12.0, height(&points, right) + bob), None);
         self.under(left, right, foot, ticks);
     }
 
@@ -758,6 +809,9 @@ impl Painter<'_> {
             if *value > 0.0 {
                 let bar = Rectangle { x: left, y: y - thick / 2.0, width: long.max(2.0), height: thick };
                 self.bar(bar, hue, true);
+                if bar.width > thick * 1.2 && thick > 9.0 {
+                    self.guest((left + bar.width + 2.0, y), Some(thick * 1.3));
+                }
             }
             self.write(short(*value), left + long.max(2.0) + 7.0, y, self.ink, TEXT, Side::Left, false);
         }
@@ -809,8 +863,12 @@ impl Painter<'_> {
             (Fill::Spots, Some(disc)) => self.spots(disc, None),
             (Fill::Mushrooms, Some(disc)) => {
                 let mask = self.mask(disc);
-                self.crossed(flowers(whole, (x, y), radius / 3.0), &solid([255, 250, 240], 0.42), mask.as_ref());
-                self.crossed(flowers(whole, (x, y), radius), &solid(self.ground, 0.3), mask.as_ref());
+                // Two that turn against each other. Wide enough that no corner shows.
+                let turn = |by: f32| Transform::from_rotate_at(self.step as f32 * by, x, y);
+                let wide = Rectangle { x: x - radius * 1.5, y: y - radius * 1.5, width: radius * 3.0, height: radius * 3.0 };
+                let [small, large] = [(3.0, 1.1), (1.0, -0.7)].map(|(part, by)| flowers(wide, (x, y), radius / part).and_then(|f| f.transform(turn(by))));
+                self.crossed(small, &solid([255, 250, 240], 0.42), mask.as_ref());
+                self.crossed(large, &solid(self.ground, 0.3), mask.as_ref());
             }
             (Fill::Code, Some(disc)) => {
                 for (&(from, to), &color) in cuts.iter().zip(&colors) {
@@ -830,18 +888,19 @@ impl Painter<'_> {
             (Fill::Swirl, _) => {
                 // The same shards in each twelfth of the circle.
                 let twelfth = std::f32::consts::PI / 6.0;
+                let (slow, back) = (self.step as f32 * 0.035, self.step as f32 * -0.05);
                 for (shape, &color) in shapes.iter().zip(&colors) {
                     let Some(mask) = shape.as_ref().and_then(|s| self.mask(s)) else { continue };
                     let stars = path(|p| {
                         for (share, shift) in [(1.1, 0.0), (1.1, 1.0), (0.72, 0.5), (0.72, 1.5), (0.36, 0.0), (0.36, 1.0)] {
-                            shard(p, (x, y), radius * share, 6, shift * twelfth, Some(radius * share * 0.45));
+                            shard(p, (x, y), radius * share, 6, shift * twelfth + slow, Some(radius * share * 0.45));
                         }
                     });
                     let beside = mix(color, self.partner(color), 0.62);
                     self.crossed(stars, &solid(beside, 1.0), Some(&mask));
                     let light = path(|p| {
                         for (share, shift) in [(1.25, 0.0), (0.8, 0.5), (0.42, 0.0)] {
-                            (0..4).for_each(|i| shard(p, (x, y), radius * share, 3, twelfth * (i as f32 + shift), None));
+                            (0..4).for_each(|i| shard(p, (x, y), radius * share, 3, twelfth * (i as f32 + shift) + back, None));
                         }
                     });
                     self.crossed(light, &solid([255; 3], 0.38), Some(&mask));
@@ -910,10 +969,10 @@ mod tests {
             .map(|(form, graph)| Some(Card { title: "A title".into(), form, hue: Hue::Magenta, graph }))
             .collect();
         let (looks, _) = crate::style::load(std::path::Path::new("/nowhere"));
-        for key in ["midnight", "slate", "vaporwave", "nyan", "doge", "lsd", "shroomz", "matrix"] {
+        for key in ["midnight", "slate", "vaporwave", "nyan", "doge", "lsd", "shroomz", "matrix", "disco", "derp", "arcade", "sea", "space"] {
             let look = looks.iter().find(|l| l.key == key).unwrap().clone();
             for size in [Size::new(900.0, 600.0), Size::new(60.0, 40.0)] {
-                let page = paint(Wanted { size, dpi: 1.25, look: look.clone(), clear: 1.0, step: 0, cards: cards.clone() });
+                let page = paint(Wanted { size, dpi: 1.25, look: look.clone(), clear: 1.0, step: 5, cards: cards.clone() });
                 assert!(page.words.iter().all(|w| w.x.is_finite() && w.y.is_finite()), "{key}");
             }
         }
@@ -932,7 +991,7 @@ mod tests {
             .map(|i| Some(Card { title: "A title".into(), form: four[i % 4].0, hue: Hue::Cyan, graph: Some(four[i % 4].1.clone()) }))
             .collect();
         let (looks, _) = crate::style::load(std::path::Path::new("/nowhere"));
-        for look in looks.iter().filter(|l| ["aide", "matrix", "shroomz", "lsd"].contains(&l.key.as_str())) {
+        for look in looks.iter().filter(|l| ["aide", "matrix", "shroomz", "lsd", "nyan", "derp", "sea"].contains(&l.key.as_str())) {
             let start = std::time::Instant::now();
             for _ in 0..10 {
                 paint(Wanted { size: Size::new(1500.0, 800.0), dpi: 1.0, look: look.clone(), clear: 1.0, step: 0, cards: cards.clone() });

@@ -2220,7 +2220,7 @@ impl App {
             clear: self.settings.ui_opacity,
             ground: look.background,
             ink: look.text,
-            sun: look.hues[2],
+            hues: look.hues,
             growth: self.here.commits_made + 3 * self.here.board.done,
             weather: self.weather,
             step: self.breeze.0,
@@ -2229,7 +2229,7 @@ impl App {
 
     /// Has the falling code or the scene move on in a moment, for as long as the graphs are open.
     fn blow(&mut self) -> Task<Message> {
-        let alive = self.look.fill == style::Fill::Code || self.scenery.is_some();
+        let alive = self.look.alive() || self.scenery.is_some();
         let shown = self.extras.page == Some(Page::Graphs) && alive && self.dpi.is_some();
         if !shown || !glow::moves() || self.breeze.1 {
             return Task::none();
@@ -3239,8 +3239,8 @@ impl App {
                 charts::Card { title: g.title.clone(), form: g.form, hue: g.color, graph }
             };
             let cards = self.nine().iter().map(|g| g.map(card)).collect();
-            // Nothing else in them moves.
-            let step = if self.look.fill == style::Fill::Code { self.breeze.0 } else { 0 };
+            // At half the pace of the scene, which is enough for them.
+            let step = if self.look.alive() { self.breeze.0 / 2 } else { 0 };
             let wanted = charts::Wanted { size: places.page.size(), dpi, look: scene::lit(&self.look, self.weather), clear: self.settings.ui_opacity, step, cards };
             if self.sheet.as_ref().is_some_and(|sheet| sheet.wanted == wanted) {
                 tasks.push(self.blow());

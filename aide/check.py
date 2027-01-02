@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Uses the app with real keys and mouse on a hidden display and saves screenshots.
 
-Usage: ./check.py agents|use|commands|crew|widgets|settings|scroll|keys|frame|look|claims|files|review|github|spaces|tray|setup|glow|anywhere|images|fisheye|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
+Usage: ./check.py agents|use|commands|crew|widgets|settings|scroll|keys|frame|look|claims|files|review|github|spaces|tray|setup|glow|anywhere|images|fisheye|alive|clear     Needs Xvfb, ImageMagick, libXtst and shpool.
 AIDE=/usr/bin/aide ./check.py ... checks an installed one.
 Look at target/check-*.png afterwards. It has its own project, settings and sessions, runs a shell
 in place of Claude Code, and removes everything again.
@@ -17,9 +17,9 @@ PROGRAM = os.environ.pop("AIDE", "target/release/aide")
 # ImageMagick 6 has a program for each tool.
 MAGICK = ["magick"] if shutil.which("magick") else []
 WHAT = sys.argv[1] if len(sys.argv) > 1 else "agents"
-SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "github": ":74", "spaces": ":82", "tray": ":81", "setup": ":80", "first": ":72", "glow": ":79", "anywhere": ":78", "crew": ":77", "scenes": ":73", "images": ":71", "fisheye": ":70"}[WHAT]
+SCREEN = {"use": ":93", "widgets": ":94", "keys": ":89", "agents": ":91", "look": ":92", "clear": ":90", "frame": ":88", "settings": ":87", "commands": ":86", "scroll": ":85", "timeline": ":84", "claims": ":83", "files": ":76", "review": ":75", "github": ":74", "spaces": ":82", "tray": ":81", "setup": ":80", "first": ":72", "glow": ":79", "anywhere": ":78", "crew": ":77", "scenes": ":73", "images": ":71", "fisheye": ":70", "alive": ":69"}[WHAT]
 # The pointer cannot go past x = 1279 on these displays.
-SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "files", "review", "github", "spaces", "scenes") else "1200x760"
+SIZE = "1600x1000" if WHAT in ("use", "commands", "widgets", "scroll", "keys", "timeline", "claims", "files", "review", "github", "spaces", "scenes", "alive") else "1200x760"
 if WHAT == "settings":
     SIZE = "1600x1040"  # What it clicks is at fixed places.
 if WHAT == "first":
@@ -122,6 +122,24 @@ def rest(app):
         time.sleep(2)
         looks.append((work() - before) / 2e6)
     return sorted(looks)[1]
+
+
+def style(name):
+    with open("settings.example.toml") as f:
+        text = f.read()
+    with open(f"{home}/config/aide/settings.toml", "w") as f:
+        f.write(f'style = "{name}"\n' + "".join(l for l in text.splitlines(True) if not l.startswith("style =")))
+
+
+def cpu():
+    with open(f"/proc/{app.pid}/stat") as f:
+        return sum(map(int, f.read().rsplit(")", 1)[1].split()[11:13])) / os.sysconf("SC_CLK_TCK")
+
+
+def seen(name):
+    shot(name)
+    return subprocess.run([*(MAGICK or ["convert"]), f"target/check-{name}.png", "-crop", "1180x780+0+80", "-depth", "8", "rgb:-"],
+                          capture_output=True, check=True).stdout
 
 
 def copy(agent):
@@ -406,23 +424,37 @@ try:
         time.sleep(0.2)
         opened = open(f"{home}/opened").read() if os.path.exists(f"{home}/opened") else ""
         expect(f"Ctrl and a click open the link ({opened.strip()})", opened == "http://localhost/some/page\n")
+    elif WHAT == "alive":
+        # Every style with something moving: in the graphs, behind them, or both.
+        for n in range(24):
+            name = ("shop/till.py", "shop/door.rs", "site/index.html", "docs/plan.md", "tools/tea.js", "tools/cup.sh")[n % 6]
+            os.makedirs(os.path.dirname(f"{repo}/{name}"), exist_ok=True)
+            with open(f"{repo}/{name}", "a") as f:
+                f.write("one more line\n" * (4 + n * 7 % 23))
+            git("add", "-A")
+            when = time.strftime("%Y-%m-%dT12:00:00", time.gmtime(time.time() - (24 - n) * 86400))
+            subprocess.run(["git", "-C", repo, "commit", "-q", "-m", f"Step {n}"], env=env | {"GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}, check=True)
+        names = ["lsd", "shroomz", "nyan", "derp", "arcade", "sea", "space", "lavalamp", "disco"]
+        style(names[0])
+        app = start("--agents", "1")
+        time.sleep(2)
+        key("Alt_L+g")
+        time.sleep(1.5)
+        for name in names:
+            style(name)
+            time.sleep(1.2)
+            before, since = cpu(), time.monotonic()
+            first = seen(f"alive-{name}")
+            time.sleep(2.5)
+            cost = (cpu() - before) / (time.monotonic() - since) * 100
+            expect(f"{name} moves, for little of one core ({cost:.1f}%)", seen(f"alive-{name}-later") != first and cost < 45)
+        key("Alt_L+g")
+        time.sleep(0.5)
+        before = cpu()
+        time.sleep(3)
+        expect("and nothing of it with the graphs closed", cpu() - before < 0.05)
     elif WHAT == "scenes":
         # Behind the graphs: a forest from the commits, and weather from the tests.
-        def style(name):
-            with open("settings.example.toml") as f:
-                text = f.read()
-            with open(f"{home}/config/aide/settings.toml", "w") as f:
-                f.write(f'style = "{name}"\n' + "".join(l for l in text.splitlines(True) if not l.startswith("style =")))
-
-        def cpu():
-            with open(f"/proc/{app.pid}/stat") as f:
-                return sum(map(int, f.read().rsplit(")", 1)[1].split()[11:13])) / os.sysconf("SC_CLK_TCK")
-
-        def seen(name):
-            shot(name)
-            return subprocess.run([*(MAGICK or ["convert"]), f"target/check-{name}.png", "-crop", "1180x780+0+80", "-depth", "8", "rgb:-"],
-                                  capture_output=True, check=True).stdout
-
         def ran(passed):
             now = time.strftime("%Y-%m-%dT%H:%M:%S.500Z", time.gmtime())
             seen.count = getattr(seen, "count", 0) + 1
@@ -1987,6 +2019,10 @@ while True:
             time.sleep(0.8)
             return held
 
+        move(640, 500)
+        button(5, 1)  # Past the last line of styles.
+        button(5, 0)
+        time.sleep(0.5)
         held = drag(440, 340, 481)
         ui = settings().get("ui_opacity", 1)
         expect(f"a slider for the UI elements, written when it is let go: {ui}", 0.4 < ui < 0.6 and "ui_opacity" not in held)
@@ -2014,7 +2050,7 @@ while True:
         write("settings\n")
         time.sleep(0.6)
         move(640, 500)
-        for _ in range(5):  # As high as that section, so that the rest is where it was.
+        for _ in range(6):  # As high as that section, so that the rest is where it was.
             button(5, 1)
             button(5, 0)
         time.sleep(0.5)

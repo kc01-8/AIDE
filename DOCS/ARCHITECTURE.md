@@ -81,10 +81,14 @@ Rules for everything built here:
   `SET.workspace` in the runtime folder.
 - **A message to an agent is only sent once it is seen in its text box:** its first or its last 16 letters, because Claude Code scrolls a long one
   (`App::deliver`).
-- **Scenes behind the graphs** (`scene.rs`) are pictures of their own under the graphs' one, painted off the drawing thread four times a second. They
-  always move while the graphs are open, without focus too, because the user wants it so. So does the falling code of Matrix (`charts::Wanted.step`),
-  on the same clock (`App::blow`). Motion off stops all of it. About 3% of a core for a scene and 6% for the code, whose letters are written
-  straight into the pixels (`charts::lay`).
+- **Scenes behind the graphs** (`scene.rs`) are pictures of their own under the graphs' one, painted off the drawing thread eight times a second. They
+  always move while the graphs are open, without focus too, because the user wants it so. What moves in the graphs themselves (`charts::Wanted.step`:
+  falling code, flowing fills, creatures from `scene::guest`) takes every second step of the same clock (`App::blow`, `Look::alive`). Motion off
+  stops all of it. 8 to 25% of a core while the graphs are open, and nothing otherwise. Many small pieces go straight into the pixels
+  (`charts::lay`).
+- **Scenes are pixel art in letters,** each a color in `scene::PAINTS` or in what is given with it. Sizes are in points. Everything follows from
+  `step` alone, so nothing is remembered between pictures. Rows of one drawing must be equally long. `SCENES=FOLDER cargo test --release scene_time --
+  --ignored --nocapture` saves a picture of each and says how long it takes.
 - **The weather comes from `scene::weather`,** over the test results of all four agents. `scene::lit` gives the style its colours for it, but not a
   style whose colours the user changed. `App.look` stays the file's.
 - **A start without a project brings up an AIDE that is open.** Each one listens at `.aide-PID.window` in the runtime folder

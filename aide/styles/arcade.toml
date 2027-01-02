@@ -1,0 +1,15 @@
+name = "Arcade"
+
+background = "#05040f"
+text = "#f4f4ff"
+red = "#ff4d5e"
+green = "#4dff7a"
+yellow = "#ffe14d"
+blue = "#5b8cff"
+magenta = "#ff5dd0"
+cyan = "#3df0ff"
+
+fill = "flat"
+raised = false
+outlines = true
+scene = "arcade"

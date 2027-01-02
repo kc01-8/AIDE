@@ -518,10 +518,7 @@ pub fn own_style(look: &Look, name: &str) -> String {
         Fill::Mushrooms => "mushrooms",
         Fill::Code => "code",
     };
-    let scene = look.scene.map(|s| match s {
-        Scene::World => "world",
-        Scene::Weather => "weather",
-    });
+    let scene = look.scene.map(Scene::name);
     // The comments of our own style explain each part.
     let mut text = String::new();
     for line in style::FILES[0].1.lines().skip_while(|l| !l.is_empty()) {
@@ -539,7 +536,7 @@ pub fn own_style(look: &Look, name: &str) -> String {
             "fill" => format!("\"{fill}\""),
             "raised" => look.raised.to_string(),
             "outlines" => look.outlines.to_string(),
-            "# scene" if let Some(scene) = scene => {
+            "# scene" if let Some(scene) = &scene => {
                 text += &format!("scene = \"{scene}\"\n");
                 continue;
             }

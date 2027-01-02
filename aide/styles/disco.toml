@@ -12,3 +12,4 @@ cyan = "#00e5ff"
 fill = "rainbow"
 raised = false
 outlines = false
+scene = "disco"

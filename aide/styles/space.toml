@@ -1,0 +1,15 @@
+name = "Outer Space"
+
+background = "#080716"
+text = "#ecebff"
+red = "#ff6f7d"
+green = "#7fe39a"
+yellow = "#ffd36b"
+blue = "#7c9cff"
+magenta = "#c98bff"
+cyan = "#6fdcf5"
+
+fill = "shaded"
+raised = false
+outlines = true
+scene = "space"

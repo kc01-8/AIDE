@@ -83,9 +83,9 @@
 
 ### src/style.rs — the colours of everything
 - `load(folder) -> (Vec<Look>, wrong)`, `wear(&Look, agents, acts)`, `now() -> Now { ground, ink, quiet, accent, attention, agents, acts, lines }`.
-- `ink()`, `quiet()`, `accent()`, `attention()`, `color(rgb)`, `hex(rgb)`, `mix(a, b, share)`. `Look`, `Fill`, `Hue`, `Rgb`, `Dot { Agent, Own }` (a step's colour in the settings), `FILES`.
+- `ink()`, `quiet()`, `accent()`, `attention()`, `color(rgb)`, `hex(rgb)`, `mix(a, b, share)`. `Look`, `Fill`, `Hue`, `Rgb`, `Dot { Agent, Own }` (a step's colour in the settings), `FILES`. `Look::alive()`: whether the graphs themselves move.
 
-### styles/*.toml — one file per style. `aide.toml` explains the format; the other 27 are the widget app's themes
+### styles/*.toml — one file per style. `aide.toml` explains the format; most others are the widget app's themes
 
 ### src/team.rs — agent styles, names and colours together: `load(folder) -> (Vec<Team>, wrong)`, `save(folder, name, names, colors) -> Result<key>`, `twice(names)`
 - `Team { key, name, names, colors, own }`, `::usual()`.
@@ -118,8 +118,10 @@
 ### src/agent.rs — `name(i)`, `name_in(place, i)`, `within(place, work)`, `visit(place)`, `rename(place, names)`, `named(word)`, `bad_name(name)`, `color(i)`, `State { Unknown, Ready, Working, Waiting, Finished }` (`::read(word)`, `.words()`, `.busy()`)
 - `Work { commits, files }` (`.any()`, `.words()`). `resume_key(letters)`: what to press when Claude Code asks whether to resume. `Choice`, `limit_choice(letters, key)`, `same_choice(letters, choice)`: the question at the usage limit.
 
-### src/scene.rs — what is behind the graphs in some styles: `Scene { World, Weather }`, `Weather`, `weather(steps)`, `lit(look, weather)`
-- `Wanted { scene, size, growth, weather, step, ... }`, `paint(&Wanted) -> Handle`, `FRAME`.
+### src/scene.rs — what lives behind the graphs in some styles: `Scene { World, Weather, Trip, Shrooms, Lava, Disco, Nyan, Derp, Arcade, Sea, Space }` (`.name()`), `Weather`, `weather(steps)`, `lit(look, weather)`
+- `Wanted { scene, size, hues, growth, weather, step, ... }`, `paint(&Wanted) -> Handle`, `FRAME`. `guest(scene, step, n) -> Option<Guest>`: a creature for the end of a line or bar.
+- `Canvas` has the drawing: `sprite`, `bent`, `stand`, `shape`, `words`, `motes`, `faint`.
+- `src/scene/nature.rs`: World and Weather. `trips.rs`: Trip (LSD), Shrooms, Lava, Disco. `web.rs`: Nyan, Derp. `games.rs`: Arcade, Sea, Space.
 
 ### src/frame.rs — the window's own buttons: `buttons(maximized, message)`, `Act { Move, Menu, Minimize, Maximize, Close }`. `Shape { size, maximized }`, `.load()`, `.save()`: how the window was last
 

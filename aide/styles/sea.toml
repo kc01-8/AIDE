@@ -1,0 +1,15 @@
+name = "Deep Sea"
+
+background = "#04182b"
+text = "#e2f6ff"
+red = "#ff7f73"
+green = "#6fe3a0"
+yellow = "#ffd27a"
+blue = "#5fb0ff"
+magenta = "#d59bff"
+cyan = "#4fe0e6"
+
+fill = "fade"
+raised = false
+outlines = false
+scene = "sea"

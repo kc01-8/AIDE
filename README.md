@@ -606,15 +606,25 @@ docs-system plugin, which comes with AIDE.
 <summary>Styles</summary>
 <blockquote>
 
-A style changes the whole app, its terminals and its graphs. There are 28:
+A style changes the whole app, its terminals and its graphs. There are 32:
 
-Abyss, AIDE, Blackout, Campfire, Catppuccin, 80s Corpo, Disco, Doge, Dracula, Ember, Forest, Growing World, Gruvbox, Hot Dog Stand, Lava Lamp,
-LSD, Matrix, Midnight, Nord, Nyan Cat, Orchid, Quote Box, Shroomz, Slate, Sunrise & Sunset, Test Weather, Tokyo Night, Vaporwave.
+Abyss, AIDE, Arcade, Blackout, Campfire, Catppuccin, 80s Corpo, Deep Sea, Derp, Disco, Doge, Dracula, Ember, Forest, Growing World, Gruvbox,
+Hot Dog Stand, Lava Lamp, LSD, Matrix, Midnight, Nord, Nyan Cat, Orchid, Outer Space, Quote Box, Shroomz, Slate, Sunrise & Sunset, Test Weather, Tokyo Night, Vaporwave.
 
-Three styles are alive while the graphs (Alt+G) are open. Settings, Window, Motion stops them:
+Twelve styles are alive while the graphs (Alt+G) are open. Settings, Window, Motion stops them:
 - **Matrix:** falling code in and behind the graphs.
-- **Growing World:** a forest that grows with your commits and finished roadmap items, from bare soil to trees, a deer and a hut.
-- **Test Weather:** a storm while an agent's tests fail, a rainbow when they pass again, and sun after that. The app's colors change with it.
+- **Growing World:** a forest that grows with your commits and finished roadmap items, from bare soil to trees, rabbits, a deer and a hut. Days and
+  nights pass over it.
+- **Test Weather:** a storm with lightning while an agent's tests fail, a rainbow when they pass again, and sun and balloons after that. The app's
+  colors change with it.
+- **Nyan Cat:** every line and bar is a rainbow with the cat in front.
+- **Derp:** 2008 on acid. Googly-eyed faces, dancing bananas, a ROFLcopter and error windows.
+- **LSD:** a kaleidoscope with eyes, flowers and melting smileys. The graphs flow.
+- **Shroomz:** dancing mushrooms, and graphs made of them.
+- **Arcade:** aliens, a maze chase and falling blocks.
+- **Deep Sea:** fish, jellyfish, a whale and a yellow submarine.
+- **Outer Space:** planets, a rocket, and a UFO that steals cows.
+- **Lava Lamp** and **Disco:** rising wax, and a dance floor under a mirror ball.
 
 <details>
 <summary>Your own styles</summary>

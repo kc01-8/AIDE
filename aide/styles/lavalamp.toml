@@ -12,3 +12,4 @@ cyan = "#ff7ad9"
 fill = "swirl"
 raised = false
 outlines = false
+scene = "lava"

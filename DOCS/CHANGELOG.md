@@ -13,6 +13,15 @@ Older entries: [archive/CHANGELOG-archive-01.md](archive/CHANGELOG-archive-01.md
 
 ---
 
+## 2027-01-02 — Animated styles
+
+- **LSD, Shroomz, Nyan Cat, Lava Lamp and Disco move,** in the graphs and behind them. Nyan Cat flies at the end of each line and bar.
+- **Four new ones:** Derp (the internet of 2008, on acid), Arcade, Deep Sea and Outer Space.
+- **Growing World** has days and nights, trees that sway, falling petals, rabbits, a deer that walks and grazes, and smoke from the hut.
+- **Test Weather** has hills with a windmill, a kite, balloons, wind, rain and lightning, and a pot of gold under the rainbow.
+- Small words on the graphs are brighter in styles with something behind them.
+- Code: `src/scene/`, `scene::guest`, `Look::alive`. Your own styles can use any of the scenes: `scene = "sea"`. Check: `alive`.
+
 <!-- released 0.1.11 -->
 ## 2027-01-01 — Tags on reference images
 

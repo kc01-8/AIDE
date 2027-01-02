@@ -7,7 +7,7 @@ export AIDE="${AIDE:-/usr/bin/aide}"
 "$AIDE" --version
 mkdir -p target
 # The longest first, so that none of them is left alone at the end.
-[ $# -gt 0 ] || set -- scroll commands images settings keys timeline anywhere files spaces use glow first tray github review scenes crew agents widgets setup claims fisheye look frame
+[ $# -gt 0 ] || set -- scroll commands images settings keys timeline anywhere files spaces use glow first tray github review alive scenes crew agents widgets setup claims fisheye look frame
 if [ -n "${PART:-}" ]; then
   n=0
   for check; do

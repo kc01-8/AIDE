@@ -12,3 +12,4 @@ cyan = "#5ff2ff"
 fill = "rainbow"
 raised = false
 outlines = false
+scene = "nyan"
