@@ -150,7 +150,7 @@
 
 ### src/fonts.rs — `load()`: gives the interface its font, which comes with AIDE, and terminals the system's. Before anything is drawn
 
-### src/images.rs — the reference images in `DOCS/reference`: `Library::load(root)`, `Library::everywhere(places)`, `.files()`, `belongs(root)`, `folder`, `stamp`, `briefing(root)` (for agents and the master prompt), `add`, `keep` (from the clipboard), `rename`, `category`, `delete`, `load(file, size)`
+### src/images.rs — the reference images in `DOCS/reference`: `Library::load(root)`, `Library::everywhere(places)`, `.files()`, `Picture { name, file, saved, tags }`, `tag(image, tags)`, and for agents `find(root, library, words)`, `save_all(root, all)`, `tag_all(library, pairs)`, `belongs(root)`, `folder`, `stamp`, `briefing(root)` (for agents and the master prompt), `add`, `keep` (from the clipboard), `rename`, `category`, `delete`, `load(file, size)`
 
 ### src/images_page.rs — their window: `Gallery` (its state), `Act` (its messages), `grid(size)`, `App::{open_images, images, image_key, load_images, images_page}`
 
@@ -222,6 +222,7 @@
 - `claude_settings(...)` — the session's settings: hooks, no tips, interface add-ons off (`addons(folder)`, slow the first time),
   and `USAGE` in place of the status line. `usage_file(name)`, `account_file()`.
 - `claims_file(name)`, `claim_script()` — what the session has claimed, and the command it claims with. `claims(...)` makes the hooks.
+- `scripts()` — all commands for agents, which they may run without asking. `images_script()` — finds, saves and tags reference images.
 - `accept_script()` — what an agent runs after a yes. `using_file(name)`, `show_script()` — the files it is changing, and the command it shows the user a file with.
 - `status_file(name)` — one word from Claude Code's hooks (`EVENTS`).
 - `running() -> Result<Vec<String>, String>` — session names; also starts shpool's background process.

@@ -26,6 +26,7 @@ if WHAT == "first":
     SIZE = "1366x768"  # A laptop's.
 OPEN, BROWSE = (819, 198), (895, 198)  # In the check `first`.
 ADD = (985, 102)  # In the check `images`, inside a category.
+EDIT = (1158, 108)
 server, env = display(SCREEN, SIZE)
 home = tempfile.mkdtemp(prefix="aide-check-")
 for name, folder in (("XDG_RUNTIME_DIR", "run"), ("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
@@ -2621,6 +2622,9 @@ while True:
         write("header")
         key("Tab")
         write("top")
+        key("Tab")
+        write("Menu,  dark blue, menu")
+        shot("images-edit")
         key("Return")
         time.sleep(1)
         shot("images-moved")  # In the new category "top".
@@ -2636,6 +2640,34 @@ while True:
         picture(f"{place}/top/late.png", 5, "300x200")
         said = hook("--news")
         expect(f"and of new ones: {said[-160:]!r}", "top/late.png" in said and "header" not in said and "late" not in hook("--news"))
+        # Agents find them by their tags, and tag them.
+        alpha = dict(env, SHPOOL_SESSION_NAME=os.path.basename(os.path.dirname(copy("alpha"))) + "-alpha")
+        def images(*words):
+            done = subprocess.run([os.path.abspath(PROGRAM), "--images", *words], cwd=copy("alpha"), env=alpha, capture_output=True, text=True)
+            return done.stdout + done.stderr
+        found = images("menus", "blue")
+        expect(f"agents find an image by the tags typed in the window: {found!r}", found.endswith("top/header.png: menu, dark blue\n"))
+        expect("and are told how", f"{home}/run/aide/images WORDS" in hook("--hello"))
+        picture(f"{copy('bravo')}/DOCS/reference/maps/cave.png", 4, "800x500")
+        said = images("--tag", "concept art/robot.jpg", "robot, rust", "maps/cave.png", "cave, water")
+        expect(f"they tag several at once, also in another copy: {said!r}", "Tagged 2" in said and "robot.jpg: robot, rust" in images("rust") and "maps/cave.png: cave, water" in images("water"))
+        said = images("--add", new, "maps/old cave", "cave, torch", "--add", new, "maps/new cave", "cave")
+        expect(f"they save one with its tags, in the project itself: {said!r}", os.path.exists(f"{place}/maps/old cave.png") and os.path.exists(f"{place}/maps/new cave.png") and "old cave.png: cave, torch" in images("torch"))
+        expect("an image that is not there is refused", "no reference image" in images("--tag", "ui/nothing.png", "x"))
+        overview = images()
+        expect(f"without words they get an overview: {overview[:200]!r}", "concept art (3)" in overview and "robot (1)" in overview and "without tags" in overview)
+        # What an agent does while the question is open stays.
+        key("Escape")
+        for _ in range(5):
+            key("Right")
+        click(*EDIT)
+        images("--tag", "logo.png", "round, blue")
+        key("Return")
+        time.sleep(1)
+        expect("saving without a change keeps the tags an agent just gave", "logo.png: round, blue" in images("round"))
+        click(*EDIT)
+        shot("images-tagged")  # Round, blue.
+        key("Escape")
         key("Alt_L+i")
         time.sleep(0.5)
         shot("images-closed")

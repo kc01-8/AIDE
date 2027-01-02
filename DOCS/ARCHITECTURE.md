@@ -206,6 +206,11 @@ Rules for everything built here:
 - **Reference images are only files,** `DOCS/reference/CATEGORY/NAME.png` in the project's own folder, also for agents in a worktree: they get full
   paths, and a rule in their settings lets Claude Code read that folder without asking (`reads` of `keep::command`). Committing them is left to the
   user, because they may be somebody else's pictures and the project may be public.
+- **Tags are a text file beside each image,** `NAME.tags`, one line with commas. One file for all would have four agents writing to it at once. Everything in
+  `images.rs` that moves, deletes or replaces an image does the same with its tags.
+- **Agents use the command `images` for them** (`aide --images`): `images WORDS` finds, `--add FILE CATEGORY/NAME TAGS` saves, `--tag FILE TAGS` tags. Their own text
+  search skips what `.gitignore` names, which reference images often are, and Claude Code asks the user each time an agent writes outside its copy.
+  All such commands are in `keep::scripts`, which is what may run without asking and without a claim.
 - **Pictures are read two at a time off the drawing thread,** at exactly the size they are shown in (`App::load_images`). Small ones are kept while
   AIDE runs.
 - **What a button did shows where it was clicked.** Accept once only said so in the prompt line, and it looked as if nothing had happened

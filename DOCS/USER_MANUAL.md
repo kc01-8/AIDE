@@ -288,8 +288,13 @@ a large screen and down to 7 by 7 on a small one. Typing `images` in the master 
 | Ctrl+V | Add the image, or the image files, you copied | The same |
 
 #### Add, name and sort
-**Add images…** opens the file dialog. New images go into the category that is open, and you can name one right away. **Rename** changes the name or
-the category, and a category that does not exist yet is made. PNG, JPEG and WebP work.
+**Add images…** opens the file dialog. New images go into the category that is open, and you can name one right away. **Edit** changes the name,
+the category or the tags, and a category that does not exist yet is made. PNG, JPEG and WebP work.
+
+#### Categories and tags
+A category says what the images are a reference for in your project, such as `menus` or `enemies`. Tags say what is in the picture, such as
+`robot, crane legs, rust`. Agents search names, categories and tags as text, so they find the right image without opening all of them again. They tag
+each image they save, and any without tags that they open. To have the rest done, tell one agent: `tag all reference images that have no tags`.
 
 #### Send one to an agent
 Press Enter on an image at full size, pick the agent with the arrows or a click, and press Enter again. You can write a message to go with it.
@@ -297,7 +302,8 @@ Without one, the agent is told to look at the image and use it for its work.
 
 #### What agents know
 Agents hear which images there are when they start, and about new ones while they work. The master prompt knows them too: `have bravo build the
-menu like the header image`. The files are in your project, in `DOCS/reference/CATEGORY/NAME.png`. You can also tell an agent to add some: it knows
+menu like the header image`. The files are in your project, in `DOCS/reference/CATEGORY/NAME.png`, with
+the tags beside each in `NAME.tags`. You can also tell an agent to add some: it knows
 where they go, and those it saved in its own copy of the project show too. AIDE does not commit them, so that is up to you.
 
 ### Graphs, usage and roadmap

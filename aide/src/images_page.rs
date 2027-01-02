@@ -20,6 +20,7 @@ const NAME: f32 = 18.0;
 const GRID: &str = "images";
 const FIELD: &str = "images-field";
 const CATEGORY: &str = "images-category";
+const TAGS: &str = "images-tags";
 /// Pictures that are read at the same time. The rest of AIDE shares the threads.
 const AT_ONCE: usize = 2;
 
@@ -42,10 +43,11 @@ pub enum Act {
     Pasted(Option<Clip>),
     PastedText(Option<String>),
     NewCategory,
-    Rename,
+    Edit,
     Delete,
     Name(String),
     Category(String),
+    Tags(String),
     Words(String),
     Send,
     To(usize),
@@ -73,7 +75,7 @@ impl From<(Vec<u8>, String)> for Clip {
 
 enum Ask {
     Send { to: usize, words: String },
-    Image { file: PathBuf, name: String, category: String },
+    Image { file: PathBuf, name: String, category: String, tags: String, had: String },
     Category { old: Option<String>, name: String },
     Delete { what: String, files: Vec<PathBuf>, folder: Option<PathBuf> },
 }
@@ -86,8 +88,8 @@ pub struct Gallery {
     /// The image at `at` fills the page.
     full: bool,
     ask: Option<Ask>,
-    /// Tab went on to the category.
-    second: bool,
+    /// Which field of an image Tab went on to.
+    field: usize,
     wrong: Option<String>,
     scrolled: f32,
     /// Small pictures, and the large one. Kept while the page is closed.
@@ -244,7 +246,7 @@ impl App {
             _ => Spot::Asking,
         };
         let typed = !matches!(ask, Ask::Delete { .. });
-        (self.gallery.ask, self.gallery.wrong, self.gallery.second) = (Some(ask), None, false);
+        (self.gallery.ask, self.gallery.wrong, self.gallery.field) = (Some(ask), None, 0);
         let go = self.go(spot);
         if typed { Task::batch([go, operation::focus(FIELD), operation::select_all(FIELD)]) } else { go }
     }
@@ -333,10 +335,10 @@ impl App {
                 self.here.notice = Some("There is no image to paste".into());
             }
             Act::NewCategory => return self.ask(Ask::Category { old: None, name: String::new() }),
-            Act::Rename => {
+            Act::Edit => {
                 let category = self.gallery.category_name().to_owned();
                 let ask = match self.gallery.cells().into_iter().nth(self.gallery.at) {
-                    Some(Cell::Picture(p)) => Ask::Image { file: p.file.clone(), name: p.name.clone(), category },
+                    Some(Cell::Picture(p)) => Ask::Image { file: p.file.clone(), name: p.name.clone(), category, tags: p.tags.clone(), had: p.tags.clone() },
                     Some(Cell::Category(c)) => Ask::Category { old: Some(c.name.clone()), name: c.name.clone() },
                     None => return Task::none(),
                 };
@@ -367,6 +369,11 @@ impl App {
             Act::Category(new) => {
                 if let Some(Ask::Image { category, .. }) = &mut self.gallery.ask {
                     *category = new;
+                }
+            }
+            Act::Tags(new) => {
+                if let Some(Ask::Image { tags, .. }) = &mut self.gallery.ask {
+                    *tags = new;
                 }
             }
             Act::Words(new) => {
@@ -407,7 +414,7 @@ impl App {
                     self.gallery.category = category.filter(|c| self.gallery.library.category(c).is_some());
                     self.gallery.find(&file);
                 }
-                let asked = if name { self.images(Act::Rename) } else { Task::none() };
+                let asked = if name { self.images(Act::Edit) } else { Task::none() };
                 return Task::batch([closed, renewed, self.show_cell(), self.load_images(), asked]);
             }
         }
@@ -428,9 +435,17 @@ impl App {
                 let sent = self.tell(to, &message);
                 Task::batch([sent, self.answered()])
             }
-            Some(Ask::Image { file, name, category }) => {
+            Some(Ask::Image { file, name, category, tags, had }) => {
                 let (file, name, category) = (file.clone(), name.clone(), category.clone());
-                self.change_images(false, move |root| images::rename(root, &file, &name, &category))
+                // An agent may have tagged it meanwhile, and that stays.
+                let tags = Some(tags.clone()).filter(|t| t != had);
+                self.change_images(false, move |root| {
+                    let new = images::rename(root, &file, &name, &category)?;
+                    if let Some(tags) = tags {
+                        images::tag(new.as_deref().unwrap_or(&file), &tags)?;
+                    }
+                    Ok(new)
+                })
             }
             Some(Ask::Category { old, name }) => {
                 let (old, name) = (old.clone(), name.clone());
@@ -453,8 +468,8 @@ impl App {
                 Code::Escape => self.images(Act::Back),
                 Code::Enter | Code::NumpadEnter => self.images(Act::Sure),
                 Code::Tab if matches!(self.gallery.ask, Some(Ask::Image { .. })) => {
-                    self.gallery.second = !self.gallery.second;
-                    let to = if self.gallery.second { CATEGORY } else { FIELD };
+                    self.gallery.field = (self.gallery.field + 1) % 3;
+                    let to = [FIELD, CATEGORY, TAGS][self.gallery.field];
                     Task::batch([operation::focus(to), operation::select_all(to)])
                 }
                 Code::ArrowLeft | Code::ArrowUp | Code::ArrowRight | Code::ArrowDown => {
@@ -525,7 +540,7 @@ impl App {
             head = head.push_maybe(g.category.is_none().then(|| ui::push("New category", Kind::Plain, act(Act::NewCategory))));
         }
         if !cells.is_empty() {
-            head = head.push(ui::push("Rename", Kind::Plain, act(Act::Rename))).push(ui::push("Delete", Kind::Plain, act(Act::Delete)));
+            head = head.push(ui::push("Edit", Kind::Plain, act(Act::Edit))).push(ui::push("Delete", Kind::Plain, act(Act::Delete)));
         }
         let head = container(head.spacing(6)).height(HEAD).center_y(HEAD).padding([0.0, EDGE]);
 
@@ -590,7 +605,7 @@ impl App {
                 });
                 (column![title(format!("Send {name} to")), row(agents).spacing(6), field(typed, "Message (optional)", Act::Words).width(Length::Fill).id(FIELD)].spacing(12).into(), "Send")
             }
-            Ask::Image { name, category, .. } => {
+            Ask::Image { name, category, tags, .. } => {
                 let there = self.gallery.library.categories.iter().map(|c| {
                     let kind = if c.name == *category { Kind::On } else { Kind::Plain };
                     ui::button_in(words(c.name.clone()).size(12), style::accent(), kind).padding([3, 9]).on_press(act(Act::Category(c.name.clone()))).into()
@@ -600,8 +615,9 @@ impl App {
                     labeled("Name", field(name, "", Act::Name).id(FIELD).into()),
                     labeled("Category", field(category, "None", Act::Category).id(CATEGORY).into()),
                     there,
+                    labeled("Tags", field(tags, "None", Act::Tags).id(TAGS).into()),
                 ];
-                (column![title("Rename image".into()), fields.spacing(8)].spacing(12).into(), "Save")
+                (column![title("Edit image".into()), fields.spacing(8)].spacing(12).into(), "Save")
             }
             Ask::Category { old, name } => {
                 let what = if old.is_some() { "Rename category" } else { "New category" };

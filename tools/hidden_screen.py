@@ -110,7 +110,7 @@ def hold(name, down):
 def write(text):
     for c in text:
         key({" ": "space", "-": "minus", ".": "period", "/": "slash", "=": "equal", ">": "Shift_L+greater", "$": "Shift_L+dollar", ":": "Shift_L+colon", ";": "semicolon", "_": "Shift_L+underscore",
-             "\n": "Return"}.get(c, c))
+             "\n": "Return", ",": "comma"}.get(c, c))
 
 
 def move(x, y):

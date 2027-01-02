@@ -491,8 +491,19 @@ a large screen and down to 7 by 7 on a small one. Typing `images` in the master 
 <summary>Add, name and sort</summary>
 <blockquote>
 
-**Add images…** opens the file dialog. New images go into the category that is open, and you can name one right away. **Rename** changes the name or
-the category, and a category that does not exist yet is made. PNG, JPEG and WebP work.
+**Add images…** opens the file dialog. New images go into the category that is open, and you can name one right away. **Edit** changes the name,
+the category or the tags, and a category that does not exist yet is made. PNG, JPEG and WebP work.
+
+</blockquote>
+</details>
+
+<details>
+<summary>Categories and tags</summary>
+<blockquote>
+
+A category says what the images are a reference for in your project, such as `menus` or `enemies`. Tags say what is in the picture, such as
+`robot, crane legs, rust`. Agents search names, categories and tags as text, so they find the right image without opening all of them again. They tag
+each image they save, and any without tags that they open. To have the rest done, tell one agent: `tag all reference images that have no tags`.
 
 </blockquote>
 </details>
@@ -512,7 +523,8 @@ Without one, the agent is told to look at the image and use it for its work.
 <blockquote>
 
 Agents hear which images there are when they start, and about new ones while they work. The master prompt knows them too: `have bravo build the
-menu like the header image`. The files are in your project, in `DOCS/reference/CATEGORY/NAME.png`. You can also tell an agent to add some: it knows
+menu like the header image`. The files are in your project, in `DOCS/reference/CATEGORY/NAME.png`, with
+the tags beside each in `NAME.tags`. You can also tell an agent to add some: it knows
 where they go, and those it saved in its own copy of the project show too. AIDE does not commit them, so that is up to you.
 
 </blockquote>

@@ -301,8 +301,14 @@ fn hello(project: &Project, me: &str, i: usize) -> String {
     let copy = if project.git { format!(" You work in your own copy of it, on the branch {}. Commit there after each finished step, without being asked, with a message that says what changed. Use that history to look back or undo.", project.branch_of(me)) } else { String::new() };
     let port = project.port(i, me.ends_with("-2"));
     let images = images::briefing(project.root()).map(|i| format!(" They saved these {i}. Look at those that fit your task.")).unwrap_or_default();
+    let find = keep::images_script().map(|f| f.display().to_string()).unwrap_or_default();
     let images = format!(
-        "\n- Reference images are pictures the person wants you to go by. Save any you are asked to add as {}, with that full path, not in your own copy.{images}",
+        "\n- Reference images are pictures the person wants you to go by. They are saved as {}. \
+         CATEGORY is what it is a reference for in this project. Tags say what is in the picture, so that it is found without opening it again.\n\
+         - To save any you are asked to add, run {find} --add FILE CATEGORY/NAME \"robot, crane legs, rust\". It copies the picture there. Give more of these three after it if you have several.\n\
+         - To find reference images, run {find} WORDS before you open any. {find} alone says which categories and tags there are.\n\
+         - To change tags, run {find} --tag CATEGORY/NAME.png \"robot, crane legs, rust\". Do that for any without tags that you open anyway. \
+         Use 3 to 8 short tags, and words already in use where they fit.{images}",
         images::belongs(project.root())
     );
     let accept = keep::accept_script().map(|f| f.display().to_string()).unwrap_or_default();
@@ -483,6 +489,30 @@ pub fn run(args: &[String]) -> Option<i32> {
                 1
             }
         }),
+        ["--images", ref rest @ ..] => {
+            let Some((project, ..)) = whose(Path::new(".")) else {
+                eprintln!("This works only for an agent in AIDE, in its own copy of the project.");
+                return Some(1);
+            };
+            let library = images::Library::everywhere(&project.image_places());
+            // Some repeat the flag before each picture.
+            let rest: Vec<&str> = rest.iter().enumerate().filter(|(i, w)| *i == 0 || Some(*w) != rest.first() || !w.starts_with("--")).map(|(_, w)| *w).collect();
+            let done = match &rest[..] {
+                ["--add", all @ ..] => images::save_all(project.root(), all).map(|saved| format!("Saved {}.", saved.join(", "))),
+                ["--tag", pairs @ ..] => images::tag_all(&library, pairs).map(|n| format!("Tagged {n}.")),
+                words => Ok(images::find(project.root(), &library, words)),
+            };
+            Some(match done {
+                Ok(text) => {
+                    println!("{text}");
+                    0
+                }
+                Err(why) => {
+                    eprintln!("{why}");
+                    1
+                }
+            })
+        }
         // After each turn. Whatever goes wrong, the agent is not held up, and the next turn tries again.
         ["--save", copy] => {
             if let Some((mut project, me, i)) = whose(Path::new(copy)).filter(|(p, ..)| p.git) {

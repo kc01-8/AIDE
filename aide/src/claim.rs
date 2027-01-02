@@ -749,12 +749,12 @@ fn reads(command: &str) -> bool {
             _ => parts.last_mut().unwrap().push(c),
         }
     }
-    let ours = [terminal::keep::claim_script(), terminal::keep::crew_script(), terminal::keep::show_script(), terminal::keep::accept_script()].map(|f| f.map(|f| f.display().to_string()).unwrap_or_default());
+    let ours = terminal::keep::scripts();
     let reads = |part: &str| {
         let words: Vec<&str> = part.split_whitespace().collect();
         let has = |bad: &[&str]| words.iter().any(|w| bad.iter().any(|b| w.starts_with(b)));
         match words[..] {
-            [first, ..] if ours.iter().any(|o| !o.is_empty() && first.trim_matches(['"', '\'']) == o) => true,
+            [first, ..] if ours.iter().any(|o| first.trim_matches(['"', '\'']) == o) => true,
             ["git", ..] => {
                 let rest = if words.get(1) == Some(&"-C") { &words[3.min(words.len())..] } else { &words[1..] };
                 rest.first().is_some_and(|w| GIT.contains(w)) && !has(&["--output", "--ext-diff"])
