@@ -124,7 +124,7 @@ fn claude_settings(status: &Path, usage: &[String], off: &[String], claims: Opti
         add("UserPromptSubmit", "", json!({"type": "command", "command": asks.with_prompt, "timeout": 20}));
         add("SessionStart", "", json!({"type": "command", "command": asks.at_start, "timeout": 20}));
         add("Stop", "", json!({"type": "command", "command": asks.at_end, "timeout": 60}));
-        let scripts: Vec<String> = [claim_script(), crew_script(), show_script()].into_iter().flatten().map(|s| text(&s)).collect();
+        let scripts: Vec<String> = [claim_script(), crew_script(), show_script(), accept_script()].into_iter().flatten().map(|s| text(&s)).collect();
         // Also without anything after it.
         let read = reads.map(|folder| format!("Read(/{}/**)", text(folder)));
         let may = scripts.iter().flat_map(|s| [format!("Bash({s})"), format!("Bash({s} *)")]).chain(read).collect::<Vec<_>>();
@@ -187,6 +187,11 @@ pub fn claim_script() -> Result<PathBuf, String> {
     Ok(place()?.join("claim"))
 }
 
+/// What agents run to put their work into the project, once the user said yes.
+pub fn accept_script() -> Result<PathBuf, String> {
+    Ok(place()?.join("accept"))
+}
+
 /// What the agent that leads runs to work with the others.
 pub fn crew_script() -> Result<PathBuf, String> {
     Ok(place()?.join("crew"))
@@ -206,6 +211,7 @@ fn claims(name: &str, copy: &Path, app: &Path) -> Result<Asks, String> {
     shortcut(&claim_script()?, &app, "--claim")?;
     shortcut(&crew_script()?, &app, "--crew")?;
     shortcut(&show_script()?, &app, "--show")?;
+    shortcut(&accept_script()?, &app, "--accept")?;
     let ask = |flag: &str| quoted(&[app.clone(), flag.into(), text(copy)]);
     let known = quoted(&[text(&claims_file(name)?)]);
     Ok(Asks {

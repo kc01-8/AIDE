@@ -43,8 +43,10 @@ pub enum Mode {
 pub struct Claim {
     pub title: String,
     pub owner: String,
-    /// The last part of the agent's branch.
+    /// The agent's folder.
     pub agent: String,
+    /// What its user calls it.
+    called: String,
     /// Made in this clone of the project.
     pub mine: bool,
     /// Its work was accepted, and is not on the server yet.
@@ -66,7 +68,7 @@ impl Claim {
 
     /// For people and agents. The words come from others, so they stay on one short line.
     pub fn words(&self) -> String {
-        format!("\"{}\" ({} / {})", self.title, self.owner, self.agent)
+        format!("\"{}\" ({} / {})", self.title, self.owner, self.called)
     }
 }
 
@@ -207,6 +209,7 @@ fn read(project: &Project) -> Result<[HashMap<String, Claim>; 2], String> {
             title: plain(title.strip_prefix(MESSAGE).unwrap_or(title), 120),
             owner: of("owner: "),
             agent: of("agent: "),
+            called: Some(of("name: ")).filter(|n| !n.is_empty()).unwrap_or_else(|| of("agent: ")),
             mine: of("place: ") == place,
             done: done.contains(&key),
             time: time.parse().unwrap_or(0),
@@ -405,6 +408,12 @@ fn taken(roadmap: &str, title: &str, me: &str) -> Option<String> {
     (row.status.starts_with(['🚧', '🟡']) && !nobody && !who.eq_ignore_ascii_case(me)).then(|| plain(&row.owner, 60))
 }
 
+/// What the user calls the agent with that folder.
+fn called(agent: &str) -> String {
+    let i = crate::project::AGENTS.iter().position(|a| agent.trim_end_matches("-2").eq_ignore_ascii_case(a));
+    i.map_or(agent.to_owned(), |i| plain(crate::agent::name(i), 40))
+}
+
 fn me(project: &Project) -> String {
     let name = project.git(&["config", "user.name"]).ok().or_else(|| std::env::var("USER").ok());
     let name = plain(&name.unwrap_or_default().replace('/', " "), 40);
@@ -456,8 +465,8 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
     let claims = all(project);
     if let Some(first) = blocked(line, &elsewhere[0], &claims) {
         let why = match claims.iter().find(|c| c.is(&first) && !c.done) {
-            Some(c) if c.mine => format!("{}'s work on it has not been accepted in AIDE yet. Pushing makes no difference", c.agent),
-            Some(c) => format!("{} / {} still has it", c.owner, c.agent),
+            Some(c) if c.mine => format!("{}'s work on it has not been accepted in AIDE yet. Pushing makes no difference", c.called),
+            Some(c) => format!("{} / {} still has it", c.owner, c.called),
             None => "its row in the project's roadmap is not finished".into(),
         };
         return Err(format!("\"{title}\" waits for \"{first}\": {why}. Pick another row, or ask the user."));
@@ -475,7 +484,7 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
 
     // Without the user's address, because everyone who can read the project sees it.
     let tree = project.git_with(&["mktree"], &[])?;
-    let message = format!("{MESSAGE}{title}\n\nowner: {me}\nagent: {agent}\nplace: {}\n", place(project)?);
+    let message = format!("{MESSAGE}{title}\n\nowner: {me}\nagent: {agent}\nname: {}\nplace: {}\n", called(agent), place(project)?);
     let who = [("GIT_AUTHOR_NAME", me.as_str()), ("GIT_AUTHOR_EMAIL", NOBODY), ("GIT_COMMITTER_NAME", &me), ("GIT_COMMITTER_EMAIL", NOBODY)];
     let id = project.git_with(&["commit-tree", "--no-gpg-sign", "-m", &message, &tree], &who)?;
     if project.git(&["update-ref", &format!("{HERE}{key}"), &id, ""]).is_err() {
@@ -503,7 +512,7 @@ fn claim(project: &Project, agent: &str, copy: &Path, mode: Mode, title: &str, n
         }
     }
 
-    let owner = format!("{me} / aide/{agent}");
+    let owner = format!("{me} / {}", project.branch_of(agent));
     let committed = mark(&text, &title, &owner).ok_or("The roadmap has no table with a Status column.".to_owned()).and_then(|text| {
         std::fs::write(&file, text).map_err(|e| format!("Could not write {ROADMAP}: {e}"))?;
         // Empty if the row said so already.
@@ -590,7 +599,7 @@ fn is_in(project: &Project, c: &Claim) -> bool {
     // A claim begins with a commit of its name, so one that was only just made is not in.
     let name = format!("{MESSAGE}{}", c.title);
     let begun = project.git(&["log", "-F", &format!("--grep={name}"), &format!("--since={}", c.time - 1), "--format=%s", "HEAD"]);
-    let in_head = || project.git(&["merge-base", "--is-ancestor", &format!("refs/heads/aide/{}", c.agent), "HEAD"]).is_ok();
+    let in_head = || project.git(&["merge-base", "--is-ancestor", &format!("refs/heads/{}", project.branch_of(&c.agent)), "HEAD"]).is_ok();
     let clean = || project.copy_of(&c.agent).is_some_and(|copy| !copy.is_dir() || Project::git_in(&copy, &["status", "--porcelain"]).is_ok_and(|s| s.is_empty()));
     begun.is_ok_and(|log| log.lines().any(|l| l == name)) && in_head() && clean()
 }
@@ -729,7 +738,7 @@ fn reads(command: &str) -> bool {
             _ => parts.last_mut().unwrap().push(c),
         }
     }
-    let ours = [terminal::keep::claim_script(), terminal::keep::crew_script(), terminal::keep::show_script()].map(|f| f.map(|f| f.display().to_string()).unwrap_or_default());
+    let ours = [terminal::keep::claim_script(), terminal::keep::crew_script(), terminal::keep::show_script(), terminal::keep::accept_script()].map(|f| f.map(|f| f.display().to_string()).unwrap_or_default());
     let reads = |part: &str| {
         let words: Vec<&str> = part.split_whitespace().collect();
         let has = |bad: &[&str]| words.iter().any(|w| bad.iter().any(|b| w.starts_with(b)));
@@ -767,6 +776,7 @@ pub fn run(args: &[String]) -> Option<i32> {
             if harmless(call["tool_name"].as_str().unwrap_or_default(), &call["tool_input"]) || !needed(copy) {
                 return Some(0);
             }
+            crate::in_use::know_names(copy);
             match whose(copy) {
                 Ok((project, agent, _)) => {
                     note(&project, &agent);
@@ -784,6 +794,7 @@ pub fn run(args: &[String]) -> Option<i32> {
             let _ = std::io::stdin().read_to_string(&mut text);
             let given: Value = serde_json::from_str(&text).unwrap_or_default();
             let copy = Path::new(copy);
+            crate::in_use::know_names(copy);
             if needed(copy) && let Ok((project, agent, _)) = whose(copy) {
                 end_job(&project, &agent, given["prompt"].as_str().unwrap_or_default());
                 println!("{}", brief(&project, &agent));
@@ -799,6 +810,7 @@ pub fn run(args: &[String]) -> Option<i32> {
         }
         ("--claim", rest) => {
             let words: Vec<&str> = rest.iter().map(String::as_str).collect();
+            crate::in_use::know_names(Path::new("."));
             let done = whose(Path::new(".")).and_then(|(project, agent, copy)| match words[..] {
                 [] | ["--list"] => {
                     let all: Vec<String> = all(&project).iter().map(Claim::words).collect();

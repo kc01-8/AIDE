@@ -90,14 +90,14 @@ aide [OPTIONS] [FOLDER] [-- PROGRAM [ARGUMENTS...]]
 
 Opens the Git project in FOLDER (default: here) with four agents, or the ones that were open last time.
 Agents run claude, or PROGRAM, and keep running when the window closes. Each works in its own copy
-of the project, on its own branch: aide/alpha, aide/bravo, aide/charlie, aide/delta.
+of the project, on its own branch, which has the agent's name, such as aide/alpha.
 
   --agents N        open the first N agents, and any still running
   --settings FILE   default: ~/.config/aide/settings.toml. Next to it, graphs.toml describes the
                     graphs, and the folder styles has styles of your own
   --font NAME       a fixed-width font (default: as in the settings, or the system's)
   --text POINTS     text size (default: as in the settings, or 13)
-  --size WxH        window size (1600x1000)
+  --size WxH        window size, like 1600x1000. Else it is as it was last time
   --version         print the version and exit
   --install-icon    give the app its icon in the taskbar, for this user, and exit
   --bench NAME      measure four terminals and exit: agent, tui, flood or typing
@@ -244,6 +244,12 @@ struct App {
     /// Where to send what the desktop should tell the user.
     notes: Option<std::sync::mpsc::Sender<notify::Note>>,
     maximized: bool,
+    /// The size it has when it is not maximized.
+    normal: Size,
+    /// A new size waits to be written down.
+    settling: Option<Size>,
+    /// It opens like this again. Not if its size was asked for.
+    shape: Option<frame::Shape>,
     /// The window has no title bar of the desktop's.
     own_frame: bool,
     stats: RefCell<Stats>,
@@ -268,6 +274,9 @@ enum Message {
     Scale(f32),
     Frame(frame::Act),
     Maximized(bool),
+    /// The size did not change for a moment, or did.
+    Settled,
+    Shaped(bool),
     /// Which agents to open, and which only once the project is trusted.
     Found(Result<(Vec<usize>, Vec<usize>), String>),
     Trusted,
@@ -284,7 +293,6 @@ enum Message {
     Crew(crew::Call),
     Give(Order),
     Full(usize),
-    SendBack(usize),
     ReallyDiscard(usize),
     Keep,
     Accepted(usize, Result<(), String>),
@@ -542,6 +550,9 @@ fn main() -> iced::Result {
     }
     let asks = project.is_none() && o.bench.is_none();
     (here.project, here.commits, here.history) = (project, history.clone(), history);
+    let own_size = o.size.is_none() && o.bench.is_none();
+    let shape = own_size.then(|| frame::Shape::load().unwrap_or(frame::Shape { size: USUAL, maximized: false }));
+    let size = o.size.or(shape.map(|s| s.size)).unwrap_or(USUAL);
     let mut app = App {
         quitting: false,
         here,
@@ -565,7 +576,7 @@ fn main() -> iced::Result {
         picks: Default::default(),
         master: None,
         version: 0,
-        size: o.size.unwrap_or(USUAL),
+        size,
         fits: o.size.is_some() || o.bench.is_some(),
         dpi: None,
         font: o.font,
@@ -592,7 +603,10 @@ fn main() -> iced::Result {
         tray: None,
         notes: None,
         in_tray: false,
-        maximized: false,
+        maximized: shape.is_some_and(|s| s.maximized),
+        normal: size,
+        settling: None,
+        shape,
         own_frame,
         stats: RefCell::new(Stats::new(o.bench.is_some())),
         bench: o.bench,
@@ -863,7 +877,7 @@ impl App {
     fn open_window(&mut self) -> Task<Message> {
         self.own_frame = !self.settings.system_frame;
         let (id, open) = window::open(window::Settings {
-            size: self.size,
+            size: self.normal,
             maximized: self.maximized,
             decorations: !self.own_frame,
             // Always, so that opacity can be changed while it is open.
@@ -881,15 +895,42 @@ impl App {
         open.discard()
     }
 
+    fn settle_size(&mut self) -> Task<Message> {
+        self.settling = Some(self.size);
+        later(Duration::from_millis(500), Message::Settled)
+    }
+
+    /// Writes down the size for the next start, if it is another one.
+    fn keep_shape(&mut self) -> Option<std::thread::JoinHandle<()>> {
+        if !self.maximized {
+            self.normal = self.size;
+        }
+        let now = frame::Shape { size: self.normal, maximized: self.maximized };
+        let before = self.shape.as_mut().filter(|s| **s != now)?;
+        *before = now;
+        Some(std::thread::spawn(move || now.save()))
+    }
+
+    /// The window goes, maybe right after it got another size.
+    fn keep_shape_now(&mut self) {
+        if self.settling.take().is_some()
+            && let Some(saving) = self.keep_shape()
+        {
+            let _ = saving.join();
+        }
+    }
+
     /// Into the tray, or away if there is none. Agents keep running either way.
     fn close_window(&mut self) -> Task<Message> {
         if !self.in_tray || !self.settings.tray {
+            self.keep_shape_now();
             return iced::exit();
         }
         self.hide()
     }
 
     fn hide(&mut self) -> Task<Message> {
+        self.keep_shape_now();
         // Nothing is painted without it.
         self.dpi = None;
         (self.painted, self.sheet, self.scenery, self.focused) = (HashMap::new(), None, None, false);
@@ -903,6 +944,7 @@ impl App {
             Some(_) if self.focused => Task::none(),
             // Wayland lets no window put itself on top, except a new one.
             Some(_) if wayland() => {
+                self.keep_shape_now();
                 let old = self.window.take().map_or_else(Task::none, window::close);
                 self.dpi = None;
                 Task::batch([self.open_window(), old])
@@ -1386,7 +1428,8 @@ impl App {
                     window::Event::Resized(size) => {
                         self.size = size;
                         let ask = window::is_maximized(id).map(Message::Maximized);
-                        return Task::batch([ask, self.paint()]);
+                        let settle = if self.shape.is_some() && self.settling.is_none() { self.settle_size() } else { Task::none() };
+                        return Task::batch([ask, settle, self.paint()]);
                     }
                     window::Event::Rescaled(dpi) => self.dpi = Some(dpi),
                     _ => {}
@@ -1400,7 +1443,10 @@ impl App {
             }
             Message::Screen(Some(screen), _) => {
                 self.fits = true;
-                if let (Some(id), Some(size)) = (self.window, fitting(self.size, screen)) {
+                // A size the user gave it may be as large as the screen.
+                let chosen = self.shape.is_some_and(|s| s.size == self.normal && s.size != USUAL) && self.normal.width <= screen.width && self.normal.height <= screen.height;
+                if let (Some(id), Some(size)) = (self.window, fitting(self.normal, screen).filter(|_| !chosen)) {
+                    self.normal = size;
                     // Smaller first, for when it is taken out of full size.
                     return Task::batch([window::resize(id, size), window::maximize(id, true)]);
                 }
@@ -1415,6 +1461,16 @@ impl App {
                 };
             }
             Message::Maximized(yes) => self.maximized = yes,
+            Message::Settled => {
+                let before = self.settling.take();
+                let Some(id) = self.window else { return Task::none() };
+                // While it is being dragged, this waits on.
+                return if before == Some(self.size) { window::is_maximized(id).map(Message::Shaped) } else { self.settle_size() };
+            }
+            Message::Shaped(maximized) => {
+                self.maximized = maximized;
+                let _ = self.keep_shape();
+            }
             Message::Frame(act) => {
                 let Some(id) = self.window else { return Task::none() };
                 return match act {
@@ -1494,11 +1550,6 @@ impl App {
                 self.here.full = !(self.here.full && self.here.focus == i);
                 self.here.focus = i;
                 return Task::batch([self.go(Spot::Agent), self.paint()]);
-            }
-            Message::SendBack(i) => {
-                self.here.prompt = format!("{}: ", agent::name(i));
-                self.spot = Spot::Prompt;
-                return Task::batch([operation::focus(PROMPT), operation::move_cursor_to_end(PROMPT)]);
             }
             Message::Keep => self.here.confirm = None,
             Message::ReallyDiscard(i) => {
@@ -3632,7 +3683,6 @@ impl App {
                 let label = if review.is_some() { "Back to agent".into() } else { work };
                 let look = Message::Give(Order::Changes(i));
                 let label = text(label).size(12).wrapping(text::Wrapping::None);
-                let may = |m| self.may_move(i).then_some(m);
                 let [red, green, ..] = self.look.hues;
                 let tests = match steps::tested(&self.here.steps[i]) {
                     // Other programs than Claude Code say nothing about their tests.
@@ -3667,12 +3717,11 @@ impl App {
                 strip = strip
                     .push(ui::button_in(label, color, if review.is_some() { Kind::On } else { Kind::Bare }).padding([2, 9]).on_press(look))
                     .push_maybe(self.here.moving[i].then(|| quiet("Merging…".into())))
-                    .push(match self.here.reviews[i].count() {
-                        0 => press("Send back", style::ink(), Kind::Plain).on_press(Message::SendBack(i)),
-                        1 => press("Send 1 comment", style::accent(), Kind::Main).on_press(Message::SendComments(Some(i))),
-                        n => press(&format!("Send {n} comments"), style::accent(), Kind::Main).on_press(Message::SendComments(Some(i))),
-                    })
-                    .push(press("Discard", style::ink(), Kind::Plain).on_press_maybe(may(Message::Give(Order::Discard(i)))));
+                    .push_maybe(match self.here.reviews[i].count() {
+                        0 => None,
+                        1 => Some(press("Send 1 comment", style::accent(), Kind::Main).on_press(Message::SendComments(Some(i)))),
+                        n => Some(press(&format!("Send {n} comments"), style::accent(), Kind::Main).on_press(Message::SendComments(Some(i)))),
+                    });
             }
         }
 

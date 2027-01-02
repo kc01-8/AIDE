@@ -203,14 +203,7 @@ function build(a) {
   pane.setAttribute("aria-label", a.name);
   a.pane = pane;
   a.what = el("span", "what");
-  a.back = el("button", "back", "Send back");
-  a.drop = el("button", "drop", "Discard");
-  a.drop.onclick = () => discard(a);
-  a.back.onclick = () => {
-    $("line").value = `${lower(a.name)}: `;
-    $("line").focus();
-  };
-  head.append(light, el("b", "", a.name), el("span", "dim model", a.model), a.what, a.back, a.drop);
+  head.append(light, el("b", "", a.name), el("span", "dim model", a.model), a.what);
   a.term = el("div", "term");
   a.busy = el("div", "busy");
   a.term.append(a.busy);
@@ -248,7 +241,6 @@ function refresh(a) {
   a.light.classList.toggle("busy", busy);
   a.pane.querySelector(".lamp").style.background = busy ? "var(--c)" : "none";
   a.word.textContent = busy ? "working" : hasWork(a) ? "finished" : "ready";
-  a.drop.disabled = !hasWork(a);
   a.busy.hidden = !busy;
 }
 function mark(a, kind) {
@@ -320,7 +312,10 @@ function finish(a) {
       give(a, text, steps);
     } else {
       flow = T + 2;
-      if (a.commits) news(`${a.name} is finished and waits for you.`);
+      if (a.commits) {
+        news(`${a.name} is finished and waits for you.`);
+        print(a, "say", "Should it go into your project?");
+      }
       const span = a.spans.at(-1);
       // Nothing came of it, so there is no branch to keep.
       if (!a.commits && !a.files.size && span) span.to = T;
@@ -334,7 +329,7 @@ function accept(a) {
   span.to = T + .4;
   span.merged = true;
   main.push({ t: T + .4, label: a.title || `Work of ${a.name}` });
-  print(a, "out good", "Accepted. It’s in your project now.");
+  print(a, "out good", "Merged. It’s in your project now.");
   clean(a);
   return true;
 }
@@ -387,6 +382,14 @@ function order(line) {
       ["hand", 1, `write the ${what}`], ["hand", 2, `document the ${what}`], ["hand", 3, `write tests for the ${what}`], ["say", "Everyone has a part. I'll check what comes back."]]);
     return "To Alpha, who leads the others";
   }
+  // The answer to an agent that asked.
+  const yes = /^(yes|yep|yeah|y|ok|okay|sure|go ahead|do it)\b/i.test(text);
+  if (yes || /^(no|nope|n)[.!]?$/i.test(text)) {
+    who = (who.length ? who : agents).filter(hasWork);
+    who.forEach(a => print(a, "you", `> ${text}`));
+    if (yes) who.forEach(accept);
+    return who.length ? `To ${list(who)}` : "Nobody is asking anything";
+  }
   if (!who.length) who = [/\btests?\b/.test(t) ? agents[on] : agents.find(a => !working(a) && !hasWork(a)) || agents[on]];
   who.forEach(a => give(a, upper(text), stepsFor(text)));
   if (innerWidth <= 720) focusOn(who[0].i);
@@ -406,7 +409,7 @@ $("form").onsubmit = e => {
   if ($("line").value.trim()) send($("line").value);
   $("line").value = "";
 };
-for (const line of ["alpha: add a dark mode", "plan the new checkout and split it up", "run all tests on everyone", "accept all"]) {
+for (const line of ["alpha: add a dark mode", "plan the new checkout and split it up", "run all tests on everyone", "everyone: yes"]) {
   const b = el("button", "", line);
   b.type = "button";
   b.onclick = () => {
@@ -463,7 +466,7 @@ function demo(now) {
   if (now < turn) return;
   const done = agents.find(hasWork), free = agents.find(a => !working(a) && !hasWork(a));
   if (!done && !free) return;
-  const line = done ? `accept ${lower(done.name)}` : `${lower(free.name)}: ${LATER[later++ % LATER.length]}`;
+  const line = done ? `${lower(done.name)}: yes` : `${lower(free.name)}: ${LATER[later++ % LATER.length]}`;
   typing = { line, at: 0, next: now };
   $("form").classList.add("typing");
 }
@@ -596,9 +599,9 @@ function verdict(text) {
   $("review").classList.toggle("gone", !!text);
   if (text) foot.replaceChildren(el("p", "", text), button("Show it again", "", () => verdict()));
   else foot.replaceChildren(
-    button("accept bravo", "main typed", () => verdict("It’s in your project now. Bravo can start on something new.")),
-    button("Send back", "", () => verdict("Bravo gets your note and keeps working on it.")),
-    button("Discard", "", () => verdict("It’s gone. Your project never changed.")));
+    button("yes", "main typed", () => verdict("It’s in your project now. Bravo can start on something new.")),
+    button("no, test it on phones too", "typed", () => verdict("Bravo keeps working on it.")),
+    button("no, throw it away", "typed", () => verdict("It’s gone. Your project never changed.")));
 }
 
 // ---------------------------------------------------------------- a day on the timeline

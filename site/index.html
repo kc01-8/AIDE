@@ -60,7 +60,7 @@
     <button class="button main" id="reopen">Open it again</button>
   </div>
   <div class="lines" id="lines"></div>
-  <p class="small">This one runs in your browser with made-up agents. Type something, accept some work, or close the window and see what happens.</p>
+  <p class="small">This one runs in your browser with made-up agents. Type something, say yes when one asks, or close the window and see what happens.</p>
 </section>
 
 <section class="wrap why">
@@ -92,11 +92,12 @@
   <div>
     <h2>Nothing gets merged until you say so.</h2>
     <p>Every agent works in its own copy of your repo, so they don’t get in each other’s way. You see what changed line by line, and whether the tests passed.</p>
-    <p>Then you type <code>accept bravo</code>, send it back with a note, or throw it away.</p>
+    <p>Then it asks whether to put the work into your project, and you say yes or no.</p>
   </div>
   <div class="review" id="review">
     <div class="head"><i class="lamp" style="--c:var(--a2)"></i><b style="color:var(--a2)">Bravo</b><span class="ok">Tests passed</span><span class="dim">src/auth/session.rs</span></div>
     <pre id="diff" tabindex="0"></pre>
+    <p class="asks-you" style="--c:var(--a2)">Should it go into your project?</p>
     <div class="foot" id="verdict"></div>
   </div>
 </section>

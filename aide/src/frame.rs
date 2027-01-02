@@ -15,6 +15,43 @@ pub enum Act {
     Close,
 }
 
+/// How the window was last, for the next start. In a file beside the list of projects.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Shape {
+    /// When it is not maximized.
+    pub size: Size,
+    pub maximized: bool,
+}
+
+impl Shape {
+    fn file() -> Result<std::path::PathBuf, String> {
+        Ok(terminal::keep::account_file()?.with_file_name("window"))
+    }
+
+    pub fn load() -> Option<Self> {
+        Self::read(&std::fs::read_to_string(Self::file().ok()?).ok()?)
+    }
+
+    pub fn save(self) {
+        if let Ok(file) = Self::file() {
+            let _ = std::fs::write(file, self.written());
+        }
+    }
+
+    fn written(self) -> String {
+        format!("{}x{}{}\n", self.size.width, self.size.height, if self.maximized { " maximized" } else { "" })
+    }
+
+    /// None if it makes no sense, so that a damaged file cannot hide the window.
+    fn read(line: &str) -> Option<Self> {
+        let mut words = line.split_whitespace();
+        let (w, h) = words.next()?.split_once('x')?;
+        let size = Size::new(w.parse().ok()?, h.parse().ok()?);
+        let sane = (400.0..=16000.0).contains(&size.width) && (300.0..=16000.0).contains(&size.height);
+        sane.then(|| Self { size, maximized: words.next() == Some("maximized") })
+    }
+}
+
 struct Mark(Act, bool);
 
 impl<M> canvas::Program<M> for Mark {
@@ -69,4 +106,19 @@ pub fn buttons<'a, M: Clone + 'a>(maximized: bool, message: fn(Act) -> M) -> Ele
         Press::new(mark, look).padding([7, 11]).on_press(message(act))
     };
     row![one(Act::Minimize), one(Act::Maximize), one(Act::Close)].into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_comes_back_as_it_was() {
+        for shape in [Shape { size: Size::new(1280.0, 800.0), maximized: false }, Shape { size: Size::new(1066.6667, 700.5), maximized: true }] {
+            assert_eq!(Shape::read(&shape.written()), Some(shape));
+        }
+        for bad in ["", "1280", "0x0", "NaNxNaN", "10x10 maximized", "99999x800"] {
+            assert_eq!(Shape::read(bad), None, "{bad}");
+        }
+    }
 }

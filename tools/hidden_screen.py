@@ -78,6 +78,19 @@ def resize(width, height):
     sync(0.8)
 
 
+def size():
+    """That of the largest window."""
+    root, parent, kids, n = U(), U(), C.POINTER(U)(), C.c_uint()
+    X.XGetWindowAttributes.argtypes = [P, U, P]
+    X.XQueryTree(d, X.XDefaultRootWindow(d), *map(C.byref, (root, parent, kids, n)))
+    found = [(0, 0)]
+    for i in range(n.value):
+        shape = Shape()
+        X.XGetWindowAttributes(d, kids[i], C.byref(shape))
+        found.append(tuple(shape.place[2:4]))
+    return max(found)
+
+
 def key(combo):
     codes = [X.XKeysymToKeycode(d, X.XStringToKeysym(k.encode())) for k in combo.split("+")]
     if 0 in codes:

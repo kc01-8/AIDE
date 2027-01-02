@@ -10,8 +10,8 @@
 
 A Linux desktop app that runs up to four Claude Code agents side by side, with a live timeline of the project.
 
-- **Status: pre-alpha.** The app, `aide/`, runs four agents with a timeline, a master prompt and Accept / Send back /
-  Discard. Only the Blue workspace exists; there is no agents menu or tray yet. Three standalone tests came first: `timeline-test/`, `terminal-test/`, `session-test/`.
+- **Status: pre-alpha.** The app, `aide/`, runs four agents with a timeline, a master prompt, two workspaces and a
+  tray icon. Three standalone tests came first: `timeline-test/`, `terminal-test/`, `session-test/`.
 - Rust (edition 2024) and **System76's Iced** (`pop-os/iced`, pinned to one revision), drawn on the CPU. Upstream
   Iced replaced its CPU renderer with `vello_cpu` in November 2026; System76 still maintains the one we use.
 - The original brief is [archive/AI-Workspace-Design.md](archive/AI-Workspace-Design.md). Where it conflicts
@@ -65,7 +65,10 @@ Rules for everything built here:
   The font of the interface is therefore in the program (`fonts.rs`, `aide/fonts/`): add a weight there before using it. Terminals use Noto Sans Mono,
   or what fontconfig calls `monospace` where that is missing. Look at the pictures of checks that ran on Ubuntu too, not only at their results.
 - **Agents' own names are in commits** ("Accept Kim: …"), so which agent it was stands in the merge's last line, `Aide-Agent: bravo`. Older merges are
-  known by their title. A running agent hears about a new name with its next news, but its own commits keep the old author until it is opened again.
+  known by their title. A running agent hears about a new name with its next news. Claude Code reads `SESSION.sign` before each command
+  (`CLAUDE_ENV_FILE`), so its commits have the new name too. Sessions started before 0.1.9 keep the old author until they are opened again.
+- **The window's size is in `~/.local/state/aide/window`** (`frame::Shape`), written half a second after it last changed, and when it closes. It is the size
+  without being maximized. Wayland does not tell or take positions. With `--size` nothing is kept.
 - **The window is made to fit the screen once** (`Message::Screen`, `fitting`), and then fills it: 1600x1000 does not fit a laptop, or 1920x1080 at
   125%. `--size` turns that off. On Wayland the screen's size is known only some time after the window opens, so it is asked again until it is.
 - **A paste in the master prompt is a change of more than one letter** (`workspace::added`). Only then is the line looked up as a folder.
@@ -189,7 +192,11 @@ Rules for everything built here:
 - **Only `master.rs` knows which program that is.** Another one needs its own `Talk`: text in, JSON lines out.
 - **An agent's name and colour:** the user's own (`[names]`, `[colors]`), else the agent style's (`team`), else, for a colour, the style's.
 - **Names and colours are looked up when a line is read,** so the prompt always knows what the settings say now.
-- **Names are labels.** `agent::name(i)` is for people; branches, folders and sessions use `project::AGENTS`.
+- **Other people see an agent's name, never its place:** in commits, claims (`name:`) and its branch. Folders and sessions use `project::AGENTS`, because
+  Claude Code keeps conversations by folder. The branch is in `worktrees/ID/AGENT.branch`, so ask `Project::branch` and never build its name. It is renamed
+  only when nothing is about to use the old one: before an agent opens, and after its turn (`name_branch`, `aide --save`).
+- **Agents merge their own work after a yes** (`aide --accept`, in the runtime folder as `accept`). They ask in their own prompt, so the title bar has no
+  buttons for it. Only the greeting tells them to wait for the yes: nothing else stops an agent that does not.
 - **Late news about an ended agent must not reach the next one in its corner:** compare `run` first (`App::terminal`).
 
 ---

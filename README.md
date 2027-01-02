@@ -69,7 +69,8 @@ The bar above each terminal also shows its model and effort, how full its contex
 <summary>A copy of the project for each agent</summary>
 <blockquote>
 
-In a Git project, each agent works in its own Git worktree on its own branch: `aide/alpha`, `aide/bravo` and so on.
+In a Git project, each agent works in its own Git worktree on its own branch. It has
+the agent's name, such as `aide/alpha`.
 
 - The copies are in `~/.local/share/aide/worktrees/`. Nothing reaches your own branch until you accept it.
 - A new copy starts from your last commit. Changes you have not committed are not in it.
@@ -132,18 +133,20 @@ later. Choices that cost money, such as a bigger plan, stay with the agent you m
 </details>
 
 <details>
-<summary>Accept, send back or discard their work</summary>
+<summary>Put their work into your project</summary>
 <blockquote>
 
-Type `accept alpha` in the master prompt to save an agent's work and merge it into the branch your project is on. The agent's title bar then says
-what was merged, or why it was not. It does not push. If the work conflicts with newer work in your project, nothing changes and AIDE tells you.
+When an agent is finished, it asks you. Say yes, and it merges its work into the branch your project is on. Say no, or what should be different,
+and your project stays as it is. Nothing is pushed. If the work conflicts with newer work in your project, nothing changes, and the agent solves it
+first.
 
-An agent with new work shows these once it has stopped working:
+`accept alpha` in the master prompt does the same without the question. `discard alpha` throws the work away: it asks first, then puts the copy
+back to where your project is. Files that Git ignores stay.
+
+An agent with new work shows these in its title bar:
 
 - **The tests:** passed, failed, not tested, or changed since they ran.
 - **The count,** such as "2 commits, 1 changed file", shows the changes line by line.
-- **Send back** starts a message to that agent.
-- **Discard** asks first, then puts the copy back to where your project is. Files that Git ignores stay.
 
 <details>
 <summary>Comment on lines</summary>
@@ -278,7 +281,8 @@ One line at the top of the window for all agents. Alt+Up goes there. On the righ
 | `open cart.rs`, `open cart.rs:20 from bravo` | Open a file in your editor |
 | `open delta`, `full alpha` | Open an agent, or show it full screen |
 | `accept alpha` | Merges its work into your project |
-| `changes alpha`, `discard alpha` | The same as the agent's own buttons |
+| `changes alpha` | Shows the changes line by line |
+| `discard alpha` | Throws its work away, after asking |
 | `graphs`, `settings`, `roadmap`, `keys` | Open or close them |
 
 Tab picks an agent yourself, or all of them. Up brings back the last line you sent. An agent that is asking you something does not get the
@@ -626,7 +630,8 @@ to what was saved. To keep your own set, give it a name and press Save. It becom
 **Each workspace has its own.** Choose Blue or Violet above the sets. Until you pick another one, the agents in Violet are called Mercury, Venus, Mars
 and Saturn, so that you can tell them from those in Blue.
 
-A name is one word. The master prompt then knows the new name and the first one, and branches and folders keep the first one.
+A name is one word, and it is used everywhere: in notifications, commits, roadmap claims and the name of the branch. An agent that is open takes it on after
+its current turn. The master prompt also knows the first name, and the folder of the copy keeps it.
 
 </blockquote>
 </details>
@@ -755,7 +760,7 @@ The Settings button is at the top right. Changes show at once and are written to
 
 Run `aide FOLDER` with any folder, with or without Git. `aide` by itself, or from the desktop's menu, shows the projects you had open before, by when
 that was. If AIDE is open already, also in the tray, starting it from the menu brings up that window. For a second window, run `aide FOLDER`
-with another project. It needs Claude Code and shpool. `aide --install-icon`, once, gives a version you built yourself its icon in the taskbar.
+with another project. The window opens as large as it was last time. It needs Claude Code and shpool. `aide --install-icon`, once, gives a version you built yourself its icon in the taskbar.
 
 The first time there are no projects yet. Type the folder of yours, or choose it with **Browse…**. Four agents open in it. How many, their names, the
 style and the shortcuts are in Settings.

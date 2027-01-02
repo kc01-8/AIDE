@@ -671,14 +671,14 @@ try:
                and git("-C", alpha, "status", "--porcelain") == "")
         expect("now it can work", guard(alpha, "Edit")[0] == 0)
         code, said = aide(bravo, "--claim", "Tea")
-        expect(f"Bravo cannot have it: {said}", code == 1 and "check / alpha" in said)
-        expect("and sees it is taken", '"Tea" (check / alpha)' in aide(bravo, "--brief", bravo)[1])
+        expect(f"Bravo cannot have it: {said}", code == 1 and "check / Alpha" in said)
+        expect("and sees it is taken", '"Tea" (check / Alpha)' in aide(bravo, "--brief", bravo)[1])
         expect("the server has the claim", on_server() == ["Tea"])
         everything = subprocess.run(["git", "-C", server_repo, "log", "--all", "--glob=refs/aide", "--format=%an %ae %cn %ce %s"],
                                     capture_output=True, text=True).stdout
         expect("but nothing else that was not pushed", "Secret" not in everything and "check@localhost Claim" not in everything)
         code, said = aide(theirs, "--claim", "Tea", env=sams)
-        expect(f"Sam cannot have it: {said}", code == 1 and "check / alpha" in said)
+        expect(f"Sam cannot have it: {said}", code == 1 and "check / Alpha" in said)
         code, said = aide(theirs, "--claim", "Cake", env=sams)
         expect(f"nor what the roadmap says Kim has: {said}", code == 1 and "Kim" in said)
         code, said = aide(theirs, "--claim", "Coffee", env=sams)
@@ -977,6 +977,42 @@ try:
         time.sleep(1.2)
         expect(f"also when it is done: {tray.notes[-1]}", tray.notes[-1][0] == "Kim has finished")
 
+        # What others see of an agent has its name too: the branch, and who made the commits.
+        def as_bravo(*words, **more):
+            return subprocess.run([os.path.abspath(PROGRAM), *words], cwd=copy("bravo"), env=dict(env, SHPOOL_SESSION_NAME=f"{folder}-bravo", **more),
+                                  input='{"hook_event_name": "PreToolUse"}', capture_output=True, text=True)
+
+        expect("the branch keeps its name while the agent works", "aide/bravo" in git("branch") and "aide/kim" not in git("branch"))
+        as_bravo("--save", copy("bravo"))
+        expect(f"and has the new one after its turn {git('branch').split()}", "aide/kim" in git("branch") and "aide/bravo" not in git("branch"))
+        said = as_bravo("--news", copy("bravo")).stdout
+        expect(f"which the agent hears once: {said[:220]}", "branch is called aide/kim now" in said and "aide/kim" not in as_bravo("--news", copy("bravo")).stdout)
+        script = f"{home}/claude-env"
+        greeting = as_bravo("--hello", copy("bravo"), CLAUDE_ENV_FILE=script).stdout
+        signed = subprocess.run(["sh", "-c", f". {script}; echo $GIT_AUTHOR_NAME"], env=dict(env, GIT_AUTHOR_NAME="check:Bravo"), capture_output=True, text=True).stdout.strip()
+        expect(f"its own commits are signed with it: {signed}", signed.endswith(":Kim"))
+        expect("it knows to ask, and how to merge after a yes", "You are Kim" in greeting and "aide/kim" in greeting and "/accept" in greeting)
+
+        # A set of names, with one of them changed.
+        with open(f"{home}/config/aide/settings.toml") as f:
+            before = f.read()
+        with open(f"{home}/config/aide/settings.toml", "w") as f:
+            f.write('team = "roles"\n' + before.replace('bravo = "Kim"', 'delta = "Title"'))
+        time.sleep(1.5)
+        hidden_screen.focus_away()
+        time.sleep(0.5)
+        for who in ("bravo", "delta"):
+            state(who, "working")
+            time.sleep(1)
+            state(who, "waiting")
+            time.sleep(1.2)
+        expect(f"messages have the names of a set: {tray.notes[-2:]}", [n[0] for n in tray.notes[-2:]] == ["Tester needs you", "Title needs you"])
+        for who in ("bravo", "delta"):
+            state(who, "finished")
+        with open(f"{home}/config/aide/settings.toml", "w") as f:
+            f.write(before)
+        time.sleep(1.5)
+
         # The list follows Git, and ends with the work.
         hidden_screen.windows()
         time.sleep(0.4)
@@ -994,6 +1030,25 @@ try:
         git("commit", "-q", "-am", "By hand")
         code, said = edit("charlie", ".gitignore")
         expect(f"a copy from before is told to catch up: {said}", code == 2 and "git merge main" in said)
+
+        # After a yes the agent puts its work into the project itself.
+        subprocess.run(["git", "-C", copy("bravo"), "reset", "-q", "--hard", "main"], check=True)
+        with open(f"{copy('bravo')}/kim.txt", "w") as f:
+            f.write("tea\n")
+        done = as_bravo("--accept", "Sell", "tea")
+        expect(f"a yes puts the work into the project: {done.stdout.strip()}{done.stderr.strip()}",
+               done.returncode == 0 and os.path.exists(f"{repo}/kim.txt") and "Accept Kim: Sell tea" in git("log", "--format=%s"))
+        expect("and a second one has nothing to do", "nothing new" in as_bravo("--accept").stdout)
+        with open(f"{repo}/kim.txt", "w") as f:
+            f.write("coffee\n")
+        git("commit", "-qam", "Coffee")
+        with open(f"{copy('bravo')}/kim.txt", "w") as f:
+            f.write("milk\n")
+        clash = as_bravo("--accept", "Milk")
+        expect(f"a conflict changes nothing, and the agent is told what to do: {clash.stderr.strip()[:90]}",
+               clash.returncode == 1 and "solve it" in clash.stderr and open(f"{repo}/kim.txt").read() == "coffee\n" and git("status", "--porcelain") == "")
+        with open(f"{copy('bravo')}/kim.txt", "w") as f:
+            f.write("tea\n")
     elif WHAT == "review":
         os.makedirs(f"{repo}/src")
         old = [f"let line_{n} = {n};" for n in range(1, 61)]
@@ -2263,6 +2318,37 @@ while True:
         click(w - 24, 18)
         time.sleep(0.7)
         expect("the x closes it", app.poll() is not None)
+
+        # It opens as large as it was.
+        def usual():
+            return hidden_screen.start(env, PROGRAM, repo, "--", "bash", "--norc")
+
+        def last():
+            return open(f"{home}/state/aide/window").read().strip() if os.path.exists(f"{home}/state/aide/window") else None
+
+        expect(f"a size that was asked for is not kept: {last()}", last() is None)
+        app = usual()
+        time.sleep(1.5)
+        hidden_screen.resize(930, 610)
+        time.sleep(1)
+        expect(f"the size is written down: {last()}", last() == "930x610")
+        hidden_screen.resize(1010, 640)
+        click(1010 - 24, 18)  # Closed before that could be written down.
+        time.sleep(0.7)
+        expect(f"also right before it closes: {last()}", app.poll() is not None and last() == "1010x640")
+        app = usual()
+        time.sleep(1)
+        expect(f"and the next start has it: {hidden_screen.size()}", hidden_screen.size() == (1010, 640))
+        shot("frame-again")
+        app.terminate()
+        app.wait()
+        with open(f"{home}/state/aide/window", "w") as f:
+            f.write("930x610 maximized\n")
+        app = usual()
+        time.sleep(1.5)
+        expect(f"it also remembers that it was maximized: {last()}", last().startswith("930x610"))
+        app.terminate()
+        app.wait()
         app = start("--agents", "2")
         time.sleep(1)
     elif WHAT == "glow":

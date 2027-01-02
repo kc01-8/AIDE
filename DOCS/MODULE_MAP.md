@@ -121,7 +121,7 @@
 ### src/scene.rs — what is behind the graphs in some styles: `Scene { World, Weather }`, `Weather`, `weather(steps)`, `lit(look, weather)`
 - `Wanted { scene, size, growth, weather, step, ... }`, `paint(&Wanted) -> Handle`, `FRAME`.
 
-### src/frame.rs — the window's own buttons: `buttons(maximized, message)`, `Act { Move, Menu, Minimize, Maximize, Close }`
+### src/frame.rs — the window's own buttons: `buttons(maximized, message)`, `Act { Move, Menu, Minimize, Maximize, Close }`. `Shape { size, maximized }`, `.load()`, `.save()`: how the window was last
 
 ### src/steps.rs — what an agent did, from its session's record: `Follower::follow(file) -> bool`, `.steps`, `.coming() -> Coming` (running, queued), `ahead(steps, coming, Due { tests, docs, git, claimed, unsaved, lead }) -> Vec<Ahead>` (what comes next, never empty), `Step { time, words, act }`, `tested(steps) -> Tested`
 - `Act { Task, Tool, Passed, Failed, Docs, Edit }`, `Act::COLORED`. Ignored test `real_record` counts them in a real record (`AIDE_RECORD`).
@@ -132,7 +132,7 @@
 
 ### src/github.rs — pull requests and checks through `gh`: `follow(project, asked, tell)` (a thread's loop), `pull(project, i, about)`, `bring(project, i, claims)`, `forget(project, i)`, `has_all(project, i, pull)`, `fix(failed, what)`, `set(on)`; `News { pulls, commits }`, `Pull`, `Checked`, `Checks { None, Running, Passed, Failed }`, `Failure`
 ### src/review.rs — an agent's changes with comments on lines: `Review` (`.load(diff)`, `.step(by)`, `.next_file()`, `.press(On, control)`, `.keep()`, `.message()`, `.clear()`), `Sheet` draws it
-### src/in_use.rs — files each agent is changing: `all(project)`, `overlaps(&all) -> Vec<Overlap { agents, files }>`, `refresh(project, i, busy)` (slow), `clear(project, agent)`, `briefing(copy)`, `find(folder, text)` for `open FILE`. `note_place(project)` tells hooks the workspace. `run(args)` answers `--using`, `--news`, `--hello`, `--save` and `--show`
+### src/in_use.rs — files each agent is changing: `all(project)`, `overlaps(&all) -> Vec<Overlap { agents, files }>`, `refresh(project, i, busy)` (slow), `clear(project, agent)`, `briefing(copy)`, `find(folder, text)` for `open FILE`. `note_place(project)`, `know_names(copy)`. Runs `--accept`, `--save`, `--hello`, `--news`, `--using`, `--show` tells hooks the workspace. `run(args)` answers `--using`, `--news`, `--hello`, `--save` and `--show`
 ### src/notify.rs — `start(click) -> Sender<Note>`: messages on the desktop, one per agent. `Note { Show, Close }`
 
 ### src/glow.rs — `Ring`, what glows, and `Rings`, which moves and draws them. `Lamp`, a light. `set`, `glows()`, `moves()`, `ease`, `FRAME`
@@ -181,7 +181,7 @@
 - `.remember(open)`, `.remembered()` — which agents were open. `.set()`, `Project::set_of(session)`. `.records(i, now)` — its session records so far.
 - `.states()`, `.usage()`, `.documents()`, `.stamp()` (cheap, for the watcher), `.place(i)`, `.master()`, `.root()`.
 - Slow, run git: `.work(i)`, `.changes(i) -> Result<diff>`, `.accept(i, about)`, `.discard(i) -> Result<ref>`, `.save_turn(i)` (commits after a turn), `.save_loose(i, about)`, `.renew(i, claims)`.
-- `AGENTS`, `branch(i)`, `accepted(title, by, second)` (whose work a merge brought in), `retitled(title, i, name)`, `TRAILER`. `hash` names folders on disk and must never change.
+- `AGENTS`, `branch(i)`, `branch_of(agent)`, `name_branch(i)` (slow), `signed(i)`, `accepted(title, by, second)` (whose work a merge brought in), `retitled(title, i, name)`, `TRAILER`. `hash` names folders on disk and must never change.
 - `image_places()`: the project and the agents' copies. `copy_of(agent)`: the folder of an agent's copy, by the last part of its branch
 
 ### src/look.rs — the settings file: `Settings { style, font, text, blur, system_frame, layout, team, names, colors, actions, keys, master, suggestions, background, ... }`
@@ -222,7 +222,7 @@
 - `claude_settings(...)` — the session's settings: hooks, no tips, interface add-ons off (`addons(folder)`, slow the first time),
   and `USAGE` in place of the status line. `usage_file(name)`, `account_file()`.
 - `claims_file(name)`, `claim_script()` — what the session has claimed, and the command it claims with. `claims(...)` makes the hooks.
-- `using_file(name)`, `show_script()` — the files it is changing, and the command it shows the user a file with.
+- `accept_script()` — what an agent runs after a yes. `using_file(name)`, `show_script()` — the files it is changing, and the command it shows the user a file with.
 - `status_file(name)` — one word from Claude Code's hooks (`EVENTS`).
 - `running() -> Result<Vec<String>, String>` — session names; also starts shpool's background process.
 
@@ -274,7 +274,7 @@
 
 ## tools/ — shared by the check scripts
 
-### hidden_screen.py — `display(name, size)`, `start(env, *command)`, `key("Alt_L+2")` (an error if the keyboard has no such key), `resize(w, h)`, `write`, `move`, `button`, `shot(env, name)`, `listen()`, `asked()` (requests to the desktop)
+### hidden_screen.py — `display(name, size)`, `start(env, *command)`, `key("Alt_L+2")` (an error if the keyboard has no such key), `resize(w, h)`, `size()`, `write`, `move`, `button`, `shot(env, name)`, `listen()`, `asked()` (requests to the desktop)
 
 ### readme_features.py — `[--check]`: makes the README's Features section from Part II of the manual, and fails if the manual leaves out a style, graph, command or shortcut
 ### site_styles.py — `[--check]`: makes `site/styles.js` from `aide/styles/`

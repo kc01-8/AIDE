@@ -110,6 +110,9 @@ starting, claim what you take, and don't duplicate.
 | Remove the Accept button, `accept NAME` stays | 🚧 to check | kc / main | |
 | Usage limit: what you choose in one agent goes to all that ask the same | 🚧 to check | kc / main | |
 | Claims close when the work came in through another agent | 🚧 to check | kc / main | Agent 1 merged the others and was accepted; theirs stayed open and locked the next rows |
+| No Send back and Discard buttons: the agent asks, and a yes merges its work | 🚧 to check | kc / main | |
+| Agents' names in branches, claims and notifications too | 🚧 to check | kc / main | Renamed agents still show as Alpha to other people |
+| AIDE remembers its window size | 🚧 to check | kc / main | |
 | Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | kc / main | 0.1.8 is on GitHub, in our apt source and on the AUR as `aide-git`. `aide-bin` on the AUR waits for a Package Maintainer to approve the adoption |
 | Landing page at kc01-8.github.io/AIDE | 🚧 online, to check | kc / main | https://kc01-8.github.io/AIDE/ |
 | Laptop test | 🔲 | — | `bench.sh` in `timeline-test/`, `terminal-test/` and `aide/` on a machine without a graphics card |

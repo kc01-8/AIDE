@@ -227,7 +227,7 @@ fn doing(project: &Project, me: &str) -> Vec<String> {
         if !files.is_empty() {
             let more = if files.len() > 8 { format!(" and {} more", files.len() - 8) } else { String::new() };
             line += &format!(". Changing {}{more}", files[..files.len().min(8)].join(", "));
-            if let Some(words) = commits.get(&id).filter(|w| !w.starts_with(claim::MESSAGE)) {
+            if let Some(words) = commits.get(project.branch_of(&id).trim_start_matches("aide/")).filter(|w| !w.starts_with(claim::MESSAGE)) {
                 line += &format!(". Last commit: {words}");
             }
         }
@@ -294,20 +294,30 @@ fn whose(copy: &Path) -> Option<(Project, String, usize)> {
 
 /// What an agent is told once, when its session begins.
 fn hello(project: &Project, me: &str, i: usize) -> String {
-    let copy = if project.git { format!(" You work in your own copy of it, on the branch aide/{me}. Commit there after each finished step, without being asked, with a message that says what changed. Use that history to look back or undo.") } else { String::new() };
+    let copy = if project.git { format!(" You work in your own copy of it, on the branch {}. Commit there after each finished step, without being asked, with a message that says what changed. Use that history to look back or undo.", project.branch_of(me)) } else { String::new() };
     let port = project.port(i, me.ends_with("-2"));
     let images = images::briefing(project.root()).map(|i| format!(" They saved these {i}. Look at those that fit your task.")).unwrap_or_default();
     let images = format!(
         "\n- Reference images are pictures the person wants you to go by. Save any you are asked to add as {}, with that full path, not in your own copy.{images}",
         images::belongs(project.root())
     );
+    let accept = keep::accept_script().map(|f| f.display().to_string()).unwrap_or_default();
+    let accept = if project.git {
+        format!(
+            "\n- When what the person asked you for is finished and tested, end with one short question: should it go into their project? After a yes, run {accept} \"what it does, in a few words\". \
+             It merges your branch into theirs and pushes nothing. Run it only after a yes to that question from the person, each time. They have no button for it, so do not send them to one. \
+             Do not ask about work that another agent gave you: that one collects it."
+        )
+    } else {
+        String::new()
+    };
     let show = keep::show_script().map(|f| f.display().to_string()).unwrap_or_default();
     format!(
         "You are {}, one of up to four agents that work on this project for one person, in AIDE.{copy}\n\
          - Servers: use the ports {port} to {} and no others, because the other agents run theirs too. $AIDE_PORT is the first.\n\
          - To show the person a file in their own editor: {show} FILE:LINE\n\
          - AIDE checks each edit, and refuses files that another agent is working on.\n\
-         - Before and after everything you do, AIDE tells you what changed with the other agents.{images}",
+         - Before and after everything you do, AIDE tells you what changed with the other agents.{accept}{images}",
         agent::name(i),
         port + 4
     )
@@ -334,7 +344,46 @@ fn renamed(project: &Project, me: &str, i: usize) -> Option<String> {
     if before != now {
         let _ = std::fs::write(&file, now);
     }
-    (!before.is_empty() && before != now).then(|| format!("The person calls you {now} now, not {before}.\n"))
+    let told = file.with_extension("branch");
+    let on = project.branch_of(me);
+    let was = std::fs::read_to_string(&told).unwrap_or_else(|_| format!("aide/{me}"));
+    if was != on {
+        let _ = std::fs::write(&told, &on);
+    }
+    let _ = sign(project, me, i);
+    let name = (!before.is_empty() && before != now).then(|| format!("The person calls you {now} now, not {before}.\n"));
+    let branch = (project.git && was != on).then(|| format!("Your branch is called {on} now, not {was}. Nothing else about it changed.\n"));
+    Some(name.unwrap_or_default() + &branch.unwrap_or_default()).filter(|t| !t.is_empty())
+}
+
+/// Has the commands the agent runs sign commits with the name it has now. Its own surroundings are from when it started.
+/// Returns the file that says so.
+fn sign(project: &Project, me: &str, i: usize) -> Option<PathBuf> {
+    let file = keep::using_file(&project.session_of(me)).ok()?.with_extension("sign");
+    let lines: String = project.signed(i).iter().map(|(name, value)| format!("export {name}='{}'\n", value.replace('\'', "'\\''"))).collect();
+    if std::fs::read_to_string(&file).ok().as_ref() != Some(&lines) {
+        std::fs::write(&file, lines).ok()?;
+    }
+    Some(file)
+}
+
+/// Has Claude Code read that file before each command.
+fn sign_commands(project: &Project, me: &str, i: usize) {
+    let (Some(file), Some(script)) = (sign(project, me, i), std::env::var_os("CLAUDE_ENV_FILE")) else { return };
+    let line = format!("if [ -r '{0}' ]; then . '{0}'; fi\n", file.display());
+    if std::fs::read_to_string(&script).is_ok_and(|t| t.contains(&line)) {
+        return;
+    }
+    if let Ok(mut script) = std::fs::OpenOptions::new().append(true).create(true).open(script) {
+        let _ = std::io::Write::write_all(&mut script, line.as_bytes());
+    }
+}
+
+/// Has this process use the names the user gave the agents.
+pub fn know_names(copy: &Path) {
+    if let Some((project, ..)) = whose(copy) {
+        names(project.workspace);
+    }
 }
 
 /// The same for the session this runs in.
@@ -342,6 +391,29 @@ pub fn briefing(copy: &Path) -> Option<String> {
     let (project, me, _) = whose(copy)?;
     names(project.workspace);
     news(&project, &me, true).map(|n| format!("The other agents now, so work elsewhere:\n{n}"))
+}
+
+/// Puts the work of the agent this runs for into the project. The user said yes to the agent.
+fn accept(about: &str) -> Result<String, String> {
+    let (mut project, me, i) = whose(Path::new(".")).ok_or("This works only for an agent in AIDE, in its own copy of the project.")?;
+    names(project.workspace);
+    project.second = me.ends_with("-2");
+    if !project.git {
+        return Ok("There is nothing to do: you work in the project itself.".into());
+    }
+    if !project.work(i)?.any() {
+        return Ok("There is nothing new: all your work is in the project already.".into());
+    }
+    let about: String = about.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(100).collect();
+    let about = if about.is_empty() { format!("work of {}", agent::name(i)) } else { about };
+    let on = project.git(&["branch", "--show-current"])?;
+    match project.accept(i, &about, claim::mode()) {
+        Ok(()) => Ok(format!("Done. Your work is on the branch {on} of the project now. Nothing was pushed.")),
+        Err(why) if why.contains("the same lines") => {
+            Err(format!("Not yet, and nothing changed: your work changes the same lines as newer work in the project. Merge {on} into your branch, solve it, test it, and run this again. The person's yes still counts."))
+        }
+        Err(why) => Err(format!("Not done, and the project is as it was: {why}")),
+    }
 }
 
 /// The parts of this program that Claude Code and agents run. None if this is not one of them.
@@ -392,10 +464,21 @@ pub fn run(args: &[String]) -> Option<i32> {
             if let Some((project, me, i)) = whose(Path::new(copy)) {
                 names(project.workspace);
                 let _ = (renamed(&project, &me, i), new_images(&project, &me));
+                sign_commands(&project, &me, i);
                 println!("{}", hello(&project, &me, i));
             }
             Some(0)
         }
+        ["--accept", ref about @ ..] => Some(match accept(&about.join(" ")) {
+            Ok(done) => {
+                println!("{done}");
+                0
+            }
+            Err(why) => {
+                eprintln!("{why}");
+                1
+            }
+        }),
         // After each turn. Whatever goes wrong, the agent is not held up, and the next turn tries again.
         ["--save", copy] => {
             if let Some((mut project, me, i)) = whose(Path::new(copy)).filter(|(p, ..)| p.git) {
@@ -403,6 +486,8 @@ pub fn run(args: &[String]) -> Option<i32> {
                 // Its own copy, not that of the one with the same number in the first workspace.
                 project.second = me.ends_with("-2");
                 let _ = project.save_turn(i);
+                // Now, because between turns nothing is about to use the old one.
+                let _ = project.name_branch(i);
             }
             Some(0)
         }

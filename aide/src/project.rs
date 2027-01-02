@@ -64,6 +64,12 @@ fn git_with(folder: &Path, args: &[&str], env: &[(&str, &str)]) -> Result<String
     if out.status.success() { Ok(text(&out.stdout)) } else { Err(text(&out.stderr)) }
 }
 
+/// An agent's name as the last part of a branch. None if nothing is left of it.
+fn branch_name(name: &str) -> Option<String> {
+    let plain: String = name.to_lowercase().chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
+    Some(plain.split_whitespace().collect::<Vec<_>>().join("-")).filter(|n| !n.is_empty())
+}
+
 /// FNV-1a. It names folders on disk, so it must never change, which Rust's own hasher may.
 fn hash(text: &str) -> u32 {
     text.bytes().fold(0x811c_9dc5, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
@@ -138,13 +144,55 @@ impl Project {
         if keep::running().is_ok_and(|all| all.iter().any(|name| name.starts_with(&before))) { plain } else { self }
     }
 
-    /// Agent `i` in the names of branches, folders and sessions.
+    /// Agent `i` in the names of folders and sessions, which never change.
     pub fn agent(&self, i: usize) -> String {
         AGENTS[i].to_lowercase() + if self.second { SECOND } else { "" }
     }
 
     pub fn branch(&self, i: usize) -> String {
-        format!("aide/{}", self.agent(i))
+        self.branch_of(&self.agent(i))
+    }
+
+    /// The branch of the agent with that folder. Its name follows the agent's, because others see it, so it stands in a file.
+    pub fn branch_of(&self, agent: &str) -> String {
+        let known = self.branch_file(agent).and_then(|f| std::fs::read_to_string(f).ok());
+        let known = known.map(|b| b.trim().to_owned()).filter(|b| b.len() > 5 && b.starts_with("aide/"));
+        known.unwrap_or_else(|| format!("aide/{agent}"))
+    }
+
+    fn branch_file(&self, agent: &str) -> Option<PathBuf> {
+        Some(self.copy_of(agent)?.with_extension("branch"))
+    }
+
+    /// Calls agent `i`'s branch what the user calls the agent. Only while the agent runs nothing. Slow: runs git.
+    /// If another branch has that name, or the agent is on another one or in the middle of something, it stays.
+    pub fn name_branch(&self, i: usize) -> Result<(), String> {
+        let agent = self.agent(i);
+        let name = branch_name(crate::agent::name_in(self.workspace, i)).unwrap_or_else(|| AGENTS[i].to_lowercase());
+        let (now, new) = (self.branch_of(&agent), format!("aide/{name}{}", if self.second { SECOND } else { "" }));
+        if !self.git || now == new {
+            return Ok(());
+        }
+        let there = |branch: &str| git(&self.root, &["rev-parse", "--verify", "--quiet", &format!("refs/heads/{branch}")]).is_ok();
+        let copy = self.place(i)?;
+        let on = if copy.join(".git").exists() { Some(git(&copy, &["branch", "--show-current"])?) } else { None };
+        // It was called that already, and the file could not be written.
+        let called = on.as_deref() == Some(new.as_str()) && !there(&now);
+        if !called && (there(&new) || on.is_some_and(|on| on != now)) {
+            return Ok(());
+        }
+        let renamed = !called && there(&now);
+        if renamed {
+            git(&self.root, &["branch", "-m", &now, &new])?;
+        }
+        let file = self.branch_file(&agent).ok_or("could not find your home folder")?;
+        let folder = file.parent().map_or(Ok(()), std::fs::create_dir_all);
+        folder.and_then(|()| std::fs::write(&file, format!("{new}\n"))).map_err(|e| {
+            if renamed {
+                let _ = git(&self.root, &["branch", "-m", &new, &now]);
+            }
+            format!("could not write {}: {e}", file.display())
+        })
     }
 
     fn session(&self, i: usize) -> String {
@@ -307,6 +355,10 @@ impl Project {
         let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
         let copy = self.place(i)?;
         let script = data()?.join("setup").join(format!("{}.sh", self.session(i)));
+        // Not under an agent that still runs. That one does it after its turn.
+        if self.git && !keep::running().is_ok_and(|all| all.contains(&self.session(i))) {
+            let _ = self.name_branch(i);
+        }
         if self.git && self.copy(&copy, &self.branch(i))? {
             self.bring(&copy);
             write_setup(&script, setup)?;
@@ -318,7 +370,7 @@ impl Project {
     }
 
     /// Has what agent `i` commits say so, as in "Sam:Alpha". The address stays the user's.
-    fn signed(&self, i: usize) -> Vec<(&'static str, String)> {
+    pub fn signed(&self, i: usize) -> Vec<(&'static str, String)> {
         let own = git(&self.root, &["config", "user.name"]).unwrap_or_default();
         if own.is_empty() { Vec::new() } else { vec![("GIT_AUTHOR_NAME", format!("{own}:{}", crate::agent::name_in(self.workspace, i)))] }
     }

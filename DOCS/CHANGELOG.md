@@ -13,6 +13,16 @@
 
 ---
 
+<!-- released 0.1.9 -->
+## 2027-01-01 — Agents ask before they merge, names everywhere, the window keeps its size
+
+- **Agents ask whether their work should go into your project,** and a yes in their own prompt does it. Send back and Discard are gone from the title bar.
+  `accept alpha` and `discard alpha` still work in the master prompt.
+- **Other people see the names you gave your agents.** Branches and roadmap claims still said `aide/alpha`, and so did messages about claims. A branch is
+  renamed after the agent's next turn. Commits follow a new name without opening the agent again.
+- **The window opens as large as it was,** and maximized if it was.
+- Code: `aide --accept`, `Project::name_branch`, `Project::branch_of`, `frame::Shape`, `keep::accept_script`. `Message::SendBack` is gone.
+
 <!-- released 0.1.8 -->
 ## 2027-01-01 — One answer at the usage limit, images agents added, no Accept button
 
