@@ -113,6 +113,7 @@ starting, claim what you take, and don't duplicate.
 | Branches, claims and commits have the Linux username, as in `sam/alpha`, not `aide/` | 🚧 to check | — | |
 | AIDE remembers its window size | 🚧 to check | — | |
 | Tags on reference images, so agents find them by text | 🚧 to check | — | Alt+I, Edit |
+| No false "same files" warnings when agents merge each other's branches | 🚧 | kc / main | |
 | Animated styles: LSD, Shroomz, Nyan Cat, Growing World and Test Weather come alive, and new ones: Derp, Arcade, Deep Sea, Outer Space | 🚧 to check | — | Not released yet. Still without animation: 80s Corpo, Doge, Hot Dog Stand, Vaporwave, Campfire, Sunrise & Sunset |
 | Releases on GitHub, AUR, Ubuntu and Debian | 🚧 | — | 0.1.11 is on GitHub, in our apt source and on the AUR as `aide-git`. `aide-bin` on the AUR waits for a Package Maintainer to approve the adoption |
 | Landing page at kc01-8.github.io/AIDE | 🚧 online, to check | — | https://kc01-8.github.io/AIDE/ |
